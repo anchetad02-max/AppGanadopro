@@ -1,0 +1,914 @@
+package com.example.data
+
+import android.content.Context
+import com.example.R
+import com.example.model.Animal
+import com.example.model.AnimalCategory
+import com.example.model.AnimalSex
+import com.example.model.CalvingRecord
+import com.example.model.CalvingStatus
+import com.example.model.CalvingType
+import com.example.model.CalfSex
+import com.example.model.HealthStatus
+import com.example.model.InseminationRecord
+import com.example.model.InseminationResult
+import com.example.model.PregnancyRecord
+import com.example.model.PregnancyStatus
+import com.example.model.ReproductiveStatus
+import com.example.model.ServiceType
+import com.example.model.VaccinationRecord
+import com.example.model.WeightRecord
+import com.google.android.gms.tasks.Task
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+
+class LivestockRepository(
+    private val db: FirebaseFirestore,
+    private val userId: String,
+    private val isOnlineProvider: () -> Boolean = { true },
+    private val auth: FirebaseAuth = Firebase.auth
+) : LivestockDataSource {
+
+    init {
+        runCatching {
+            val cacheSettings = PersistentCacheSettings.newBuilder()
+                .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
+                .build()
+            db.firestoreSettings = FirebaseFirestoreSettings.Builder()
+                .setLocalCacheSettings(cacheSettings)
+                .build()
+        }
+    }
+
+    constructor(
+        context: Context,
+        userId: String,
+        networkMonitor: NetworkMonitor = NetworkMonitor(context)
+    ) : this(
+        db = FirebaseFirestore.getInstance(
+            context.applicationContext.getString(R.string.firestore_database_id)
+        ),
+        userId = userId,
+        isOnlineProvider = { networkMonitor.isCurrentlyOnline() }
+    )
+
+    private fun requireUserId(): String {
+        val uid = auth.currentUser?.uid
+            ?: throw IllegalStateException("Debes iniciar sesión con Google para continuar.")
+        check(uid == userId) { "La sesión cambió; no se puede operar sobre otro usuario." }
+        return uid
+    }
+
+    private suspend fun awaitWriteOrQueueOffline(
+        task: Task<Void>,
+        operationType: OperationType,
+        path: String
+    ) {
+        if (!isOnlineProvider()) {
+            // Firestore persists the mutation immediately on disk and triggers local snapshots().
+            // Do not block the UI waiting for server acknowledgment while offline.
+            task.addOnFailureListener { err ->
+                handleFirestoreError(err, operationType, path)
+            }
+            return
+        }
+        val completed = withTimeoutOrNull(ONLINE_ACK_TIMEOUT_MS) {
+            task.await()
+            true
+        }
+        if (completed == null) {
+            // Weak/intermittent signal: mutation is queued locally and will sync when signal stabilizes.
+            task.addOnFailureListener { err ->
+                handleFirestoreError(err, operationType, path)
+            }
+        }
+    }
+
+    private fun <T> observeUserCollection(
+        collectionName: String,
+        clazz: Class<T>,
+        orderByField: String = "createdAt"
+    ): Flow<List<T>> = flow {
+        val uid = requireUserId()
+        val path = "users/$uid/$collectionName"
+        emitAll(
+            db.collection("users").document(uid).collection(collectionName)
+                .orderBy(orderByField, Query.Direction.DESCENDING)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(clazz, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    override fun observeAnimals(): Flow<List<Animal>> =
+        observeUserCollection("animals", Animal::class.java, "updatedAt")
+
+    override fun observeVaccinations(): Flow<List<VaccinationRecord>> =
+        observeUserCollection("vaccinations", VaccinationRecord::class.java, "fechaAplicacion")
+
+    override fun observeWeights(): Flow<List<WeightRecord>> =
+        observeUserCollection("weights", WeightRecord::class.java, "fechaPesaje")
+
+    override fun observeInseminations(): Flow<List<InseminationRecord>> =
+        observeUserCollection("inseminations", InseminationRecord::class.java, "fechaInseminacion")
+
+    override fun observePregnancies(): Flow<List<PregnancyRecord>> =
+        observeUserCollection("pregnancies", PregnancyRecord::class.java, "fechaProbableParto")
+
+    override fun observeCalvings(): Flow<List<CalvingRecord>> =
+        observeUserCollection("calvings", CalvingRecord::class.java, "fechaParto")
+
+    // --- ANIMALS ---
+
+    override suspend fun saveAnimal(animal: Animal): Result<String> {
+        val isNew = animal.id.isBlank()
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/animals"
+        return try {
+            val uid = requireUserId()
+            val arete = animal.arete.trim()
+            val nombre = animal.nombre.trim()
+            val raza = animal.raza.trim()
+            require(arete.length in 1..30) { "El arete debe tener entre 1 y 30 caracteres." }
+            require(nombre.length in 1..60) { "El nombre debe tener entre 1 y 60 caracteres." }
+            require(raza.length in 1..50) { "La raza debe tener entre 1 y 50 caracteres." }
+            require(animal.pesoActualKg in 0.0..2500.0) { "El peso debe estar entre 0 y 2500 kg." }
+
+            val collectionRef = db.collection("users").document(uid).collection("animals")
+            val docRef = if (isNew) collectionRef.document() else collectionRef.document(animal.id)
+            docPath = docRef.path
+
+            val category = AnimalCategory.fromRaw(animal.categoria).name
+            val sex = AnimalSex.fromRaw(animal.sexo).name
+            val health = HealthStatus.fromRaw(animal.estadoSalud).name
+            val repro = ReproductiveStatus.fromRaw(animal.estadoReproductivo).name
+
+            if (isNew) {
+                val payload = mapOf(
+                    "userId" to uid,
+                    "arete" to arete,
+                    "nombre" to nombre,
+                    "categoria" to category,
+                    "raza" to raza,
+                    "sexo" to sex,
+                    "fechaNacimiento" to animal.fechaNacimiento.trim().take(20).takeIf { it.isNotEmpty() },
+                    "lote" to animal.lote.trim().take(60).takeIf { it.isNotEmpty() },
+                    "estadoSalud" to health,
+                    "estadoReproductivo" to repro,
+                    "pesoActualKg" to animal.pesoActualKg,
+                    "fechaUltimoPeso" to animal.fechaUltimoPeso.trim().take(20).takeIf { it.isNotEmpty() },
+                    "fechaProbableParto" to animal.fechaProbableParto.trim().take(20).takeIf { it.isNotEmpty() },
+                    "notas" to animal.notas.trim().take(500).takeIf { it.isNotEmpty() },
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+                awaitWriteOrQueueOffline(docRef.set(payload), OperationType.CREATE, docPath)
+            } else {
+                val updatePayload = mapOf(
+                    "arete" to arete,
+                    "nombre" to nombre,
+                    "categoria" to category,
+                    "raza" to raza,
+                    "sexo" to sex,
+                    "fechaNacimiento" to animal.fechaNacimiento.trim().take(20),
+                    "lote" to animal.lote.trim().take(60),
+                    "estadoSalud" to health,
+                    "estadoReproductivo" to repro,
+                    "pesoActualKg" to animal.pesoActualKg,
+                    "fechaUltimoPeso" to animal.fechaUltimoPeso.trim().take(20),
+                    "fechaProbableParto" to animal.fechaProbableParto.trim().take(20),
+                    "notas" to animal.notas.trim().take(500),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                awaitWriteOrQueueOffline(docRef.update(updatePayload), OperationType.UPDATE, docPath)
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (isNew) OperationType.CREATE else OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteAnimal(animalId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/animals/$animalId"
+        return try {
+            val uid = requireUserId()
+            require(animalId.isNotBlank()) { "ID inválido." }
+            val docRef = db.collection("users").document(uid).collection("animals").document(animalId)
+            docPath = docRef.path
+            awaitWriteOrQueueOffline(docRef.delete(), OperationType.DELETE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- VACCINATIONS ---
+
+    override suspend fun addVaccination(record: VaccinationRecord): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/vaccinations"
+        return try {
+            val uid = requireUserId()
+            val vacuna = record.vacuna.trim()
+            val dosis = record.dosis.trim()
+            val fecha = record.fechaAplicacion.trim()
+            require(record.animalId.isNotBlank()) { "Selecciona un animal." }
+            require(vacuna.length in 1..80) { "Nombre de vacuna requerido (máx. 80 caracteres)." }
+            require(dosis.length in 1..40) { "Dosis requerida (máx. 40 caracteres)." }
+            require(fecha.length in 1..20) { "Fecha de aplicación requerida." }
+
+            val docRef = db.collection("users").document(uid).collection("vaccinations").document()
+            docPath = docRef.path
+            val payload = buildVaccinationPayload(uid, record)
+            awaitWriteOrQueueOffline(docRef.set(payload), OperationType.CREATE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteVaccination(vaccinationId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/vaccinations/$vaccinationId"
+        return try {
+            val uid = requireUserId()
+            require(vaccinationId.isNotBlank())
+            val docRef = db.collection("users").document(uid).collection("vaccinations").document(vaccinationId)
+            docPath = docRef.path
+            awaitWriteOrQueueOffline(docRef.delete(), OperationType.DELETE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- WEIGHT CONTROL ---
+
+    override suspend fun addWeightRecord(record: WeightRecord): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/weights"
+        return try {
+            val uid = requireUserId()
+            val fecha = record.fechaPesaje.trim()
+            require(record.animalId.isNotBlank()) { "Selecciona un animal." }
+            require(record.pesoKg in 1.0..2500.0) { "El peso debe estar entre 1 y 2500 kg." }
+            require(fecha.length in 1..20) { "Fecha de pesaje requerida." }
+
+            val weightRef = db.collection("users").document(uid).collection("weights").document()
+            val animalRef = db.collection("users").document(uid).collection("animals").document(record.animalId)
+            docPath = weightRef.path
+
+            val weightPayload = buildWeightPayload(uid, record)
+            val batch = db.batch()
+            batch.set(weightRef, weightPayload)
+            batch.update(
+                animalRef,
+                mapOf(
+                    "pesoActualKg" to record.pesoKg,
+                    "fechaUltimoPeso" to fecha.take(20),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteWeightRecord(weightId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/weights/$weightId"
+        return try {
+            val uid = requireUserId()
+            require(weightId.isNotBlank())
+            val docRef = db.collection("users").document(uid).collection("weights").document(weightId)
+            docPath = docRef.path
+            awaitWriteOrQueueOffline(docRef.delete(), OperationType.DELETE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- INSEMINATIONS ---
+
+    override suspend fun addInsemination(record: InseminationRecord): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/inseminations"
+        return try {
+            val uid = requireUserId()
+            val toro = record.toroRaza.trim()
+            val fecha = record.fechaInseminacion.trim()
+            require(record.vacaId.isNotBlank()) { "Selecciona una vaca o novilla." }
+            require(toro.length in 1..80) { "Indica el toro o raza del semen." }
+            require(fecha.length in 1..20) { "Fecha de inseminación requerida." }
+
+            val insemRef = db.collection("users").document(uid).collection("inseminations").document()
+            val animalRef = db.collection("users").document(uid).collection("animals").document(record.vacaId)
+            docPath = insemRef.path
+
+            val resultStatus = InseminationResult.fromRaw(record.resultado).name
+            val payload = buildInseminationPayload(uid, record)
+
+            val batch = db.batch()
+            batch.set(insemRef, payload)
+            val newReproStatus = when (resultStatus) {
+                InseminationResult.POSITIVA.name -> ReproductiveStatus.PRENADA.name
+                InseminationResult.NEGATIVA.name -> ReproductiveStatus.VACIA.name
+                else -> ReproductiveStatus.INSEMINADA.name
+            }
+            batch.update(
+                animalRef,
+                mapOf(
+                    "estadoReproductivo" to newReproStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun confirmInseminationOutcome(
+        record: InseminationRecord,
+        newResult: InseminationResult,
+        fechaConfirmacion: String,
+        fechaProbableParto: String,
+        mesesGestacion: Long
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/inseminations/${record.id}"
+        return try {
+            val uid = requireUserId()
+            require(record.id.isNotBlank())
+            val insemRef = db.collection("users").document(uid).collection("inseminations").document(record.id)
+            val animalRef = db.collection("users").document(uid).collection("animals").document(record.vacaId)
+            docPath = insemRef.path
+
+            val batch = db.batch()
+            batch.update(
+                insemRef,
+                mapOf(
+                    "resultado" to newResult.name,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+
+            if (newResult == InseminationResult.POSITIVA) {
+                val pregRef = db.collection("users").document(uid).collection("pregnancies").document()
+                val pregStatus = if (mesesGestacion >= 8L) {
+                    PregnancyStatus.PROXIMA_PARTO.name
+                } else {
+                    PregnancyStatus.ACTIVA.name
+                }
+                val pregPayload = mapOf(
+                    "userId" to uid,
+                    "vacaId" to record.vacaId,
+                    "vacaArete" to record.vacaArete,
+                    "vacaNombre" to record.vacaNombre,
+                    "inseminationId" to record.id,
+                    "fechaConfirmacion" to fechaConfirmacion.trim().take(20),
+                    "fechaProbableParto" to fechaProbableParto.trim().take(20),
+                    "toroPadre" to record.toroRaza.trim().take(80).takeIf { it.isNotEmpty() },
+                    "mesesGestacion" to mesesGestacion.coerceIn(1L, 10L),
+                    "estado" to pregStatus,
+                    "notas" to "Confirmada desde inseminación (${record.fechaInseminacion})",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+                batch.set(pregRef, pregPayload)
+                batch.update(
+                    animalRef,
+                    mapOf(
+                        "estadoReproductivo" to ReproductiveStatus.PRENADA.name,
+                        "fechaProbableParto" to fechaProbableParto.trim().take(20),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            } else if (newResult == InseminationResult.NEGATIVA) {
+                batch.update(
+                    animalRef,
+                    mapOf(
+                        "estadoReproductivo" to ReproductiveStatus.VACIA.name,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteInsemination(inseminationId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/inseminations/$inseminationId"
+        return try {
+            val uid = requireUserId()
+            require(inseminationId.isNotBlank())
+            val docRef = db.collection("users").document(uid).collection("inseminations").document(inseminationId)
+            docPath = docRef.path
+            awaitWriteOrQueueOffline(docRef.delete(), OperationType.DELETE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- PREGNANCIES (Vacas en Preñez) ---
+
+    override suspend fun addPregnancy(record: PregnancyRecord): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/pregnancies"
+        return try {
+            val uid = requireUserId()
+            val fechaConf = record.fechaConfirmacion.trim()
+            val fechaParto = record.fechaProbableParto.trim()
+            require(record.vacaId.isNotBlank()) { "Selecciona una vaca." }
+            require(fechaConf.length in 1..20) { "Fecha de confirmación requerida." }
+            require(fechaParto.length in 1..20) { "Fecha probable de parto requerida." }
+
+            val pregRef = db.collection("users").document(uid).collection("pregnancies").document()
+            val animalRef = db.collection("users").document(uid).collection("animals").document(record.vacaId)
+            docPath = pregRef.path
+
+            val payload = buildPregnancyPayload(uid, record)
+            val batch = db.batch()
+            batch.set(pregRef, payload)
+            batch.update(
+                animalRef,
+                mapOf(
+                    "estadoReproductivo" to ReproductiveStatus.PRENADA.name,
+                    "fechaProbableParto" to fechaParto.take(20),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updatePregnancy(
+        pregnancy: PregnancyRecord,
+        newMonths: Long,
+        newStatus: PregnancyStatus,
+        newExpectedDate: String,
+        newNotes: String
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/pregnancies/${pregnancy.id}"
+        return try {
+            val uid = requireUserId()
+            require(pregnancy.id.isNotBlank())
+            val pregRef = db.collection("users").document(uid).collection("pregnancies").document(pregnancy.id)
+            val animalRef = db.collection("users").document(uid).collection("animals").document(pregnancy.vacaId)
+            docPath = pregRef.path
+
+            val batch = db.batch()
+            batch.update(
+                pregRef,
+                mapOf(
+                    "mesesGestacion" to newMonths.coerceIn(1L, 10L),
+                    "estado" to newStatus.name,
+                    "fechaProbableParto" to newExpectedDate.trim().take(20),
+                    "notas" to newNotes.trim().take(300),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            val cowRepro = when (newStatus) {
+                PregnancyStatus.ACTIVA, PregnancyStatus.PROXIMA_PARTO -> ReproductiveStatus.PRENADA.name
+                PregnancyStatus.FINALIZADA, PregnancyStatus.PERDIDA -> ReproductiveStatus.VACIA.name
+            }
+            val cowPartoDate = if (newStatus == PregnancyStatus.FINALIZADA || newStatus == PregnancyStatus.PERDIDA) {
+                ""
+            } else {
+                newExpectedDate.trim().take(20)
+            }
+            batch.update(
+                animalRef,
+                mapOf(
+                    "estadoReproductivo" to cowRepro,
+                    "fechaProbableParto" to cowPartoDate,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deletePregnancy(pregnancyId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/pregnancies/$pregnancyId"
+        return try {
+            val uid = requireUserId()
+            require(pregnancyId.isNotBlank())
+            val docRef = db.collection("users").document(uid).collection("pregnancies").document(pregnancyId)
+            docPath = docRef.path
+            awaitWriteOrQueueOffline(docRef.delete(), OperationType.DELETE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- CALVINGS (Vacas en Parto) ---
+
+    override suspend fun addCalving(record: CalvingRecord): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/calvings"
+        return try {
+            val uid = requireUserId()
+            val fecha = record.fechaParto.trim()
+            require(record.vacaId.isNotBlank()) { "Selecciona una vaca." }
+            require(fecha.length in 1..20) { "Fecha de parto requerida." }
+
+            val status = CalvingStatus.fromRaw(record.estadoParto)
+            val calvingRef = db.collection("users").document(uid).collection("calvings").document()
+            val animalRef = db.collection("users").document(uid).collection("animals").document(record.vacaId)
+            docPath = calvingRef.path
+
+            val payload = buildCalvingPayload(uid, record)
+
+            var finalizePregnancyRefPath: String? = null
+            if (record.pregnancyId.isNotBlank() && status != CalvingStatus.EN_PROCESO) {
+                val pregSnap = runCatching {
+                    db.collection("users").document(uid)
+                        .collection("pregnancies").document(record.pregnancyId)
+                        .get(Source.CACHE).await()
+                }.getOrNull()
+                val pregEstado = pregSnap?.getString("estado")
+                if (pregSnap != null && pregSnap.exists() &&
+                    (pregEstado == PregnancyStatus.ACTIVA.name || pregEstado == PregnancyStatus.PROXIMA_PARTO.name)
+                ) {
+                    finalizePregnancyRefPath = record.pregnancyId
+                }
+            }
+
+            val batch = db.batch()
+            batch.set(calvingRef, payload)
+            val newRepro = if (status == CalvingStatus.EN_PROCESO) {
+                ReproductiveStatus.EN_PARTO.name
+            } else {
+                ReproductiveStatus.VACIA.name
+            }
+            batch.update(
+                animalRef,
+                mapOf(
+                    "estadoReproductivo" to newRepro,
+                    "fechaProbableParto" to if (status == CalvingStatus.EN_PROCESO) fecha.take(20) else "",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            if (finalizePregnancyRefPath != null) {
+                val pregRef = db.collection("users").document(uid).collection("pregnancies").document(finalizePregnancyRefPath)
+                batch.update(
+                    pregRef,
+                    mapOf(
+                        "estado" to PregnancyStatus.FINALIZADA.name,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun completeCalving(
+        calving: CalvingRecord,
+        newStatus: CalvingStatus,
+        tipoParto: CalvingType,
+        criasVivas: Long,
+        sexoCria: CalfSex,
+        pesoCriaKg: Double,
+        observaciones: String
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/calvings/${calving.id}"
+        return try {
+            val uid = requireUserId()
+            require(calving.id.isNotBlank())
+            val calvingRef = db.collection("users").document(uid).collection("calvings").document(calving.id)
+            val animalRef = db.collection("users").document(uid).collection("animals").document(calving.vacaId)
+            docPath = calvingRef.path
+
+            var finalizePregId: String? = null
+            if (calving.pregnancyId.isNotBlank() && newStatus != CalvingStatus.EN_PROCESO) {
+                val pregSnap = runCatching {
+                    db.collection("users").document(uid)
+                        .collection("pregnancies").document(calving.pregnancyId)
+                        .get(Source.CACHE).await()
+                }.getOrNull()
+                val pregEstado = pregSnap?.getString("estado")
+                if (pregSnap != null && pregSnap.exists() &&
+                    (pregEstado == PregnancyStatus.ACTIVA.name || pregEstado == PregnancyStatus.PROXIMA_PARTO.name)
+                ) {
+                    finalizePregId = calving.pregnancyId
+                }
+            }
+
+            val batch = db.batch()
+            val updateMap = mutableMapOf<String, Any>(
+                "estadoParto" to newStatus.name,
+                "tipoParto" to tipoParto.name,
+                "criasVivas" to criasVivas.coerceIn(0L, 4L),
+                "sexoCria" to sexoCria.name,
+                "observaciones" to observaciones.trim().take(400),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (pesoCriaKg in 0.1..120.0) {
+                updateMap["pesoCriaKg"] = pesoCriaKg
+            }
+            batch.update(calvingRef, updateMap)
+            batch.update(
+                animalRef,
+                mapOf(
+                    "estadoReproductivo" to if (newStatus == CalvingStatus.EN_PROCESO) ReproductiveStatus.EN_PARTO.name else ReproductiveStatus.VACIA.name,
+                    "fechaProbableParto" to "",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            if (finalizePregId != null) {
+                val pregRef = db.collection("users").document(uid).collection("pregnancies").document(finalizePregId)
+                batch.update(
+                    pregRef,
+                    mapOf(
+                        "estado" to PregnancyStatus.FINALIZADA.name,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteCalving(calvingId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/calvings/$calvingId"
+        return try {
+            val uid = requireUserId()
+            require(calvingId.isNotBlank())
+            val docRef = db.collection("users").document(uid).collection("calvings").document(calvingId)
+            docPath = docRef.path
+            awaitWriteOrQueueOffline(docRef.delete(), OperationType.DELETE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- LOCAL-TO-CLOUD MIGRATION & DRIVE RESTORE ---
+
+    override suspend fun importBackupRecords(
+        animals: List<Animal>,
+        vaccinations: List<VaccinationRecord>,
+        weights: List<WeightRecord>,
+        inseminations: List<InseminationRecord>,
+        pregnancies: List<PregnancyRecord>,
+        calvings: List<CalvingRecord>
+    ): Result<Int> {
+        val total = animals.size + vaccinations.size + weights.size +
+            inseminations.size + pregnancies.size + calvings.size
+        if (total == 0) return Result.success(0)
+        return importLocalRecords(
+            animals = animals,
+            vaccinations = vaccinations,
+            weights = weights,
+            inseminations = inseminations,
+            pregnancies = pregnancies,
+            calvings = calvings
+        ).map { total }
+    }
+
+    suspend fun importLocalRecords(
+        animals: List<Animal>,
+        vaccinations: List<VaccinationRecord>,
+        weights: List<WeightRecord>,
+        inseminations: List<InseminationRecord>,
+        pregnancies: List<PregnancyRecord>,
+        calvings: List<CalvingRecord>
+    ): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/animals"
+        return try {
+            val uid = requireUserId()
+            val userDoc = db.collection("users").document(uid)
+
+            // Step 1: Upload animals first so exists() in firestore.rules passes for dependent records
+            for (animal in animals) {
+                val docRef = userDoc.collection("animals").document(animal.id)
+                docPath = docRef.path
+                val payload = mapOf(
+                    "userId" to uid,
+                    "arete" to animal.arete.trim().take(30),
+                    "nombre" to animal.nombre.trim().take(60),
+                    "categoria" to AnimalCategory.fromRaw(animal.categoria).name,
+                    "raza" to animal.raza.trim().take(50),
+                    "sexo" to AnimalSex.fromRaw(animal.sexo).name,
+                    "fechaNacimiento" to animal.fechaNacimiento.trim().take(20).takeIf { it.isNotEmpty() },
+                    "lote" to animal.lote.trim().take(60).takeIf { it.isNotEmpty() },
+                    "estadoSalud" to HealthStatus.fromRaw(animal.estadoSalud).name,
+                    "estadoReproductivo" to ReproductiveStatus.fromRaw(animal.estadoReproductivo).name,
+                    "pesoActualKg" to animal.pesoActualKg.coerceIn(0.0, 2500.0),
+                    "fechaUltimoPeso" to animal.fechaUltimoPeso.trim().take(20).takeIf { it.isNotEmpty() },
+                    "fechaProbableParto" to animal.fechaProbableParto.trim().take(20).takeIf { it.isNotEmpty() },
+                    "notas" to animal.notas.trim().take(500).takeIf { it.isNotEmpty() },
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                ).filterValues { it != null }
+                docRef.set(payload).await()
+            }
+
+            // Step 2: Dependent records
+            for (v in vaccinations) {
+                val docRef = userDoc.collection("vaccinations").document(v.id)
+                docPath = docRef.path
+                docRef.set(buildVaccinationPayload(uid, v)).await()
+            }
+            for (w in weights) {
+                val docRef = userDoc.collection("weights").document(w.id)
+                docPath = docRef.path
+                docRef.set(buildWeightPayload(uid, w)).await()
+            }
+            for (ins in inseminations) {
+                val docRef = userDoc.collection("inseminations").document(ins.id)
+                docPath = docRef.path
+                docRef.set(buildInseminationPayload(uid, ins)).await()
+            }
+            for (preg in pregnancies) {
+                val docRef = userDoc.collection("pregnancies").document(preg.id)
+                docPath = docRef.path
+                docRef.set(buildPregnancyPayload(uid, preg)).await()
+            }
+            for (calv in calvings) {
+                val docRef = userDoc.collection("calvings").document(calv.id)
+                docPath = docRef.path
+                docRef.set(buildCalvingPayload(uid, calv)).await()
+            }
+
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    private fun buildVaccinationPayload(uid: String, record: VaccinationRecord): Map<String, Any?> = mapOf(
+        "userId" to uid,
+        "animalId" to record.animalId,
+        "animalArete" to record.animalArete.trim().take(30),
+        "animalNombre" to record.animalNombre.trim().take(60),
+        "vacuna" to record.vacuna.trim().take(80),
+        "dosis" to record.dosis.trim().take(40),
+        "loteVacuna" to record.loteVacuna.trim().take(40).takeIf { it.isNotEmpty() },
+        "fechaAplicacion" to record.fechaAplicacion.trim().take(20),
+        "proximaDosis" to record.proximaDosis.trim().take(20).takeIf { it.isNotEmpty() },
+        "veterinario" to record.veterinario.trim().take(60).takeIf { it.isNotEmpty() },
+        "observaciones" to record.observaciones.trim().take(300).takeIf { it.isNotEmpty() },
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    ).filterValues { it != null }
+
+    private fun buildWeightPayload(uid: String, record: WeightRecord): Map<String, Any?> = mapOf(
+        "userId" to uid,
+        "animalId" to record.animalId,
+        "animalArete" to record.animalArete.trim().take(30),
+        "animalNombre" to record.animalNombre.trim().take(60),
+        "pesoKg" to record.pesoKg.coerceIn(1.0, 2500.0),
+        "fechaPesaje" to record.fechaPesaje.trim().take(20),
+        "condicionCorporal" to record.condicionCorporal.coerceIn(1L, 5L),
+        "notas" to record.notas.trim().take(300).takeIf { it.isNotEmpty() },
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    ).filterValues { it != null }
+
+    private fun buildInseminationPayload(uid: String, record: InseminationRecord): Map<String, Any?> = mapOf(
+        "userId" to uid,
+        "vacaId" to record.vacaId,
+        "vacaArete" to record.vacaArete.trim().take(30),
+        "vacaNombre" to record.vacaNombre.trim().take(60),
+        "fechaInseminacion" to record.fechaInseminacion.trim().take(20),
+        "tipoServicio" to ServiceType.fromRaw(record.tipoServicio).name,
+        "toroRaza" to record.toroRaza.trim().take(80),
+        "codigoPajilla" to record.codigoPajilla.trim().take(40).takeIf { it.isNotEmpty() },
+        "inseminador" to record.inseminador.trim().take(60).takeIf { it.isNotEmpty() },
+        "fechaChequeoPrenez" to record.fechaChequeoPrenez.trim().take(20).takeIf { it.isNotEmpty() },
+        "resultado" to InseminationResult.fromRaw(record.resultado).name,
+        "notas" to record.notas.trim().take(300).takeIf { it.isNotEmpty() },
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    ).filterValues { it != null }
+
+    private fun buildPregnancyPayload(uid: String, record: PregnancyRecord): Map<String, Any?> = mapOf(
+        "userId" to uid,
+        "vacaId" to record.vacaId,
+        "vacaArete" to record.vacaArete.trim().take(30),
+        "vacaNombre" to record.vacaNombre.trim().take(60),
+        "inseminationId" to record.inseminationId.trim().take(128).takeIf { it.isNotEmpty() },
+        "fechaConfirmacion" to record.fechaConfirmacion.trim().take(20),
+        "fechaProbableParto" to record.fechaProbableParto.trim().take(20),
+        "toroPadre" to record.toroPadre.trim().take(80).takeIf { it.isNotEmpty() },
+        "mesesGestacion" to record.mesesGestacion.coerceIn(1L, 10L),
+        "estado" to PregnancyStatus.fromRaw(record.estado).name,
+        "notas" to record.notas.trim().take(300).takeIf { it.isNotEmpty() },
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    ).filterValues { it != null }
+
+    private fun buildCalvingPayload(uid: String, record: CalvingRecord): Map<String, Any?> = mapOf(
+        "userId" to uid,
+        "vacaId" to record.vacaId,
+        "vacaArete" to record.vacaArete.trim().take(30),
+        "vacaNombre" to record.vacaNombre.trim().take(60),
+        "pregnancyId" to record.pregnancyId.trim().take(128).takeIf { it.isNotEmpty() },
+        "fechaParto" to record.fechaParto.trim().take(20),
+        "estadoParto" to CalvingStatus.fromRaw(record.estadoParto).name,
+        "tipoParto" to CalvingType.fromRaw(record.tipoParto).name,
+        "criasVivas" to record.criasVivas.coerceIn(0L, 4L),
+        "sexoCria" to CalfSex.fromRaw(record.sexoCria).name,
+        "pesoCriaKg" to record.pesoCriaKg.takeIf { it in 0.1..120.0 },
+        "observaciones" to record.observaciones.trim().take(400).takeIf { it.isNotEmpty() },
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    ).filterValues { it != null }
+
+    private companion object {
+        const val ONLINE_ACK_TIMEOUT_MS = 2500L
+    }
+}

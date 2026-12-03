@@ -1,0 +1,969 @@
+package com.example
+
+import android.content.Context
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Vaccines
+import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Pets
+import androidx.compose.material.icons.outlined.Vaccines
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.AuthScreen
+import com.example.auth.onGoogleSignInClicked
+import com.example.auth.signOut
+import com.example.calendar.buildHerdAgendaEvents
+import com.example.data.LivestockRepository
+import com.example.data.LocalLivestockRepository
+import com.example.data.NetworkMonitor
+import com.example.drive.buildDriveBackupPayload
+import com.example.model.Animal
+import com.example.model.AnimalSex
+import com.example.model.PregnancyRecord
+import com.example.ui.screens.AgendaCalendarSheet
+import com.example.ui.screens.AnimalFormSheet
+import com.example.ui.screens.CalvingFormSheet
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.DriveBackupSheet
+import com.example.ui.screens.InseminationFormSheet
+import com.example.ui.screens.InventoryScreen
+import com.example.ui.screens.PregnancyFormSheet
+import com.example.ui.screens.ReproduccionScreen
+import com.example.ui.screens.SanidadPesoScreen
+import com.example.ui.screens.VaccinationFormSheet
+import com.example.ui.screens.WeightFormSheet
+import com.example.ui.theme.GanadoProTheme
+import com.example.ui.theme.StatusHealthy
+import com.example.ui.theme.StatusHealthyBg
+import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.StatusWarningBg
+import com.example.viewmodel.CalendarViewModel
+import com.example.viewmodel.DriveBackupViewModel
+import com.example.viewmodel.GanadoViewModel
+import com.example.viewmodel.UiState
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
+
+enum class GanadoTab(
+    val labelRes: Int,
+    val selectedIcon: ImageVector? = null,
+    val unselectedIcon: ImageVector? = null,
+    @DrawableRes val customIconRes: Int? = null
+) {
+    RESUMEN(R.string.nav_resumen, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
+    INVENTARIO(R.string.nav_inventario, Icons.Filled.Pets, Icons.Outlined.Pets),
+    SANIDAD(R.string.nav_sanidad, Icons.Filled.Vaccines, Icons.Outlined.Vaccines),
+    REPRODUCCION(R.string.nav_reproduccion, customIconRes = R.drawable.ic_cow_pregnant)
+}
+
+private sealed interface ActiveFormModal {
+    data class AnimalModal(val initial: Animal? = null) : ActiveFormModal
+    data class VaccinationModal(val preselected: Animal? = null) : ActiveFormModal
+    data class WeightModal(val preselected: Animal? = null) : ActiveFormModal
+    data class InseminationModal(val preselectedCow: Animal? = null) : ActiveFormModal
+    data object PregnancyModal : ActiveFormModal
+    data class CalvingModal(val preselectedCow: Animal? = null, val linkedPregnancy: PregnancyRecord? = null) : ActiveFormModal
+}
+
+private const val PREFS_NAME = "ganado_prefs"
+private const val KEY_OFFLINE_LOCAL_MODE = "offline_local_mode"
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            GanadoProTheme {
+                AppContent()
+            }
+        }
+    }
+}
+
+@Composable
+fun AppContent() {
+    val context = LocalContext.current
+    val prefs = remember(context) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var isOfflineLocalMode by remember {
+        mutableStateOf(prefs.getBoolean(KEY_OFFLINE_LOCAL_MODE, false))
+    }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+            if (auth.currentUser != null && isOfflineLocalMode) {
+                isOfflineLocalMode = false
+                prefs.edit().putBoolean(KEY_OFFLINE_LOCAL_MODE, false).apply()
+            }
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    when {
+        user != null -> {
+            val uid = user.uid
+            key(uid) {
+                MainGanadoShell(
+                    sessionKey = uid,
+                    isCloudSession = true,
+                    currentUserId = uid,
+                    rancherName = user.displayName?.substringBefore(" ")?.takeIf { it.isNotBlank() } ?: "Ganadero",
+                    rancherEmail = user.email ?: "",
+                    onExitOfflineMode = {}
+                )
+            }
+        }
+        isOfflineLocalMode -> {
+            key("local_offline") {
+                MainGanadoShell(
+                    sessionKey = "local_offline",
+                    isCloudSession = false,
+                    currentUserId = null,
+                    rancherName = "Ganadero",
+                    rancherEmail = "",
+                    onExitOfflineMode = {
+                        isOfflineLocalMode = false
+                        prefs.edit().putBoolean(KEY_OFFLINE_LOCAL_MODE, false).apply()
+                    }
+                )
+            }
+        }
+        else -> {
+            AuthScreen(
+                onAuthSuccess = {
+                    isOfflineLocalMode = false
+                    prefs.edit().putBoolean(KEY_OFFLINE_LOCAL_MODE, false).apply()
+                    currentUser = Firebase.auth.currentUser
+                },
+                onContinueOffline = {
+                    isOfflineLocalMode = true
+                    prefs.edit().putBoolean(KEY_OFFLINE_LOCAL_MODE, true).apply()
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainGanadoShell(
+    sessionKey: String,
+    isCloudSession: Boolean,
+    currentUserId: String?,
+    rancherName: String,
+    rancherEmail: String,
+    onExitOfflineMode: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val networkMonitor = remember(context) { NetworkMonitor(context) }
+    val isOnline by networkMonitor.isOnline.collectAsStateWithLifecycle(
+        initialValue = networkMonitor.isCurrentlyOnline()
+    )
+    val localRepo = remember(context) { LocalLivestockRepository(context) }
+    val localPendingCount by localRepo.observeLocalRecordCount().collectAsStateWithLifecycle(initialValue = 0)
+
+    val viewModel: GanadoViewModel = viewModel(
+        key = sessionKey,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val dataSource = if (isCloudSession && currentUserId != null) {
+                    LivestockRepository(
+                        db = FirebaseFirestore.getInstance(app.getString(R.string.firestore_database_id)),
+                        userId = currentUserId,
+                        isOnlineProvider = { networkMonitor.isCurrentlyOnline() }
+                    )
+                } else {
+                    LocalLivestockRepository(app)
+                }
+                GanadoViewModel(dataSource)
+            }
+        }
+    )
+
+    val animalsState by viewModel.animalsState.collectAsStateWithLifecycle()
+    val vaccinationsState by viewModel.vaccinationsState.collectAsStateWithLifecycle()
+    val weightsState by viewModel.weightsState.collectAsStateWithLifecycle()
+    val inseminationsState by viewModel.inseminationsState.collectAsStateWithLifecycle()
+    val pregnanciesState by viewModel.pregnanciesState.collectAsStateWithLifecycle()
+    val calvingsState by viewModel.calvingsState.collectAsStateWithLifecycle()
+    val kpis by viewModel.kpis.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
+    val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+
+    val animalsList = (animalsState as? UiState.Success)?.data.orEmpty()
+    val vaccinationsList = (vaccinationsState as? UiState.Success)?.data.orEmpty()
+    val weightsList = (weightsState as? UiState.Success)?.data.orEmpty()
+    val inseminationsList = (inseminationsState as? UiState.Success)?.data.orEmpty()
+    val pregnanciesList = (pregnanciesState as? UiState.Success)?.data.orEmpty()
+    val calvingsList = (calvingsState as? UiState.Success)?.data.orEmpty()
+    val femalesList = remember(animalsList) { animalsList.filter { it.sexo == AnimalSex.HEMBRA.name } }
+    val herdAgendaEvents = remember(pregnanciesList, inseminationsList, vaccinationsList, calvingsList) {
+        buildHerdAgendaEvents(
+            pregnancies = pregnanciesList,
+            inseminations = inseminationsList,
+            vaccinations = vaccinationsList,
+            calvings = calvingsList
+        )
+    }
+
+    val allDataLoaded = animalsState is UiState.Success &&
+        vaccinationsState is UiState.Success &&
+        weightsState is UiState.Success &&
+        inseminationsState is UiState.Success &&
+        pregnanciesState is UiState.Success &&
+        calvingsState is UiState.Success
+
+    val currentBackupPayload = remember(
+        animalsList,
+        vaccinationsList,
+        weightsList,
+        inseminationsList,
+        pregnanciesList,
+        calvingsList,
+        isCloudSession
+    ) {
+        buildDriveBackupPayload(
+            animals = animalsList,
+            vaccinations = vaccinationsList,
+            weights = weightsList,
+            inseminations = inseminationsList,
+            pregnancies = pregnanciesList,
+            calvings = calvingsList,
+            sourceMode = if (isCloudSession) "cloud" else "local"
+        )
+    }
+
+    val calendarViewModel: CalendarViewModel = viewModel()
+    val calendarState by calendarViewModel.uiState.collectAsStateWithLifecycle()
+    val calendarAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        calendarViewModel.handleAuthorizationResult(context, activityResult.data)
+    }
+
+    LaunchedEffect(calendarState.pendingResolution) {
+        val pending = calendarState.pendingResolution ?: return@LaunchedEffect
+        calendarViewModel.clearPendingResolution()
+        calendarAuthLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+    }
+
+    val driveBackupViewModel: DriveBackupViewModel = viewModel(
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                DriveBackupViewModel(app)
+            }
+        }
+    )
+    val driveState by driveBackupViewModel.uiState.collectAsStateWithLifecycle()
+    val driveAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { activityResult ->
+        driveBackupViewModel.handleAuthorizationResult(context, activityResult.data)
+    }
+
+    LaunchedEffect(driveState.pendingResolution) {
+        val pending = driveState.pendingResolution ?: return@LaunchedEffect
+        driveBackupViewModel.clearPendingResolution()
+        driveAuthLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+    }
+
+    var currentTab by remember { mutableStateOf(GanadoTab.RESUMEN) }
+    var sanidadSubTab by remember { mutableIntStateOf(0) }
+    var reproSubTab by remember { mutableIntStateOf(0) }
+    var activeModal by remember { mutableStateOf<ActiveFormModal?>(null) }
+    var showAccountDialog by remember { mutableStateOf(false) }
+    var showCalendarSheet by remember { mutableStateOf(false) }
+    var showDriveSheet by remember { mutableStateOf(false) }
+    var isSyncingLocal by remember { mutableStateOf(false) }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(
+        allDataLoaded,
+        isOnline,
+        currentBackupPayload,
+        driveState.isConnected,
+        driveState.autoBackupEnabled
+    ) {
+        if (allDataLoaded) {
+            driveBackupViewModel.onHerdDataUpdated(
+                context = context,
+                payload = currentBackupPayload,
+                isOnline = isOnline
+            )
+        }
+    }
+
+    LaunchedEffect(driveState.statusMessage, showDriveSheet) {
+        val msg = driveState.statusMessage
+        if (!showDriveSheet && msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            driveBackupViewModel.clearMessages()
+        }
+    }
+
+    LaunchedEffect(feedbackMessage) {
+        feedbackMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearFeedback()
+        }
+    }
+
+    if (currentTab != GanadoTab.RESUMEN) {
+        BackHandler {
+            currentTab = GanadoTab.RESUMEN
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (useRail) {
+                NavigationRail(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .windowInsetsPadding(WindowInsets.navigationBars)
+                ) {
+                    GanadoTab.entries.forEach { tab ->
+                        val selected = currentTab == tab
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = { currentTab = tab },
+                            icon = {
+                                val iconRes = tab.customIconRes
+                                if (iconRes != null) {
+                                    Icon(
+                                        painter = painterResource(iconRes),
+                                        contentDescription = stringResource(tab.labelRes),
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                } else {
+                                    val vector = if (selected) tab.selectedIcon else tab.unselectedIcon
+                                    if (vector != null) {
+                                        Icon(
+                                            imageVector = vector,
+                                            contentDescription = stringResource(tab.labelRes)
+                                        )
+                                    }
+                                }
+                            },
+                            label = { Text(stringResource(tab.labelRes)) }
+                        )
+                    }
+                }
+            }
+
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Column {
+                                Text(
+                                    text = stringResource(R.string.app_name),
+                                    style = MaterialTheme.typography.titleLarge
+                                )
+                                Text(
+                                    text = stringResource(currentTab.labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        actions = {
+                            IconButton(
+                                onClick = { showDriveSheet = true },
+                                modifier = Modifier.testTag("open_drive_backup_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Backup,
+                                    contentDescription = stringResource(R.string.drive_backup_title),
+                                    tint = if (driveState.pendingBackup) {
+                                        StatusWarning
+                                    } else if (driveState.isConnected) {
+                                        StatusHealthy
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            IconButton(
+                                onClick = { showCalendarSheet = true },
+                                modifier = Modifier.testTag("open_calendar_agenda_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = stringResource(R.string.calendar_title)
+                                )
+                            }
+                            ConnectivityStatusChip(
+                                isCloudSession = isCloudSession,
+                                isOnline = isOnline,
+                                onClick = { showAccountDialog = true }
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            IconButton(
+                                onClick = { showAccountDialog = true },
+                                modifier = Modifier.testTag("account_action_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isCloudSession) {
+                                        Icons.AutoMirrored.Filled.Logout
+                                    } else {
+                                        Icons.Default.CloudUpload
+                                    },
+                                    contentDescription = if (isCloudSession) {
+                                        stringResource(R.string.sign_out)
+                                    } else {
+                                        "Conectar con Google"
+                                    }
+                                )
+                            }
+                        },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.background
+                        )
+                    )
+                },
+                bottomBar = {
+                    if (!useRail) {
+                        NavigationBar {
+                            GanadoTab.entries.forEach { tab ->
+                                val selected = currentTab == tab
+                                val label = stringResource(tab.labelRes)
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { currentTab = tab },
+                                    icon = {
+                                        val iconRes = tab.customIconRes
+                                        if (iconRes != null) {
+                                            Icon(
+                                                painter = painterResource(iconRes),
+                                                contentDescription = label,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                        } else {
+                                            val vector = if (selected) tab.selectedIcon else tab.unselectedIcon
+                                            if (vector != null) {
+                                                Icon(
+                                                    imageVector = vector,
+                                                    contentDescription = label
+                                                )
+                                            }
+                                        }
+                                    },
+                                    label = { Text(label, maxLines = 1) },
+                                    modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    // Offline / Local-to-Cloud Sync Status Banner
+                    if (!isOnline) {
+                        Surface(
+                            color = StatusWarningBg,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CloudOff,
+                                    contentDescription = null,
+                                    tint = StatusWarning,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = if (isCloudSession) {
+                                        "Sin conexión • Tus cambios se guardan en el teléfono y se sincronizan al recuperar señal."
+                                    } else {
+                                        "Modo sin conexión • Todo se guarda localmente en este dispositivo."
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = StatusWarning
+                                )
+                            }
+                        }
+                    } else if (isCloudSession && currentUserId != null && localPendingCount > 0) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "$localPendingCount registro(s) guardados sin conexión",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        if (!isSyncingLocal) {
+                                            isSyncingLocal = true
+                                            scope.launch {
+                                                val cloudRepo = LivestockRepository(
+                                                    db = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id)),
+                                                    userId = currentUserId,
+                                                    isOnlineProvider = { networkMonitor.isCurrentlyOnline() }
+                                                )
+                                                val res = localRepo.syncAllToCloud(cloudRepo)
+                                                isSyncingLocal = false
+                                                res.onSuccess { count ->
+                                                    viewModel.showFeedback("$count registros subidos a la nube")
+                                                }.onFailure { err ->
+                                                    viewModel.showFeedback(err.localizedMessage ?: "No se pudo sincronizar")
+                                                }
+                                            }
+                                        }
+                                    },
+                                    enabled = !isSyncingLocal,
+                                    modifier = Modifier.testTag("sync_local_to_cloud_button")
+                                ) {
+                                    if (isSyncingLocal) {
+                                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Text("Subir a la nube")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 840.dp)
+                            .fillMaxSize()
+                    ) {
+                        when (currentTab) {
+                            GanadoTab.RESUMEN -> DashboardScreen(
+                                rancherName = rancherName,
+                                kpis = kpis,
+                                animalsState = animalsState,
+                                vaccinationsState = vaccinationsState,
+                                inseminationsState = inseminationsState,
+                                pregnanciesState = pregnanciesState,
+                                calvingsState = calvingsState,
+                                herdAgendaCount = herdAgendaEvents.size,
+                                syncedCalendarKeys = calendarState.syncedKeys,
+                                isCalendarConnected = calendarState.isAuthorized,
+                                driveState = driveState,
+                                isOnline = isOnline,
+                                onQuickAddAnimal = { activeModal = ActiveFormModal.AnimalModal() },
+                                onQuickAddVaccination = { activeModal = ActiveFormModal.VaccinationModal() },
+                                onQuickAddWeight = { activeModal = ActiveFormModal.WeightModal() },
+                                onQuickAddInsemination = { activeModal = ActiveFormModal.InseminationModal() },
+                                onNavigateToInventory = { currentTab = GanadoTab.INVENTARIO },
+                                onNavigateToPregnancy = {
+                                    reproSubTab = 1
+                                    currentTab = GanadoTab.REPRODUCCION
+                                },
+                                onNavigateToCalving = {
+                                    reproSubTab = 2
+                                    currentTab = GanadoTab.REPRODUCCION
+                                },
+                                onNavigateToVaccinations = {
+                                    sanidadSubTab = 0
+                                    currentTab = GanadoTab.SANIDAD
+                                },
+                                onOpenCalendarAgenda = { showCalendarSheet = true },
+                                onOpenDriveBackup = { showDriveSheet = true }
+                            )
+
+                            GanadoTab.INVENTARIO -> InventoryScreen(
+                                animalsState = animalsState,
+                                vaccinations = vaccinationsList,
+                                weights = weightsList,
+                                inseminations = inseminationsList,
+                                pregnancies = pregnanciesList,
+                                calvings = calvingsList,
+                                searchQuery = searchQuery,
+                                selectedCategory = selectedCategory,
+                                isSaving = isSaving,
+                                onSearchChange = viewModel::setSearchQuery,
+                                onCategoryChange = viewModel::setCategoryFilter,
+                                onOpenAddAnimal = { activeModal = ActiveFormModal.AnimalModal() },
+                                onEditAnimal = { animal -> activeModal = ActiveFormModal.AnimalModal(animal) },
+                                onDeleteAnimal = { id -> viewModel.deleteAnimal(id) },
+                                onQuickAddWeightFor = { animal -> activeModal = ActiveFormModal.WeightModal(animal) },
+                                onQuickAddVaccinationFor = { animal -> activeModal = ActiveFormModal.VaccinationModal(animal) }
+                            )
+
+                            GanadoTab.SANIDAD -> SanidadPesoScreen(
+                                initialSubTab = sanidadSubTab,
+                                animals = animalsList,
+                                vaccinationsState = vaccinationsState,
+                                weightsState = weightsState,
+                                onOpenAddVaccination = { activeModal = ActiveFormModal.VaccinationModal() },
+                                onOpenAddWeight = { activeModal = ActiveFormModal.WeightModal() },
+                                onDeleteVaccination = viewModel::deleteVaccination,
+                                onDeleteWeight = viewModel::deleteWeightRecord
+                            )
+
+                            GanadoTab.REPRODUCCION -> ReproduccionScreen(
+                                initialSubTab = reproSubTab,
+                                animals = animalsList,
+                                inseminationsState = inseminationsState,
+                                pregnanciesState = pregnanciesState,
+                                calvingsState = calvingsState,
+                                isSaving = isSaving,
+                                onOpenAddInsemination = { cow -> activeModal = ActiveFormModal.InseminationModal(cow) },
+                                onOpenAddPregnancy = { activeModal = ActiveFormModal.PregnancyModal },
+                                onOpenAddCalving = { cow, preg ->
+                                    activeModal = ActiveFormModal.CalvingModal(cow, preg)
+                                },
+                                onConfirmInseminationOutcome = { rec, res, fConf, fParto, meses ->
+                                    viewModel.confirmInseminationOutcome(rec, res, fConf, fParto, meses)
+                                },
+                                onUpdatePregnancy = { preg, meses, status, fecha, notas ->
+                                    viewModel.updatePregnancy(preg, meses, status, fecha, notas)
+                                },
+                                onCompleteCalving = { calv, status, tipo, crias, sexo, peso, obs ->
+                                    viewModel.completeCalving(calv, status, tipo, crias, sexo, peso, obs)
+                                },
+                                onDeleteInsemination = viewModel::deleteInsemination,
+                                onDeletePregnancy = viewModel::deletePregnancy,
+                                onDeleteCalving = viewModel::deleteCalving
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    when (val modal = activeModal) {
+        is ActiveFormModal.AnimalModal -> AnimalFormSheet(
+            initialAnimal = modal.initial,
+            isSaving = isSaving,
+            onDismiss = { activeModal = null },
+            onSave = { animal ->
+                viewModel.saveAnimal(animal) { activeModal = null }
+            }
+        )
+        is ActiveFormModal.VaccinationModal -> VaccinationFormSheet(
+            animals = animalsList,
+            preselectedAnimal = modal.preselected,
+            isSaving = isSaving,
+            onDismiss = { activeModal = null },
+            onSave = { record ->
+                viewModel.addVaccination(record) { activeModal = null }
+            }
+        )
+        is ActiveFormModal.WeightModal -> WeightFormSheet(
+            animals = animalsList,
+            preselectedAnimal = modal.preselected,
+            isSaving = isSaving,
+            onDismiss = { activeModal = null },
+            onSave = { record ->
+                viewModel.addWeightRecord(record) { activeModal = null }
+            }
+        )
+        is ActiveFormModal.InseminationModal -> InseminationFormSheet(
+            females = femalesList,
+            preselectedCow = modal.preselectedCow,
+            isSaving = isSaving,
+            onDismiss = { activeModal = null },
+            onSave = { record ->
+                viewModel.addInsemination(record) { activeModal = null }
+            }
+        )
+        is ActiveFormModal.PregnancyModal -> PregnancyFormSheet(
+            females = femalesList,
+            isSaving = isSaving,
+            onDismiss = { activeModal = null },
+            onSave = { record ->
+                viewModel.addPregnancy(record) { activeModal = null }
+            }
+        )
+        is ActiveFormModal.CalvingModal -> CalvingFormSheet(
+            females = femalesList,
+            preselectedCow = modal.preselectedCow,
+            linkedPregnancy = modal.linkedPregnancy,
+            isSaving = isSaving,
+            onDismiss = { activeModal = null },
+            onSave = { record ->
+                viewModel.addCalving(record) { activeModal = null }
+            }
+        )
+        null -> Unit
+    }
+
+    if (showCalendarSheet) {
+        AgendaCalendarSheet(
+            herdEvents = herdAgendaEvents,
+            calendarState = calendarState,
+            isOnline = isOnline,
+            onSyncAllToGoogleCalendar = {
+                calendarViewModel.syncAllHerdEvents(context, herdAgendaEvents, isOnline)
+            },
+            onRefreshGoogleCalendar = {
+                calendarViewModel.loadUpcomingCalendarEvents(context, isOnline)
+            },
+            onSyncSingleToGoogleCalendar = { event ->
+                calendarViewModel.syncSingleHerdEvent(context, event, isOnline)
+            },
+            onShowLocalMessage = { msg -> viewModel.showFeedback(msg) },
+            onDismiss = { showCalendarSheet = false }
+        )
+    }
+
+    if (showDriveSheet) {
+        DriveBackupSheet(
+            payload = currentBackupPayload,
+            driveState = driveState,
+            isOnline = isOnline,
+            onToggleAutoBackup = { enabled ->
+                driveBackupViewModel.setAutoBackupEnabled(
+                    context = context,
+                    enabled = enabled,
+                    currentPayload = currentBackupPayload,
+                    isOnline = isOnline
+                )
+            },
+            onBackupNow = {
+                driveBackupViewModel.backupNow(
+                    context = context,
+                    payload = currentBackupPayload,
+                    isOnline = isOnline
+                )
+            },
+            onCheckRemoteBackup = {
+                driveBackupViewModel.checkRemoteBackup(context, isOnline)
+            },
+            onRestoreFromDrive = {
+                driveBackupViewModel.restoreFromDrive(
+                    context = context,
+                    isOnline = isOnline,
+                    onApplyBackup = { payload -> viewModel.restoreBackupRecords(payload) }
+                )
+            },
+            onDismiss = {
+                driveBackupViewModel.clearMessages()
+                showDriveSheet = false
+            }
+        )
+    }
+
+    if (showAccountDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccountDialog = false },
+            title = {
+                Text(if (isCloudSession) "Cuenta y sincronización" else "Modo sin conexión")
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (isCloudSession) {
+                        Text(
+                            buildString {
+                                if (rancherEmail.isNotBlank()) append("Cuenta: $rancherEmail\n")
+                                append(
+                                    if (isOnline) {
+                                        "Estado: En línea. Tus datos están respaldados en la nube y también disponibles sin conexión."
+                                    } else {
+                                        "Estado: Sin internet. Puedes seguir trabajando; los cambios se subirán automáticamente al reconectar."
+                                    }
+                                )
+                            }
+                        )
+                    } else {
+                        Text(
+                            "Actualmente trabajas en modo local en este dispositivo" +
+                                (if (localPendingCount > 0) " ($localPendingCount registros guardados)." else ".") +
+                                "\n\nCuando tengas señal puedes iniciar sesión con Google para respaldar y sincronizar tus datos en la nube."
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            showAccountDialog = false
+                            showDriveSheet = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(stringResource(R.string.drive_backup_title))
+                    }
+                }
+            },
+            confirmButton = {
+                if (isCloudSession) {
+                    Button(
+                        onClick = {
+                            showAccountDialog = false
+                            signOut(credentialManager, scope)
+                        }
+                    ) {
+                        Text(stringResource(R.string.sign_out))
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            showAccountDialog = false
+                            onGoogleSignInClicked(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = { onExitOfflineMode() },
+                                onAuthError = { msg -> viewModel.showFeedback(msg) },
+                                scope = scope
+                            )
+                        },
+                        enabled = isOnline
+                    ) {
+                        Text("Conectar Google")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAccountDialog = false }) {
+                    Text("Cerrar")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ConnectivityStatusChip(
+    isCloudSession: Boolean,
+    isOnline: Boolean,
+    onClick: () -> Unit
+) {
+    val (label, icon, fg, bg) = when {
+        !isCloudSession -> Quadruple("Local", Icons.Default.CloudOff, StatusWarning, StatusWarningBg)
+        isOnline -> Quadruple("En línea", Icons.Default.CloudDone, StatusHealthy, StatusHealthyBg)
+        else -> Quadruple("Sin red", Icons.Default.CloudOff, StatusWarning, StatusWarningBg)
+    }
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.small,
+        color = bg
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = fg
+            )
+        }
+    }
+}
+
+private data class Quadruple<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)

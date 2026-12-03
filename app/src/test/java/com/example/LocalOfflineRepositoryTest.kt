@@ -1,0 +1,129 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.LocalLivestockDatabase
+import com.example.data.LocalLivestockRepository
+import com.example.model.Animal
+import com.example.model.AnimalCategory
+import com.example.model.AnimalSex
+import com.example.model.CalvingRecord
+import com.example.model.CalvingStatus
+import com.example.model.InseminationRecord
+import com.example.model.InseminationResult
+import com.example.model.ReproductiveStatus
+import com.example.model.VaccinationRecord
+import com.example.model.WeightRecord
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class LocalOfflineRepositoryTest {
+    private lateinit var db: LocalLivestockDatabase
+    private lateinit var repo: LocalLivestockRepository
+
+    @Before
+    fun setup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, LocalLivestockDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repo = LocalLivestockRepository(db.dao())
+    }
+
+    @After
+    fun teardown() {
+        db.close()
+    }
+
+    @Test
+    fun offlineLifecycleUpdatesAnimalWeightInseminationPregnancyAndCalving() = runTest {
+        val animalId = repo.saveAnimal(
+            Animal(
+                arete = "ARE-77",
+                nombre = "Canela",
+                categoria = AnimalCategory.VACA.name,
+                raza = "Brahman",
+                sexo = AnimalSex.HEMBRA.name,
+                pesoActualKg = 410.0
+            )
+        ).getOrThrow()
+
+        repo.addVaccination(
+            VaccinationRecord(
+                animalId = animalId,
+                animalArete = "ARE-77",
+                animalNombre = "Canela",
+                vacuna = "Fiebre Aftosa",
+                dosis = "5 ml",
+                fechaAplicacion = "2026-12-03"
+            )
+        ).getOrThrow()
+
+        repo.addWeightRecord(
+            WeightRecord(
+                animalId = animalId,
+                animalArete = "ARE-77",
+                animalNombre = "Canela",
+                pesoKg = 438.5,
+                fechaPesaje = "2026-12-03",
+                condicionCorporal = 4L
+            )
+        ).getOrThrow()
+
+        var savedCow = repo.observeAnimals().first().first()
+        assertEquals(438.5, savedCow.pesoActualKg, 0.01)
+
+        repo.addInsemination(
+            InseminationRecord(
+                vacaId = animalId,
+                vacaArete = "ARE-77",
+                vacaNombre = "Canela",
+                fechaInseminacion = "2026-12-03",
+                toroRaza = "Gyr Lechero"
+            )
+        ).getOrThrow()
+
+        val insem = repo.observeInseminations().first().first()
+        repo.confirmInseminationOutcome(
+            record = insem,
+            newResult = InseminationResult.POSITIVA,
+            fechaConfirmacion = "2027-01-18",
+            fechaProbableParto = "2027-09-12",
+            mesesGestacion = 2L
+        ).getOrThrow()
+
+        savedCow = repo.observeAnimals().first().first()
+        assertEquals(ReproductiveStatus.PRENADA.name, savedCow.estadoReproductivo)
+        val preg = repo.observePregnancies().first().first()
+        assertEquals("2027-09-12", preg.fechaProbableParto)
+
+        repo.addCalving(
+            CalvingRecord(
+                vacaId = animalId,
+                vacaArete = "ARE-77",
+                vacaNombre = "Canela",
+                pregnancyId = preg.id,
+                fechaParto = "2027-09-10",
+                estadoParto = CalvingStatus.COMPLETADO.name,
+                criasVivas = 1L
+            )
+        ).getOrThrow()
+
+        savedCow = repo.observeAnimals().first().first()
+        assertEquals(ReproductiveStatus.VACIA.name, savedCow.estadoReproductivo)
+        assertEquals(1, repo.observeVaccinations().first().size)
+        assertEquals(com.example.model.PregnancyStatus.FINALIZADA.name, repo.observePregnancies().first().first().estado)
+        assertEquals(6, repo.observeLocalRecordCount().first())
+    }
+}

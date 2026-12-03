@@ -1,0 +1,6 @@
+{
+  "name": "GanadoPro",
+  "description": "Aplicación de control y seguimiento ganadero: gestión de inventario, registros de vacunación, control de peso animal, vacas en preñez, vacas en parto e inseminación.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">GanadoPro</string>
+    <string name="app_tagline">Control integral de hato, sanidad y reproducción</string>
+    <string name="sign_in_google">Continuar con Google</string>
+    <string name="sign_out">Cerrar sesión</string>
+    <string name="nav_resumen">Resumen</string>
+    <string name="nav_inventario">Inventario</string>
+    <string name="nav_sanidad">Sanidad y Peso</string>
+    <string name="nav_reproduccion">Reproducción</string>
+    <string name="error_generic">Ocurrió un error inesperado. Intenta nuevamente.</string>
+    <string name="calendar_title">Agenda y Google Calendar</string>
+    <string name="calendar_sync_action">Sincronizar Calendar</string>
+    <string name="calendar_open_device">Guardar en calendario del teléfono</string>
+    <string name="drive_backup_title">Respaldo en Google Drive</string>
+    <string name="drive_backup_action">Respaldar en Drive</string>
+</resources>

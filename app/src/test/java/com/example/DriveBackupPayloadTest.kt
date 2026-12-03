@@ -1,0 +1,140 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.LocalLivestockDatabase
+import com.example.data.LocalLivestockRepository
+import com.example.drive.buildDriveBackupPayload
+import com.example.drive.computeBackupHash
+import com.example.drive.parseBackupPayload
+import com.example.drive.serializeBackupPayload
+import com.example.drive.toDomainLists
+import com.example.model.Animal
+import com.example.model.AnimalCategory
+import com.example.model.AnimalSex
+import com.example.model.CalvingRecord
+import com.example.model.CalvingStatus
+import com.example.model.InseminationRecord
+import com.example.model.InseminationResult
+import com.example.model.PregnancyRecord
+import com.example.model.PregnancyStatus
+import com.example.model.VaccinationRecord
+import com.example.model.WeightRecord
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class DriveBackupPayloadTest {
+
+    private lateinit var db: LocalLivestockDatabase
+    private lateinit var repo: LocalLivestockRepository
+
+    @Before
+    fun setup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        db = Room.inMemoryDatabaseBuilder(context, LocalLivestockDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repo = LocalLivestockRepository(db.dao())
+    }
+
+    @After
+    fun teardown() {
+        db.close()
+    }
+
+    @Test
+    fun payloadSerializationRoundTripAndHashStability() {
+        val animals = listOf(
+            Animal(id = "a1", arete = "AR-01", nombre = "Luna", categoria = AnimalCategory.VACA.name, sexo = AnimalSex.HEMBRA.name, pesoActualKg = 450.0)
+        )
+        val vaccinations = listOf(
+            VaccinationRecord(id = "v1", animalId = "a1", animalArete = "AR-01", animalNombre = "Luna", vacuna = "Aftosa", dosis = "5ml", fechaAplicacion = "2026-12-01")
+        )
+        val weights = listOf(
+            WeightRecord(id = "w1", animalId = "a1", animalArete = "AR-01", animalNombre = "Luna", pesoKg = 450.0, fechaPesaje = "2026-12-01")
+        )
+        val inseminations = listOf(
+            InseminationRecord(id = "i1", vacaId = "a1", vacaArete = "AR-01", vacaNombre = "Luna", fechaInseminacion = "2026-12-02", toroRaza = "Holstein", resultado = InseminationResult.NEGATIVA.name)
+        )
+        val pregnancies = listOf(
+            PregnancyRecord(id = "p1", vacaId = "a1", vacaArete = "AR-01", vacaNombre = "Luna", fechaConfirmacion = "2026-10-01", fechaProbableParto = "2027-07-01", estado = PregnancyStatus.ACTIVA.name)
+        )
+        val calvings = listOf(
+            CalvingRecord(id = "c1", vacaId = "a1", vacaArete = "AR-01", vacaNombre = "Luna", fechaParto = "2025-11-15", estadoParto = CalvingStatus.COMPLETADO.name)
+        )
+
+        val payload1 = buildDriveBackupPayload(
+            animals = animals,
+            vaccinations = vaccinations,
+            weights = weights,
+            inseminations = inseminations,
+            pregnancies = pregnancies,
+            calvings = calvings,
+            sourceMode = "local",
+            exportedAtIso = "2026-12-03T10:00:00Z"
+        )
+        val payload2 = payload1.copy(exportedAtIso = "2026-12-03T12:30:00Z")
+
+        assertEquals(6, payload1.totalRecordCount())
+        assertEquals(computeBackupHash(payload1), computeBackupHash(payload2))
+
+        val modified = buildDriveBackupPayload(
+            animals = animals + Animal(id = "a2", arete = "AR-02", nombre = "Sol"),
+            vaccinations = vaccinations,
+            weights = weights,
+            inseminations = inseminations,
+            pregnancies = pregnancies,
+            calvings = calvings,
+            sourceMode = "local"
+        )
+        assertNotEquals(computeBackupHash(payload1), computeBackupHash(modified))
+
+        val json = serializeBackupPayload(payload1)
+        val parsed = parseBackupPayload(json)
+        assertNotNull(parsed)
+        assertEquals(payload1.animals.size, parsed!!.animals.size)
+        assertEquals("Luna", parsed.animals.first().nombre)
+        assertEquals("Holstein", parsed.inseminations.first().toroRaza)
+        assertEquals(InseminationResult.NEGATIVA.name, parsed.inseminations.first().resultado)
+    }
+
+    @Test
+    fun importBackupRecordsRestoresAllEntitiesIntoLocalDatabase() = runTest {
+        val payload = buildDriveBackupPayload(
+            animals = listOf(Animal(id = "a1", arete = "AR-99", nombre = "Estrella", categoria = AnimalCategory.VACA.name, sexo = AnimalSex.HEMBRA.name, pesoActualKg = 420.0)),
+            vaccinations = listOf(VaccinationRecord(id = "v1", animalId = "a1", animalArete = "AR-99", animalNombre = "Estrella", vacuna = "Brucelosis", dosis = "2ml", fechaAplicacion = "2026-11-01")),
+            weights = listOf(WeightRecord(id = "w1", animalId = "a1", animalArete = "AR-99", animalNombre = "Estrella", pesoKg = 420.0, fechaPesaje = "2026-11-01")),
+            inseminations = listOf(InseminationRecord(id = "i1", vacaId = "a1", vacaArete = "AR-99", vacaNombre = "Estrella", fechaInseminacion = "2026-11-10", toroRaza = "Angus", resultado = InseminationResult.PENDIENTE.name)),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            sourceMode = "cloud"
+        )
+        val lists = payload.toDomainLists()
+        val restoredCount = repo.importBackupRecords(
+            animals = lists.animals,
+            vaccinations = lists.vaccinations,
+            weights = lists.weights,
+            inseminations = lists.inseminations,
+            pregnancies = lists.pregnancies,
+            calvings = lists.calvings
+        ).getOrThrow()
+
+        assertEquals(4, restoredCount)
+        assertEquals(1, repo.observeAnimals().first().size)
+        assertEquals("Estrella", repo.observeAnimals().first().first().nombre)
+        assertEquals("Angus", repo.observeInseminations().first().first().toroRaza)
+        assertEquals(4, repo.observeLocalRecordCount().first())
+    }
+}

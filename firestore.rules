@@ -1,0 +1,367 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function animalExists(userId, animalId) {
+      return isValidId(animalId) &&
+             exists(/databases/$(database)/documents/users/$(userId)/animals/$(animalId));
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidAnimal(data, userId) {
+      return data.userId == userId &&
+             data.arete is string && data.arete.size() >= 1 && data.arete.size() <= 30 &&
+             data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 60 &&
+             data.categoria in ['VACA', 'NOVILLA', 'TERNERO', 'TORO', 'TORETE'] &&
+             data.raza is string && data.raza.size() >= 1 && data.raza.size() <= 50 &&
+             data.sexo in ['HEMBRA', 'MACHO'] &&
+             data.estadoSalud in ['SANO', 'OBSERVACION', 'TRATAMIENTO'] &&
+             data.estadoReproductivo in ['VACIA', 'INSEMINADA', 'PRENADA', 'EN_PARTO', 'NO_APLICA'] &&
+             data.pesoActualKg is number && data.pesoActualKg >= 0.0 && data.pesoActualKg <= 2500.0 &&
+             (!('fechaNacimiento' in data) || (data.fechaNacimiento is string && data.fechaNacimiento.size() <= 20)) &&
+             (!('lote' in data) || (data.lote is string && data.lote.size() <= 60)) &&
+             (!('fechaUltimoPeso' in data) || (data.fechaUltimoPeso is string && data.fechaUltimoPeso.size() <= 20)) &&
+             (!('fechaProbableParto' in data) || (data.fechaProbableParto is string && data.fechaProbableParto.size() <= 20)) &&
+             (!('notas' in data) || (data.notas is string && data.notas.size() <= 500));
+    }
+
+    function isValidVaccination(data, userId) {
+      return data.userId == userId &&
+             isValidId(data.animalId) &&
+             data.animalArete is string && data.animalArete.size() >= 1 && data.animalArete.size() <= 30 &&
+             data.animalNombre is string && data.animalNombre.size() >= 1 && data.animalNombre.size() <= 60 &&
+             data.vacuna is string && data.vacuna.size() >= 1 && data.vacuna.size() <= 80 &&
+             data.dosis is string && data.dosis.size() >= 1 && data.dosis.size() <= 40 &&
+             data.fechaAplicacion is string && data.fechaAplicacion.size() >= 1 && data.fechaAplicacion.size() <= 20 &&
+             (!('loteVacuna' in data) || (data.loteVacuna is string && data.loteVacuna.size() <= 40)) &&
+             (!('proximaDosis' in data) || (data.proximaDosis is string && data.proximaDosis.size() <= 20)) &&
+             (!('veterinario' in data) || (data.veterinario is string && data.veterinario.size() <= 60)) &&
+             (!('observaciones' in data) || (data.observaciones is string && data.observaciones.size() <= 300));
+    }
+
+    function isValidWeight(data, userId) {
+      return data.userId == userId &&
+             isValidId(data.animalId) &&
+             data.animalArete is string && data.animalArete.size() >= 1 && data.animalArete.size() <= 30 &&
+             data.animalNombre is string && data.animalNombre.size() >= 1 && data.animalNombre.size() <= 60 &&
+             data.pesoKg is number && data.pesoKg >= 1.0 && data.pesoKg <= 2500.0 &&
+             data.fechaPesaje is string && data.fechaPesaje.size() >= 1 && data.fechaPesaje.size() <= 20 &&
+             data.condicionCorporal is int && data.condicionCorporal >= 1 && data.condicionCorporal <= 5 &&
+             (!('notas' in data) || (data.notas is string && data.notas.size() <= 300));
+    }
+
+    function isValidInsemination(data, userId) {
+      return data.userId == userId &&
+             isValidId(data.vacaId) &&
+             data.vacaArete is string && data.vacaArete.size() >= 1 && data.vacaArete.size() <= 30 &&
+             data.vacaNombre is string && data.vacaNombre.size() >= 1 && data.vacaNombre.size() <= 60 &&
+             data.fechaInseminacion is string && data.fechaInseminacion.size() >= 1 && data.fechaInseminacion.size() <= 20 &&
+             data.tipoServicio in ['ARTIFICIAL', 'MONTA_NATURAL'] &&
+             data.toroRaza is string && data.toroRaza.size() >= 1 && data.toroRaza.size() <= 80 &&
+             data.resultado in ['PENDIENTE', 'POSITIVA', 'NEGATIVA'] &&
+             (!('codigoPajilla' in data) || (data.codigoPajilla is string && data.codigoPajilla.size() <= 40)) &&
+             (!('inseminador' in data) || (data.inseminador is string && data.inseminador.size() <= 60)) &&
+             (!('fechaChequeoPrenez' in data) || (data.fechaChequeoPrenez is string && data.fechaChequeoPrenez.size() <= 20)) &&
+             (!('notas' in data) || (data.notas is string && data.notas.size() <= 300));
+    }
+
+    function isValidPregnancy(data, userId) {
+      return data.userId == userId &&
+             isValidId(data.vacaId) &&
+             data.vacaArete is string && data.vacaArete.size() >= 1 && data.vacaArete.size() <= 30 &&
+             data.vacaNombre is string && data.vacaNombre.size() >= 1 && data.vacaNombre.size() <= 60 &&
+             data.fechaConfirmacion is string && data.fechaConfirmacion.size() >= 1 && data.fechaConfirmacion.size() <= 20 &&
+             data.fechaProbableParto is string && data.fechaProbableParto.size() >= 1 && data.fechaProbableParto.size() <= 20 &&
+             data.mesesGestacion is int && data.mesesGestacion >= 1 && data.mesesGestacion <= 10 &&
+             data.estado in ['ACTIVA', 'PROXIMA_PARTO', 'FINALIZADA', 'PERDIDA'] &&
+             (!('inseminationId' in data) || (data.inseminationId is string && data.inseminationId.size() <= 128)) &&
+             (!('toroPadre' in data) || (data.toroPadre is string && data.toroPadre.size() <= 80)) &&
+             (!('notas' in data) || (data.notas is string && data.notas.size() <= 300));
+    }
+
+    function isValidCalving(data, userId) {
+      return data.userId == userId &&
+             isValidId(data.vacaId) &&
+             data.vacaArete is string && data.vacaArete.size() >= 1 && data.vacaArete.size() <= 30 &&
+             data.vacaNombre is string && data.vacaNombre.size() >= 1 && data.vacaNombre.size() <= 60 &&
+             data.fechaParto is string && data.fechaParto.size() >= 1 && data.fechaParto.size() <= 20 &&
+             data.estadoParto in ['EN_PROCESO', 'COMPLETADO', 'ASISTIDO'] &&
+             data.tipoParto in ['NORMAL', 'DISTOCICO', 'CESAREA'] &&
+             data.criasVivas is int && data.criasVivas >= 0 && data.criasVivas <= 4 &&
+             data.sexoCria in ['HEMBRA', 'MACHO', 'GEMELAR', 'NO_APLICA'] &&
+             (!('pregnancyId' in data) || (data.pregnancyId is string && data.pregnancyId.size() <= 128)) &&
+             (!('pesoCriaKg' in data) || (data.pesoCriaKg is number && data.pesoCriaKg >= 0.0 && data.pesoCriaKg <= 120.0)) &&
+             (!('observaciones' in data) || (data.observaciones is string && data.observaciones.size() <= 400));
+    }
+
+    // 4. User-Scoped Collections
+    match /users/{userId} {
+      // Animals Inventory
+      match /animals/{animalId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(animalId);
+        allow create: if isOwner(userId) &&
+                         isValidId(animalId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'arete', 'nombre', 'categoria', 'raza',
+                           'sexo', 'estadoSalud', 'estadoReproductivo', 'pesoActualKg',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'arete', 'nombre', 'categoria', 'raza',
+                           'sexo', 'fechaNacimiento', 'lote', 'estadoSalud',
+                           'estadoReproductivo', 'pesoActualKg', 'fechaUltimoPeso',
+                           'fechaProbableParto', 'notas', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidAnimal(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(animalId) &&
+                         isValidAnimal(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           // Action: Full detail edit
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'arete', 'nombre', 'categoria', 'raza', 'sexo',
+                             'fechaNacimiento', 'lote', 'estadoSalud', 'estadoReproductivo',
+                             'pesoActualKg', 'fechaUltimoPeso', 'fechaProbableParto', 'notas', 'updatedAt'
+                           ]) ||
+                           // Action: Weight sync from WeightRecord
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'pesoActualKg', 'fechaUltimoPeso', 'updatedAt'
+                           ]) ||
+                           // Action: Reproductive status sync from Insemination / Pregnancy / Calving
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'estadoReproductivo', 'fechaProbableParto', 'updatedAt'
+                           ])
+                         );
+      }
+
+      // Vaccination Records
+      match /vaccinations/{vaccinationId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(vaccinationId);
+        allow create: if isOwner(userId) &&
+                         isValidId(vaccinationId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'animalId', 'animalArete', 'animalNombre',
+                           'vacuna', 'dosis', 'fechaAplicacion', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'animalId', 'animalArete', 'animalNombre',
+                           'vacuna', 'dosis', 'loteVacuna', 'fechaAplicacion',
+                           'proximaDosis', 'veterinario', 'observaciones', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidVaccination(incoming(), userId) &&
+                         animalExists(userId, incoming().animalId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(vaccinationId) &&
+                         isValidVaccination(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().animalId == existing().animalId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'vacuna', 'dosis', 'loteVacuna', 'fechaAplicacion',
+                           'proximaDosis', 'veterinario', 'observaciones', 'updatedAt'
+                         ]);
+      }
+
+      // Weight Control Records
+      match /weights/{weightId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(weightId);
+        allow create: if isOwner(userId) &&
+                         isValidId(weightId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'animalId', 'animalArete', 'animalNombre',
+                           'pesoKg', 'fechaPesaje', 'condicionCorporal', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'animalId', 'animalArete', 'animalNombre',
+                           'pesoKg', 'fechaPesaje', 'condicionCorporal', 'notas',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidWeight(incoming(), userId) &&
+                         animalExists(userId, incoming().animalId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(weightId) &&
+                         isValidWeight(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().animalId == existing().animalId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'pesoKg', 'fechaPesaje', 'condicionCorporal', 'notas', 'updatedAt'
+                         ]);
+      }
+
+      // Insemination Records
+      match /inseminations/{inseminationId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(inseminationId);
+        allow create: if isOwner(userId) &&
+                         isValidId(inseminationId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'vacaId', 'vacaArete', 'vacaNombre',
+                           'fechaInseminacion', 'tipoServicio', 'toroRaza',
+                           'resultado', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'vacaId', 'vacaArete', 'vacaNombre',
+                           'fechaInseminacion', 'tipoServicio', 'toroRaza',
+                           'codigoPajilla', 'inseminador', 'fechaChequeoPrenez',
+                           'resultado', 'notas', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidInsemination(incoming(), userId) &&
+                         animalExists(userId, incoming().vacaId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(inseminationId) &&
+                         isValidInsemination(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().vacaId == existing().vacaId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         // Terminal State Locking: once POSITIVA or NEGATIVA, lock outcome unless editing notes
+                         (
+                           (existing().resultado == 'PENDIENTE' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'fechaInseminacion', 'tipoServicio', 'toroRaza', 'codigoPajilla',
+                               'inseminador', 'fechaChequeoPrenez', 'resultado', 'notas', 'updatedAt'
+                             ])) ||
+                           (existing().resultado != 'PENDIENTE' &&
+                             incoming().resultado == existing().resultado &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'notas', 'updatedAt'
+                             ]))
+                         );
+      }
+
+      // Pregnancy Records (Vacas en Preñez)
+      match /pregnancies/{pregnancyId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(pregnancyId);
+        allow create: if isOwner(userId) &&
+                         isValidId(pregnancyId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'vacaId', 'vacaArete', 'vacaNombre',
+                           'fechaConfirmacion', 'fechaProbableParto',
+                           'mesesGestacion', 'estado', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'vacaId', 'vacaArete', 'vacaNombre',
+                           'inseminationId', 'fechaConfirmacion', 'fechaProbableParto',
+                           'toroPadre', 'mesesGestacion', 'estado', 'notas',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidPregnancy(incoming(), userId) &&
+                         animalExists(userId, incoming().vacaId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(pregnancyId) &&
+                         isValidPregnancy(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().vacaId == existing().vacaId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           // Active pregnancies can update gestation progress, expected calving date, or transition state
+                           (existing().estado in ['ACTIVA', 'PROXIMA_PARTO'] &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'fechaProbableParto', 'toroPadre', 'mesesGestacion',
+                               'estado', 'notas', 'updatedAt'
+                             ])) ||
+                           // Terminal states (FINALIZADA / PERDIDA) lock estado
+                           (existing().estado in ['FINALIZADA', 'PERDIDA'] &&
+                             incoming().estado == existing().estado &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'notas', 'updatedAt'
+                             ]))
+                         );
+      }
+
+      // Calving Records (Vacas en Parto)
+      match /calvings/{calvingId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(calvingId);
+        allow create: if isOwner(userId) &&
+                         isValidId(calvingId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'vacaId', 'vacaArete', 'vacaNombre',
+                           'fechaParto', 'estadoParto', 'tipoParto',
+                           'criasVivas', 'sexoCria', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'vacaId', 'vacaArete', 'vacaNombre',
+                           'pregnancyId', 'fechaParto', 'estadoParto', 'tipoParto',
+                           'criasVivas', 'sexoCria', 'pesoCriaKg', 'observaciones',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidCalving(incoming(), userId) &&
+                         animalExists(userId, incoming().vacaId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(calvingId) &&
+                         isValidCalving(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().vacaId == existing().vacaId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         (
+                           (existing().estadoParto == 'EN_PROCESO' &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'fechaParto', 'estadoParto', 'tipoParto',
+                               'criasVivas', 'sexoCria', 'pesoCriaKg', 'observaciones', 'updatedAt'
+                             ])) ||
+                           (existing().estadoParto != 'EN_PROCESO' &&
+                             incoming().estadoParto == existing().estadoParto &&
+                             incoming().diff(existing()).affectedKeys().hasOnly([
+                               'observaciones', 'updatedAt'
+                             ]))
+                         );
+      }
+    }
+  }
+}

@@ -1,0 +1,236 @@
+{
+  "entities": {
+    "Animal": {
+      "title": "Animal",
+      "description": "Livestock animal in the ranch inventory.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "arete": { "type": "string", "description": "Visual ear tag identifier" },
+        "nombre": { "type": "string", "description": "Animal name" },
+        "categoria": {
+          "type": "string",
+          "enum": ["VACA", "NOVILLA", "TERNERO", "TORO", "TORETE"]
+        },
+        "raza": { "type": "string", "description": "Cattle breed" },
+        "sexo": {
+          "type": "string",
+          "enum": ["HEMBRA", "MACHO"]
+        },
+        "fechaNacimiento": { "type": "string", "description": "ISO date YYYY-MM-DD" },
+        "lote": { "type": "string", "description": "Pasture or paddock name" },
+        "estadoSalud": {
+          "type": "string",
+          "enum": ["SANO", "OBSERVACION", "TRATAMIENTO"]
+        },
+        "estadoReproductivo": {
+          "type": "string",
+          "enum": ["VACIA", "INSEMINADA", "PRENADA", "EN_PARTO", "NO_APLICA"]
+        },
+        "pesoActualKg": { "type": "number", "description": "Current weight in kilograms" },
+        "fechaUltimoPeso": { "type": "string", "description": "ISO date of last weighing" },
+        "fechaProbableParto": { "type": "string", "description": "Estimated calving ISO date" },
+        "notas": { "type": "string", "description": "Optional notes" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": [
+        "userId",
+        "arete",
+        "nombre",
+        "categoria",
+        "raza",
+        "sexo",
+        "estadoSalud",
+        "estadoReproductivo",
+        "pesoActualKg",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VaccinationRecord": {
+      "title": "VaccinationRecord",
+      "description": "Sanitary vaccination event linked to an animal.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "animalId": { "type": "string" },
+        "animalArete": { "type": "string" },
+        "animalNombre": { "type": "string" },
+        "vacuna": { "type": "string" },
+        "dosis": { "type": "string" },
+        "loteVacuna": { "type": "string" },
+        "fechaAplicacion": { "type": "string" },
+        "proximaDosis": { "type": "string" },
+        "veterinario": { "type": "string" },
+        "observaciones": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "animalId",
+        "animalArete",
+        "animalNombre",
+        "vacuna",
+        "dosis",
+        "fechaAplicacion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeightRecord": {
+      "title": "WeightRecord",
+      "description": "Animal weight measurement entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "animalId": { "type": "string" },
+        "animalArete": { "type": "string" },
+        "animalNombre": { "type": "string" },
+        "pesoKg": { "type": "number" },
+        "fechaPesaje": { "type": "string" },
+        "condicionCorporal": { "type": "integer" },
+        "notas": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "animalId",
+        "animalArete",
+        "animalNombre",
+        "pesoKg",
+        "fechaPesaje",
+        "condicionCorporal",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InseminationRecord": {
+      "title": "InseminationRecord",
+      "description": "Artificial insemination or natural service event.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "vacaId": { "type": "string" },
+        "vacaArete": { "type": "string" },
+        "vacaNombre": { "type": "string" },
+        "fechaInseminacion": { "type": "string" },
+        "tipoServicio": { "type": "string", "enum": ["ARTIFICIAL", "MONTA_NATURAL"] },
+        "toroRaza": { "type": "string" },
+        "codigoPajilla": { "type": "string" },
+        "inseminador": { "type": "string" },
+        "fechaChequeoPrenez": { "type": "string" },
+        "resultado": { "type": "string", "enum": ["PENDIENTE", "POSITIVA", "NEGATIVA"] },
+        "notas": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "vacaId",
+        "vacaArete",
+        "vacaNombre",
+        "fechaInseminacion",
+        "tipoServicio",
+        "toroRaza",
+        "resultado",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PregnancyRecord": {
+      "title": "PregnancyRecord",
+      "description": "Confirmed cow pregnancy tracking record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "vacaId": { "type": "string" },
+        "vacaArete": { "type": "string" },
+        "vacaNombre": { "type": "string" },
+        "inseminationId": { "type": "string" },
+        "fechaConfirmacion": { "type": "string" },
+        "fechaProbableParto": { "type": "string" },
+        "toroPadre": { "type": "string" },
+        "mesesGestacion": { "type": "integer" },
+        "estado": { "type": "string", "enum": ["ACTIVA", "PROXIMA_PARTO", "FINALIZADA", "PERDIDA"] },
+        "notas": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "vacaId",
+        "vacaArete",
+        "vacaNombre",
+        "fechaConfirmacion",
+        "fechaProbableParto",
+        "mesesGestacion",
+        "estado",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CalvingRecord": {
+      "title": "CalvingRecord",
+      "description": "Cow parturition and calving tracking record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "vacaId": { "type": "string" },
+        "vacaArete": { "type": "string" },
+        "vacaNombre": { "type": "string" },
+        "pregnancyId": { "type": "string" },
+        "fechaParto": { "type": "string" },
+        "estadoParto": { "type": "string", "enum": ["EN_PROCESO", "COMPLETADO", "ASISTIDO"] },
+        "tipoParto": { "type": "string", "enum": ["NORMAL", "DISTOCICO", "CESAREA"] },
+        "criasVivas": { "type": "integer" },
+        "sexoCria": { "type": "string", "enum": ["HEMBRA", "MACHO", "GEMELAR", "NO_APLICA"] },
+        "pesoCriaKg": { "type": "number" },
+        "observaciones": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "vacaId",
+        "vacaArete",
+        "vacaNombre",
+        "fechaParto",
+        "estadoParto",
+        "tipoParto",
+        "criasVivas",
+        "sexoCria",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/animals/{animalId}": {
+      "schema": { "$ref": "#/entities/Animal" },
+      "description": "Per-user livestock herd inventory"
+    },
+    "/users/{userId}/vaccinations/{vaccinationId}": {
+      "schema": { "$ref": "#/entities/VaccinationRecord" },
+      "description": "Per-user vaccination records linked to animals"
+    },
+    "/users/{userId}/weights/{weightId}": {
+      "schema": { "$ref": "#/entities/WeightRecord" },
+      "description": "Per-user weight control measurements"
+    },
+    "/users/{userId}/inseminations/{inseminationId}": {
+      "schema": { "$ref": "#/entities/InseminationRecord" },
+      "description": "Per-user cow insemination logs"
+    },
+    "/users/{userId}/pregnancies/{pregnancyId}": {
+      "schema": { "$ref": "#/entities/PregnancyRecord" },
+      "description": "Per-user pregnant cows tracking"
+    },
+    "/users/{userId}/calvings/{calvingId}": {
+      "schema": { "$ref": "#/entities/CalvingRecord" },
+      "description": "Per-user calving and labor tracking"
+    }
+  }
+}

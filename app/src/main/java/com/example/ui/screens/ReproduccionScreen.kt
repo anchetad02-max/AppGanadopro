@@ -1,0 +1,1570 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Science
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.Animal
+import java.text.SimpleDateFormat
+import java.util.Locale
+import com.example.model.AnimalSex
+import com.example.model.CalvingRecord
+import com.example.model.CalvingStatus
+import com.example.model.CalvingType
+import com.example.model.CalfSex
+import com.example.model.InseminationRecord
+import com.example.model.InseminationResult
+import com.example.model.PregnancyRecord
+import com.example.model.PregnancyStatus
+import com.example.model.ServiceType
+import com.example.ui.components.AnimalPickerField
+import com.example.ui.components.CalvingStatusBadge
+import com.example.ui.components.DateFieldWithPicker
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.EnumChipsRow
+import com.example.ui.components.InseminationResultBadge
+import com.example.ui.components.PregnancyStatusBadge
+import com.example.ui.components.StatusBadge
+import com.example.ui.components.addDaysIso
+import com.example.ui.components.daysUntilIso
+import com.example.ui.components.formatDisplayDate
+import com.example.ui.components.todayIsoDate
+import com.example.ui.theme.StatusCalving
+import com.example.ui.theme.StatusCalvingBg
+import com.example.ui.theme.StatusHealthy
+import com.example.ui.theme.StatusHealthyBg
+import com.example.ui.theme.StatusPregnancy
+import com.example.ui.theme.StatusPregnancyBg
+import com.example.ui.theme.StatusUrgent
+import com.example.ui.theme.StatusUrgentBg
+import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.StatusWarningBg
+import com.example.viewmodel.InseminationStats
+import com.example.viewmodel.UiState
+import com.example.viewmodel.calculateInseminationStats
+
+@Composable
+fun ReproduccionScreen(
+    initialSubTab: Int = 0,
+    animals: List<Animal>,
+    inseminationsState: UiState<List<InseminationRecord>>,
+    pregnanciesState: UiState<List<PregnancyRecord>>,
+    calvingsState: UiState<List<CalvingRecord>>,
+    isSaving: Boolean,
+    onOpenAddInsemination: (Animal?) -> Unit,
+    onOpenAddPregnancy: () -> Unit,
+    onOpenAddCalving: (Animal?, PregnancyRecord?) -> Unit,
+    onConfirmInseminationOutcome: (InseminationRecord, InseminationResult, String, String, Long) -> Unit,
+    onUpdatePregnancy: (PregnancyRecord, Long, PregnancyStatus, String, String) -> Unit,
+    onCompleteCalving: (CalvingRecord, CalvingStatus, CalvingType, Long, CalfSex, Double, String) -> Unit,
+    onDeleteInsemination: (String) -> Unit,
+    onDeletePregnancy: (String) -> Unit,
+    onDeleteCalving: (String) -> Unit
+) {
+    var selectedSubTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab) }
+    val females = remember(animals) { animals.filter { it.sexo == AnimalSex.HEMBRA.name } }
+
+    Scaffold(
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    when (selectedSubTab) {
+                        0 -> onOpenAddInsemination(null)
+                        1 -> onOpenAddPregnancy()
+                        else -> onOpenAddCalving(null, null)
+                    }
+                },
+                modifier = Modifier.testTag("fab_reproduccion"),
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Nuevo registro reproductivo")
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 16.dp)
+        ) {
+            Spacer(modifier = Modifier.height(8.dp))
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                SegmentedButton(
+                    selected = selectedSubTab == 0,
+                    onClick = { selectedSubTab = 0 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
+                    icon = { Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                ) {
+                    Text("Insem.", maxLines = 1)
+                }
+                SegmentedButton(
+                    selected = selectedSubTab == 1,
+                    onClick = { selectedSubTab = 1 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
+                    icon = { Icon(painter = painterResource(R.drawable.ic_cow_pregnant), contentDescription = null, modifier = Modifier.size(18.dp)) }
+                ) {
+                    Text("Preñez", maxLines = 1)
+                }
+                SegmentedButton(
+                    selected = selectedSubTab == 2,
+                    onClick = { selectedSubTab = 2 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
+                    icon = { Icon(painter = painterResource(R.drawable.ic_cow_calving), contentDescription = null, modifier = Modifier.size(18.dp)) }
+                ) {
+                    Text("Partos", maxLines = 1)
+                }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+
+            when (selectedSubTab) {
+                0 -> InseminationsTab(
+                    state = inseminationsState,
+                    females = females,
+                    isSaving = isSaving,
+                    onAdd = { onOpenAddInsemination(null) },
+                    onReinseminate = { cow -> onOpenAddInsemination(cow) },
+                    onConfirmOutcome = onConfirmInseminationOutcome,
+                    onDelete = onDeleteInsemination
+                )
+                1 -> PregnanciesTab(
+                    state = pregnanciesState,
+                    females = females,
+                    isSaving = isSaving,
+                    onAdd = onOpenAddPregnancy,
+                    onUpdatePregnancy = onUpdatePregnancy,
+                    onStartCalving = { preg ->
+                        val cow = females.firstOrNull { it.id == preg.vacaId }
+                        onOpenAddCalving(cow, preg)
+                    },
+                    onDelete = onDeletePregnancy
+                )
+                else -> CalvingsTab(
+                    state = calvingsState,
+                    isSaving = isSaving,
+                    onAdd = { onOpenAddCalving(null, null) },
+                    onCompleteCalving = onCompleteCalving,
+                    onDelete = onDeleteCalving
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InseminationsTab(
+    state: UiState<List<InseminationRecord>>,
+    females: List<Animal>,
+    isSaving: Boolean,
+    onAdd: () -> Unit,
+    onReinseminate: (Animal) -> Unit,
+    onConfirmOutcome: (InseminationRecord, InseminationResult, String, String, Long) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    var confirmDialogTarget by remember { mutableStateOf<InseminationRecord?>(null) }
+    var detailTarget by remember { mutableStateOf<InseminationRecord?>(null) }
+
+    when (state) {
+        is UiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        is UiState.Error -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            Text(state.message, modifier = Modifier.padding(16.dp))
+        }
+        is UiState.Success -> {
+            val list = state.data
+            if (list.isEmpty()) {
+                EmptyStateCard(
+                    title = "Sin registros de inseminación",
+                    subtitle = "Registra servicios artificiales o de monta natural, pajillas, inseminador y próximo celo.",
+                    actionLabel = "Registrar inseminación",
+                    onAction = onAdd
+                )
+            } else {
+                val stats = remember(list) { calculateInseminationStats(list) }
+                val failedByCow = remember(list) {
+                    list.groupBy { it.vacaId }
+                        .mapValues { (_, recs) -> recs.count { it.resultado == InseminationResult.NEGATIVA.name } }
+                }
+
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 88.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item {
+                        InseminationStatsCard(stats = stats)
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+
+                    item {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Fecha",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(0.28f)
+                                )
+                                Text(
+                                    text = "Nombre",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(0.36f)
+                                )
+                                Text(
+                                    text = "Raza del toro",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(0.36f)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+
+                    itemsIndexed(list, key = { _, item -> item.id }) { index, item ->
+                        val isLast = index == list.lastIndex
+                        val resultEnum = InseminationResult.fromRaw(item.resultado)
+                        val cowFailures = failedByCow[item.vacaId] ?: 0
+                        val resultColor = when (resultEnum) {
+                            InseminationResult.PENDIENTE -> StatusWarning
+                            InseminationResult.POSITIVA -> StatusHealthy
+                            InseminationResult.NEGATIVA -> StatusUrgent
+                        }
+                        val rowShape = if (isLast) {
+                            RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                        } else {
+                            RoundedCornerShape(0.dp)
+                        }
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            shape = rowShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(rowShape)
+                                .clickable { detailTarget = item }
+                                .testTag("insemination_row_${item.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(0.28f)
+                                            .padding(end = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = formatShortDate(item.fechaInseminacion),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = resultEnum.label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = resultColor
+                                        )
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(0.36f)
+                                            .padding(end = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = item.vacaNombre.ifBlank { item.vacaArete },
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (item.vacaArete.isNotBlank() && item.vacaNombre.isNotBlank()) {
+                                            Text(
+                                                text = item.vacaArete,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (cowFailures > 0) {
+                                            Surface(
+                                                color = StatusUrgentBg,
+                                                shape = RoundedCornerShape(6.dp),
+                                                modifier = Modifier.padding(top = 3.dp)
+                                            ) {
+                                                Text(
+                                                    text = "$cowFailures ${if (cowFailures == 1) "fallida" else "fallidas"}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = StatusUrgent,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Text(
+                                        text = item.toroRaza.ifBlank { "—" },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(0.36f)
+                                    )
+                                }
+
+                                if (resultEnum == InseminationResult.PENDIENTE) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        FilledTonalButton(
+                                            onClick = { confirmDialogTarget = item },
+                                            enabled = !isSaving,
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Confirmar preñez", maxLines = 1)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                onConfirmOutcome(item, InseminationResult.NEGATIVA, todayIsoDate(), "", 1L)
+                                            },
+                                            enabled = !isSaving,
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusUrgent),
+                                            border = BorderStroke(1.dp, StatusUrgent.copy(alpha = 0.6f)),
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            modifier = Modifier.testTag("fail_insemination_${item.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Fallida", maxLines = 1)
+                                        }
+                                    }
+                                } else if (resultEnum == InseminationResult.NEGATIVA) {
+                                    FilledTonalButton(
+                                        onClick = {
+                                            val cow = females.firstOrNull { it.id == item.vacaId }
+                                                ?: Animal(
+                                                    id = item.vacaId,
+                                                    arete = item.vacaArete,
+                                                    nombre = item.vacaNombre,
+                                                    sexo = AnimalSex.HEMBRA.name
+                                                )
+                                            onReinseminate(cow)
+                                        },
+                                        enabled = !isSaving,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("reinseminate_${item.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Refresh,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Volver a inseminar", maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                        if (!isLast) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
+                    }
+
+                    item {
+                        Text(
+                            text = "Toca una fila para ver próximo celo, historial de intentos de la vaca o eliminar.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 10.dp, start = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    detailTarget?.let { item ->
+        val allRecords = (state as? UiState.Success)?.data.orEmpty()
+        val cowStats = remember(allRecords, item.vacaId) {
+            calculateInseminationStats(allRecords.filter { it.vacaId == item.vacaId })
+        }
+
+        AlertDialog(
+            onDismissRequest = { detailTarget = null },
+            title = {
+                Text(
+                    text = listOf(item.vacaArete, item.vacaNombre)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" • ")
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    InseminationResultBadge(item.resultado)
+                    Text("Fecha de inseminación: ${formatDisplayDate(item.fechaInseminacion)}")
+                    Text("Raza del toro: ${item.toroRaza.ifBlank { "—" }}")
+                    Text("Tipo de servicio: ${ServiceType.fromRaw(item.tipoServicio).label}")
+                    if (item.fechaChequeoPrenez.isNotBlank()) {
+                        Text("Próximo celo: ${formatDisplayDate(item.fechaChequeoPrenez)}")
+                    }
+                    if (item.codigoPajilla.isNotBlank()) {
+                        Text("Cód. Pajilla: ${item.codigoPajilla}")
+                    }
+                    if (item.inseminador.isNotBlank()) {
+                        Text("Inseminador: ${item.inseminador}")
+                    }
+                    if (item.notas.isNotBlank()) {
+                        Text(
+                            text = "Notas: ${item.notas}",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Historial de esta vaca",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Servicios: ${cowStats.totalAttempts} • Fallidas: ${cowStats.failedCount} • Preñadas: ${cowStats.positiveCount}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            Text(
+                                text = "Acierto: ${formatRatePercent(cowStats.successRatePercent)} • Desacierto: ${formatRatePercent(cowStats.failureRatePercent)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (item.resultado == InseminationResult.PENDIENTE.name) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    detailTarget = null
+                                    confirmDialogTarget = item
+                                },
+                                enabled = !isSaving,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Confirmar Preñez")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    detailTarget = null
+                                    onConfirmOutcome(item, InseminationResult.NEGATIVA, todayIsoDate(), "", 1L)
+                                },
+                                enabled = !isSaving,
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusUrgent)
+                            ) {
+                                Text("Fallida")
+                            }
+                        }
+                    } else if (item.resultado == InseminationResult.NEGATIVA.name) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(
+                            onClick = {
+                                detailTarget = null
+                                val cow = females.firstOrNull { it.id == item.vacaId }
+                                    ?: Animal(
+                                        id = item.vacaId,
+                                        arete = item.vacaArete,
+                                        nombre = item.vacaNombre,
+                                        sexo = AnimalSex.HEMBRA.name
+                                    )
+                                onReinseminate(cow)
+                            },
+                            enabled = !isSaving,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Volver a inseminar")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { detailTarget = null }) {
+                    Text("Cerrar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onDelete(item.id)
+                        detailTarget = null
+                    }
+                ) {
+                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                }
+            }
+        )
+    }
+
+    confirmDialogTarget?.let { target ->
+        var fechaConf by remember { mutableStateOf(todayIsoDate()) }
+        var fechaParto by remember { mutableStateOf(addDaysIso(target.fechaInseminacion, 283)) }
+        var meses by remember { mutableLongStateOf(2L) }
+
+        AlertDialog(
+            onDismissRequest = { confirmDialogTarget = null },
+            title = { Text("Confirmar preñez") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Vaca ${target.vacaArete} • ${target.vacaNombre} pasará automáticamente al seguimiento de Vacas en Preñez.")
+                    DateFieldWithPicker("Fecha de confirmación", fechaConf, { fechaConf = it })
+                    DateFieldWithPicker("Fecha probable de parto", fechaParto, { fechaParto = it })
+                    Text("Meses de gestación: $meses", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1L, 2L, 3L, 4L, 5L).forEach { m ->
+                            FilterChip(selected = meses == m, onClick = { meses = m }, label = { Text("${m}m") })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onConfirmOutcome(target, InseminationResult.POSITIVA, fechaConf, fechaParto, meses)
+                        confirmDialogTarget = null
+                    }
+                ) {
+                    Text("Confirmar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDialogTarget = null }) { Text("Cancelar") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PregnanciesTab(
+    state: UiState<List<PregnancyRecord>>,
+    females: List<Animal>,
+    isSaving: Boolean,
+    onAdd: () -> Unit,
+    onUpdatePregnancy: (PregnancyRecord, Long, PregnancyStatus, String, String) -> Unit,
+    onStartCalving: (PregnancyRecord) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    var editingPregnancy by remember { mutableStateOf<PregnancyRecord?>(null) }
+
+    when (state) {
+        is UiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        is UiState.Error -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            Text(state.message, modifier = Modifier.padding(16.dp))
+        }
+        is UiState.Success -> {
+            val list = state.data
+            if (list.isEmpty()) {
+                EmptyStateCard(
+                    title = "Sin vacas en preñez",
+                    subtitle = "Confirma una inseminación positiva o registra directamente una vaca preñada para controlar su gestación.",
+                    actionLabel = "Registrar preñez",
+                    onAction = onAdd
+                )
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(list, key = { it.id }) { preg ->
+                        val isActive = preg.estado == PregnancyStatus.ACTIVA.name || preg.estado == PregnancyStatus.PROXIMA_PARTO.name
+                        val daysLeft = daysUntilIso(preg.fechaProbableParto)
+                        val progress = (preg.mesesGestacion.toFloat() / 9f).coerceIn(0.05f, 1f)
+
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                            shape = MaterialTheme.shapes.large
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${preg.vacaArete} • ${preg.vacaNombre}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            "Confirmada: ${formatDisplayDate(preg.fechaConfirmacion)}" +
+                                                if (preg.toroPadre.isNotBlank()) " • Toro: ${preg.toroPadre}" else "",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(onClick = { onDelete(preg.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Eliminar preñez")
+                                    }
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PregnancyStatusBadge(preg.estado)
+                                    if (daysLeft != null && isActive) {
+                                        val label = when {
+                                            daysLeft < 0 -> "Atraso ${-daysLeft} días"
+                                            daysLeft == 0L -> "Parto hoy"
+                                            else -> "Faltan $daysLeft días"
+                                        }
+                                        StatusBadge(
+                                            label = label,
+                                            textColor = if (daysLeft <= 21) StatusCalving else StatusPregnancy,
+                                            backgroundColor = if (daysLeft <= 21) StatusCalvingBg else StatusPregnancyBg
+                                        )
+                                    }
+                                }
+
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("Gestación: ${preg.mesesGestacion} de 9 meses", style = MaterialTheme.typography.labelLarge)
+                                        Text("Parto est.: ${formatDisplayDate(preg.fechaProbableParto)}", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { progress },
+                                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
+                                        color = StatusPregnancy
+                                    )
+                                }
+
+                                if (isActive) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = { editingPregnancy = preg },
+                                            enabled = !isSaving,
+                                            modifier = Modifier.weight(1f).height(44.dp)
+                                        ) {
+                                            Text("Actualizar avance")
+                                        }
+                                        Button(
+                                            onClick = { onStartCalving(preg) },
+                                            enabled = !isSaving,
+                                            modifier = Modifier.weight(1f).height(44.dp)
+                                        ) {
+                                            Text("Registrar parto")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editingPregnancy?.let { preg ->
+        var months by remember { mutableLongStateOf(preg.mesesGestacion) }
+        var status by remember { mutableStateOf(PregnancyStatus.fromRaw(preg.estado)) }
+        var expectedDate by remember { mutableStateOf(preg.fechaProbableParto) }
+        var notes by remember { mutableStateOf(preg.notas) }
+
+        AlertDialog(
+            onDismissRequest = { editingPregnancy = null },
+            title = { Text("Avance de gestación • ${preg.vacaArete}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Mes de gestación: $months", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(2L, 4L, 6L, 8L, 9L).forEach { m ->
+                            FilterChip(selected = months == m, onClick = {
+                                months = m
+                                if (m >= 8L && status == PregnancyStatus.ACTIVA) status = PregnancyStatus.PROXIMA_PARTO
+                            }, label = { Text("${m}m") })
+                        }
+                    }
+                    Text("Estado", style = MaterialTheme.typography.labelLarge)
+                    EnumChipsRow(
+                        items = PregnancyStatus.entries,
+                        selected = status,
+                        labelOf = { it.label },
+                        onSelect = { status = it }
+                    )
+                    DateFieldWithPicker("Fecha probable de parto", expectedDate, { expectedDate = it })
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { if (it.length <= 300) notes = it },
+                        label = { Text("Notas") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onUpdatePregnancy(preg, months, status, expectedDate, notes)
+                    editingPregnancy = null
+                }) { Text("Guardar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingPregnancy = null }) { Text("Cancelar") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CalvingsTab(
+    state: UiState<List<CalvingRecord>>,
+    isSaving: Boolean,
+    onAdd: () -> Unit,
+    onCompleteCalving: (CalvingRecord, CalvingStatus, CalvingType, Long, CalfSex, Double, String) -> Unit,
+    onDelete: (String) -> Unit
+) {
+    var completingCalving by remember { mutableStateOf<CalvingRecord?>(null) }
+
+    when (state) {
+        is UiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        is UiState.Error -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+            Text(state.message, modifier = Modifier.padding(16.dp))
+        }
+        is UiState.Success -> {
+            val list = state.data
+            if (list.isEmpty()) {
+                EmptyStateCard(
+                    title = "Sin registros de parto",
+                    subtitle = "Monitorea vacas actualmente en labor de parto o registra nacimientos, tipo de parto y peso de crías.",
+                    actionLabel = "Registrar parto",
+                    onAction = onAdd
+                )
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(list, key = { it.id }) { calving ->
+                        val inLabor = calving.estadoParto == CalvingStatus.EN_PROCESO.name
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (inLabor) StatusCalvingBg else MaterialTheme.colorScheme.surfaceContainerLowest
+                            ),
+                            shape = MaterialTheme.shapes.large
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("${calving.vacaArete} • ${calving.vacaNombre}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            "Fecha: ${formatDisplayDate(calving.fechaParto)} • Tipo: ${CalvingType.fromRaw(calving.tipoParto).label}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(onClick = { onDelete(calving.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Eliminar parto")
+                                    }
+                                }
+
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CalvingStatusBadge(calving.estadoParto)
+                                    if (!inLabor) {
+                                        StatusBadge(
+                                            label = "Crías vivas: ${calving.criasVivas} (${CalfSex.fromRaw(calving.sexoCria).label})",
+                                            textColor = StatusHealthy,
+                                            backgroundColor = StatusHealthyBg
+                                        )
+                                    }
+                                }
+
+                                if (calving.pesoCriaKg > 0.0) {
+                                    Text("Peso al nacer: ${calving.pesoCriaKg} kg", style = MaterialTheme.typography.bodyMedium)
+                                }
+                                if (calving.observaciones.isNotBlank()) {
+                                    Text(calving.observaciones, style = MaterialTheme.typography.bodyMedium)
+                                }
+
+                                if (inLabor) {
+                                    Button(
+                                        onClick = { completingCalving = calving },
+                                        enabled = !isSaving,
+                                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                                    ) {
+                                        Text("Finalizar y registrar nacimiento")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    completingCalving?.let { target ->
+        var newStatus by remember { mutableStateOf(CalvingStatus.COMPLETADO) }
+        var tipo by remember { mutableStateOf(CalvingType.fromRaw(target.tipoParto)) }
+        var crias by remember { mutableLongStateOf(1L) }
+        var sexoCria by remember { mutableStateOf(CalfSex.HEMBRA) }
+        var pesoCriaText by remember { mutableStateOf("34.0") }
+        var obs by remember { mutableStateOf(target.observaciones) }
+
+        AlertDialog(
+            onDismissRequest = { completingCalving = null },
+            title = { Text("Finalizar parto • ${target.vacaArete}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text("Estado final", style = MaterialTheme.typography.labelLarge)
+                    EnumChipsRow(
+                        items = listOf(CalvingStatus.COMPLETADO, CalvingStatus.ASISTIDO),
+                        selected = newStatus,
+                        labelOf = { it.label },
+                        onSelect = { newStatus = it }
+                    )
+                    Text("Tipo de parto", style = MaterialTheme.typography.labelLarge)
+                    EnumChipsRow(
+                        items = CalvingType.entries,
+                        selected = tipo,
+                        labelOf = { it.label },
+                        onSelect = { tipo = it }
+                    )
+                    Text("Crías vivas", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0L, 1L, 2L).forEach { c ->
+                            FilterChip(selected = crias == c, onClick = { crias = c }, label = { Text("$c") })
+                        }
+                    }
+                    Text("Sexo de la cría", style = MaterialTheme.typography.labelLarge)
+                    EnumChipsRow(
+                        items = CalfSex.entries,
+                        selected = sexoCria,
+                        labelOf = { it.label },
+                        onSelect = { sexoCria = it }
+                    )
+                    OutlinedTextField(
+                        value = pesoCriaText,
+                        onValueChange = { pesoCriaText = it },
+                        label = { Text("Peso cría (kg)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = obs,
+                        onValueChange = { if (it.length <= 400) obs = it },
+                        label = { Text("Observaciones") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val w = pesoCriaText.replace(",", ".").toDoubleOrNull() ?: 0.0
+                    onCompleteCalving(target, newStatus, tipo, crias, sexoCria, w, obs)
+                    completingCalving = null
+                }) { Text("Completar parto") }
+            },
+            dismissButton = {
+                TextButton(onClick = { completingCalving = null }) { Text("Cancelar") }
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun InseminationFormSheet(
+    females: List<Animal>,
+    preselectedCow: Animal? = null,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (InseminationRecord) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val initialCow = remember(preselectedCow, females) {
+        if (preselectedCow != null) {
+            females.firstOrNull { it.id == preselectedCow.id } ?: preselectedCow
+        } else {
+            females.firstOrNull()
+        }
+    }
+    var selectedCow by remember(initialCow) { mutableStateOf(initialCow) }
+    var fecha by remember { mutableStateOf(todayIsoDate()) }
+    var tipoServicio by remember { mutableStateOf(ServiceType.ARTIFICIAL) }
+    var toroRaza by remember { mutableStateOf("") }
+    var codigoPajilla by remember { mutableStateOf("") }
+    var inseminador by remember { mutableStateOf("") }
+    var fechaProximoCelo by remember { mutableStateOf(addDaysIso(todayIsoDate(), 21)) }
+    var notas by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = if (preselectedCow != null) "Volver a inseminar" else "Registrar inseminación",
+                style = MaterialTheme.typography.headlineSmall
+            )
+
+            if (preselectedCow != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Nuevo intento para ${listOf(preselectedCow.arete, preselectedCow.nombre).filter { it.isNotBlank() }.joinToString(" • ")}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+
+            AnimalPickerField(
+                animals = females,
+                selectedAnimal = selectedCow,
+                onSelect = { selectedCow = it },
+                label = "Seleccionar vaca o novilla *",
+                emptyHint = "Registra primero una vaca o novilla (sexo Hembra) en el Inventario."
+            )
+
+            Text("Tipo de servicio", style = MaterialTheme.typography.labelLarge)
+            EnumChipsRow(
+                items = ServiceType.entries,
+                selected = tipoServicio,
+                labelOf = { it.label },
+                onSelect = { tipoServicio = it }
+            )
+
+            OutlinedTextField(
+                value = toroRaza,
+                onValueChange = { if (it.length <= 80) toroRaza = it },
+                label = { Text("Toro / Raza del semen *") },
+                placeholder = { Text("Ej. Angus Negro #412") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("insemination_bull_input")
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = codigoPajilla,
+                    onValueChange = { if (it.length <= 40) codigoPajilla = it },
+                    label = { Text("Cód. Pajilla") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = inseminador,
+                    onValueChange = { if (it.length <= 60) inseminador = it },
+                    label = { Text("Inseminador") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            DateFieldWithPicker(
+                label = "Fecha de inseminación *",
+                value = fecha,
+                onValueChange = { newDate ->
+                    fecha = newDate
+                    val trimmed = newDate.trim()
+                    if (Regex("""^\d{4}-\d{2}-\d{2}$""").matches(trimmed)) {
+                        fechaProximoCelo = addDaysIso(trimmed, 21)
+                    }
+                }
+            )
+
+            DateFieldWithPicker(
+                label = "Próximo celo (+21 días)",
+                value = fechaProximoCelo,
+                onValueChange = { fechaProximoCelo = it },
+                supportingText = "Calculado automáticamente 21 días después de la inseminación"
+            )
+
+            OutlinedTextField(
+                value = notas,
+                onValueChange = { if (it.length <= 300) notas = it },
+                label = { Text("Notas") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (errorMsg != null) Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
+
+            Button(
+                onClick = {
+                    val cow = selectedCow
+                    when {
+                        cow == null -> errorMsg = "Selecciona una vaca o novilla."
+                        toroRaza.isBlank() -> errorMsg = "Indica el toro o raza."
+                        fecha.isBlank() -> errorMsg = "Indica la fecha de inseminación."
+                        else -> {
+                            errorMsg = null
+                            onSave(
+                                InseminationRecord(
+                                    vacaId = cow.id,
+                                    vacaArete = cow.arete,
+                                    vacaNombre = cow.nombre,
+                                    fechaInseminacion = fecha.trim(),
+                                    tipoServicio = tipoServicio.name,
+                                    toroRaza = toroRaza.trim(),
+                                    codigoPajilla = codigoPajilla.trim(),
+                                    inseminador = inseminador.trim(),
+                                    fechaChequeoPrenez = fechaProximoCelo.trim(),
+                                    resultado = InseminationResult.PENDIENTE.name,
+                                    notas = notas.trim()
+                                )
+                            )
+                        }
+                    }
+                },
+                enabled = !isSaving && females.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_insemination_button")
+            ) {
+                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
+                else Text("Guardar inseminación")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PregnancyFormSheet(
+    females: List<Animal>,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (PregnancyRecord) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedCow by remember { mutableStateOf(females.firstOrNull()) }
+    var fechaConf by remember { mutableStateOf(todayIsoDate()) }
+    var meses by remember { mutableLongStateOf(3L) }
+    var fechaParto by remember { mutableStateOf(addDaysIso(todayIsoDate(), 190)) }
+    var toroPadre by remember { mutableStateOf("") }
+    var notas by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Registrar vaca en preñez", style = MaterialTheme.typography.headlineSmall)
+
+            AnimalPickerField(
+                animals = females,
+                selectedAnimal = selectedCow,
+                onSelect = { selectedCow = it },
+                label = "Vaca preñada *",
+                emptyHint = "Registra primero una vaca o novilla en el Inventario."
+            )
+
+            Text("Meses de gestación actuales: $meses", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(1L, 3L, 5L, 7L, 8L, 9L).forEach { m ->
+                    FilterChip(
+                        selected = meses == m,
+                        onClick = {
+                            meses = m
+                            val remainingDays = ((9 - m) * 30).toInt().coerceAtLeast(10)
+                            fechaParto = addDaysIso(todayIsoDate(), remainingDays)
+                        },
+                        label = { Text("${m}m") }
+                    )
+                }
+            }
+
+            DateFieldWithPicker("Fecha de confirmación *", fechaConf, { fechaConf = it })
+            DateFieldWithPicker("Fecha probable de parto *", fechaParto, { fechaParto = it })
+
+            OutlinedTextField(
+                value = toroPadre,
+                onValueChange = { if (it.length <= 80) toroPadre = it },
+                label = { Text("Toro padre (opcional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = notas,
+                onValueChange = { if (it.length <= 300) notas = it },
+                label = { Text("Notas") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (errorMsg != null) Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
+
+            Button(
+                onClick = {
+                    val cow = selectedCow
+                    when {
+                        cow == null -> errorMsg = "Selecciona una vaca."
+                        fechaConf.isBlank() || fechaParto.isBlank() -> errorMsg = "Completa las fechas."
+                        else -> {
+                            errorMsg = null
+                            val status = if (meses >= 8L) PregnancyStatus.PROXIMA_PARTO else PregnancyStatus.ACTIVA
+                            onSave(
+                                PregnancyRecord(
+                                    vacaId = cow.id,
+                                    vacaArete = cow.arete,
+                                    vacaNombre = cow.nombre,
+                                    fechaConfirmacion = fechaConf.trim(),
+                                    fechaProbableParto = fechaParto.trim(),
+                                    toroPadre = toroPadre.trim(),
+                                    mesesGestacion = meses,
+                                    estado = status.name,
+                                    notas = notas.trim()
+                                )
+                            )
+                        }
+                    }
+                },
+                enabled = !isSaving && females.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_pregnancy_button")
+            ) {
+                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
+                else Text("Guardar preñez")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CalvingFormSheet(
+    females: List<Animal>,
+    preselectedCow: Animal?,
+    linkedPregnancy: PregnancyRecord?,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (CalvingRecord) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedCow by remember { mutableStateOf(preselectedCow ?: females.firstOrNull()) }
+    var fechaParto by remember { mutableStateOf(todayIsoDate()) }
+    var estadoParto by remember { mutableStateOf(CalvingStatus.EN_PROCESO) }
+    var tipoParto by remember { mutableStateOf(CalvingType.NORMAL) }
+    var criasVivas by remember { mutableLongStateOf(1L) }
+    var sexoCria by remember { mutableStateOf(CalfSex.HEMBRA) }
+    var pesoCriaText by remember { mutableStateOf("") }
+    var observaciones by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Registrar vaca en parto", style = MaterialTheme.typography.headlineSmall)
+
+            AnimalPickerField(
+                animals = females,
+                selectedAnimal = selectedCow,
+                onSelect = { selectedCow = it },
+                label = "Vaca *",
+                emptyHint = "Registra primero una vaca o novilla en el Inventario."
+            )
+
+            Text("Estado del parto", style = MaterialTheme.typography.labelLarge)
+            EnumChipsRow(
+                items = CalvingStatus.entries,
+                selected = estadoParto,
+                labelOf = { it.label },
+                onSelect = { estadoParto = it }
+            )
+
+            Text("Tipo de parto", style = MaterialTheme.typography.labelLarge)
+            EnumChipsRow(
+                items = CalvingType.entries,
+                selected = tipoParto,
+                labelOf = { it.label },
+                onSelect = { tipoParto = it }
+            )
+
+            DateFieldWithPicker("Fecha de parto *", fechaParto, { fechaParto = it })
+
+            if (estadoParto != CalvingStatus.EN_PROCESO) {
+                Text("Crías vivas", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0L, 1L, 2L).forEach { count ->
+                        FilterChip(selected = criasVivas == count, onClick = { criasVivas = count }, label = { Text("$count") })
+                    }
+                }
+                Text("Sexo de cría", style = MaterialTheme.typography.labelLarge)
+                EnumChipsRow(
+                    items = CalfSex.entries,
+                    selected = sexoCria,
+                    labelOf = { it.label },
+                    onSelect = { sexoCria = it }
+                )
+                OutlinedTextField(
+                    value = pesoCriaText,
+                    onValueChange = { pesoCriaText = it },
+                    label = { Text("Peso al nacer (kg, opcional)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            OutlinedTextField(
+                value = observaciones,
+                onValueChange = { if (it.length <= 400) observaciones = it },
+                label = { Text("Observaciones") },
+                minLines = 2,
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (errorMsg != null) Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
+
+            Button(
+                onClick = {
+                    val cow = selectedCow
+                    val pesoCria = if (pesoCriaText.isBlank()) 0.0 else pesoCriaText.replace(",", ".").toDoubleOrNull()
+                    when {
+                        cow == null -> errorMsg = "Selecciona una vaca."
+                        fechaParto.isBlank() -> errorMsg = "Indica la fecha de parto."
+                        pesoCria == null || pesoCria < 0.0 || pesoCria > 120.0 ->
+                            errorMsg = "Peso de cría inválido (0 a 120 kg)."
+                        else -> {
+                            errorMsg = null
+                            onSave(
+                                CalvingRecord(
+                                    vacaId = cow.id,
+                                    vacaArete = cow.arete,
+                                    vacaNombre = cow.nombre,
+                                    pregnancyId = linkedPregnancy?.id ?: "",
+                                    fechaParto = fechaParto.trim(),
+                                    estadoParto = estadoParto.name,
+                                    tipoParto = tipoParto.name,
+                                    criasVivas = if (estadoParto == CalvingStatus.EN_PROCESO) 0L else criasVivas,
+                                    sexoCria = if (estadoParto == CalvingStatus.EN_PROCESO) CalfSex.NO_APLICA.name else sexoCria.name,
+                                    pesoCriaKg = if (estadoParto == CalvingStatus.EN_PROCESO) 0.0 else pesoCria,
+                                    observaciones = observaciones.trim()
+                                )
+                            )
+                        }
+                    }
+                },
+                enabled = !isSaving && females.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_calving_button")
+            ) {
+                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
+                else Text("Guardar parto")
+            }
+        }
+    }
+}
+
+@Composable
+private fun InseminationStatsCard(stats: InseminationStats) {
+    val resolved = stats.positiveCount + stats.failedCount
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        ),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("insemination_stats_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Efectividad de inseminación",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = "${stats.totalAttempts} servicios",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    color = StatusHealthyBg,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Acierto",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StatusHealthy
+                        )
+                        Text(
+                            text = formatRatePercent(stats.successRatePercent),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = StatusHealthy
+                        )
+                        Text(
+                            text = "${stats.positiveCount} preñadas",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StatusHealthy
+                        )
+                    }
+                }
+
+                Surface(
+                    color = StatusUrgentBg,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Desacierto",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StatusUrgent
+                        )
+                        Text(
+                            text = formatRatePercent(stats.failureRatePercent),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = StatusUrgent
+                        )
+                        Text(
+                            text = "${stats.failedCount} fallidas",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StatusUrgent
+                        )
+                    }
+                }
+
+                Surface(
+                    color = StatusWarningBg,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.weight(0.9f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Pendientes",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StatusWarning
+                        )
+                        Text(
+                            text = "${stats.pendingCount}",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = StatusWarning
+                        )
+                        Text(
+                            text = "sin confirmar",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = StatusWarning
+                        )
+                    }
+                }
+            }
+
+            if (resolved > 0) {
+                val successFraction = (stats.successRatePercent / 100.0).toFloat().coerceIn(0f, 1f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(StatusUrgent)
+                ) {
+                    if (successFraction > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(successFraction)
+                                .height(8.dp)
+                                .background(StatusHealthy)
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "Marca los servicios pendientes como preñados o fallidos para calcular % de acierto y desacierto.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+private fun formatRatePercent(value: Double): String {
+    return if (value % 1.0 == 0.0) {
+        String.format(Locale.US, "%.0f%%", value)
+    } else {
+        String.format(Locale.US, "%.1f%%", value)
+    }
+}
+
+private fun formatShortDate(isoDate: String): String {
+    if (isoDate.isBlank()) return "—"
+    return runCatching {
+        val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val outFmt = SimpleDateFormat("dd/MM/yyyy", Locale.US)
+        val d = inFmt.parse(isoDate.trim())
+        if (d != null) outFmt.format(d) else isoDate
+    }.getOrDefault(isoDate)
+}

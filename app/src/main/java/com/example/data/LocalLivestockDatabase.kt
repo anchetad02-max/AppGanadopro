@@ -1,0 +1,914 @@
+package com.example.data
+
+import android.content.Context
+import androidx.room.Dao
+import androidx.room.Database
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.Transaction
+import com.example.model.Animal
+import com.example.model.AnimalCategory
+import com.example.model.AnimalSex
+import com.example.model.CalvingRecord
+import com.example.model.CalvingStatus
+import com.example.model.CalvingType
+import com.example.model.CalfSex
+import com.example.model.HealthStatus
+import com.example.model.InseminationRecord
+import com.example.model.InseminationResult
+import com.example.model.PregnancyRecord
+import com.example.model.PregnancyStatus
+import com.example.model.ReproductiveStatus
+import com.example.model.ServiceType
+import com.example.model.VaccinationRecord
+import com.example.model.WeightRecord
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+
+private fun newLocalId(): String = UUID.randomUUID().toString().replace("-", "")
+
+@Entity(tableName = "local_animals")
+data class LocalAnimalEntity(
+    @PrimaryKey val id: String,
+    val arete: String,
+    val nombre: String,
+    val categoria: String,
+    val raza: String,
+    val sexo: String,
+    val fechaNacimiento: String,
+    val lote: String,
+    val estadoSalud: String,
+    val estadoReproductivo: String,
+    val pesoActualKg: Double,
+    val fechaUltimoPeso: String,
+    val fechaProbableParto: String,
+    val notas: String,
+    val updatedAtMillis: Long
+)
+
+@Entity(tableName = "local_vaccinations")
+data class LocalVaccinationEntity(
+    @PrimaryKey val id: String,
+    val animalId: String,
+    val animalArete: String,
+    val animalNombre: String,
+    val vacuna: String,
+    val dosis: String,
+    val loteVacuna: String,
+    val fechaAplicacion: String,
+    val proximaDosis: String,
+    val veterinario: String,
+    val observaciones: String,
+    val createdAtMillis: Long
+)
+
+@Entity(tableName = "local_weights")
+data class LocalWeightEntity(
+    @PrimaryKey val id: String,
+    val animalId: String,
+    val animalArete: String,
+    val animalNombre: String,
+    val pesoKg: Double,
+    val fechaPesaje: String,
+    val condicionCorporal: Long,
+    val notas: String,
+    val createdAtMillis: Long
+)
+
+@Entity(tableName = "local_inseminations")
+data class LocalInseminationEntity(
+    @PrimaryKey val id: String,
+    val vacaId: String,
+    val vacaArete: String,
+    val vacaNombre: String,
+    val fechaInseminacion: String,
+    val tipoServicio: String,
+    val toroRaza: String,
+    val codigoPajilla: String,
+    val inseminador: String,
+    val fechaChequeoPrenez: String,
+    val resultado: String,
+    val notas: String,
+    val createdAtMillis: Long
+)
+
+@Entity(tableName = "local_pregnancies")
+data class LocalPregnancyEntity(
+    @PrimaryKey val id: String,
+    val vacaId: String,
+    val vacaArete: String,
+    val vacaNombre: String,
+    val inseminationId: String,
+    val fechaConfirmacion: String,
+    val fechaProbableParto: String,
+    val toroPadre: String,
+    val mesesGestacion: Long,
+    val estado: String,
+    val notas: String,
+    val createdAtMillis: Long
+)
+
+@Entity(tableName = "local_calvings")
+data class LocalCalvingEntity(
+    @PrimaryKey val id: String,
+    val vacaId: String,
+    val vacaArete: String,
+    val vacaNombre: String,
+    val pregnancyId: String,
+    val fechaParto: String,
+    val estadoParto: String,
+    val tipoParto: String,
+    val criasVivas: Long,
+    val sexoCria: String,
+    val pesoCriaKg: Double,
+    val observaciones: String,
+    val createdAtMillis: Long
+)
+
+@Dao
+interface LocalGanadoDao {
+    @Query("SELECT * FROM local_animals ORDER BY updatedAtMillis DESC")
+    fun observeAnimals(): Flow<List<LocalAnimalEntity>>
+
+    @Query("SELECT * FROM local_animals ORDER BY updatedAtMillis DESC")
+    suspend fun getAnimalsOnce(): List<LocalAnimalEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAnimal(entity: LocalAnimalEntity)
+
+    @Query("UPDATE local_animals SET pesoActualKg = :pesoKg, fechaUltimoPeso = :fecha, updatedAtMillis = :ts WHERE id = :animalId")
+    suspend fun updateAnimalWeight(animalId: String, pesoKg: Double, fecha: String, ts: Long)
+
+    @Query("UPDATE local_animals SET estadoReproductivo = :repro, fechaProbableParto = :fechaParto, updatedAtMillis = :ts WHERE id = :animalId")
+    suspend fun updateAnimalRepro(animalId: String, repro: String, fechaParto: String, ts: Long)
+
+    @Query("UPDATE local_animals SET estadoReproductivo = :repro, updatedAtMillis = :ts WHERE id = :animalId")
+    suspend fun updateAnimalReproStatusOnly(animalId: String, repro: String, ts: Long)
+
+    @Query("DELETE FROM local_animals WHERE id = :id")
+    suspend fun deleteAnimal(id: String)
+
+    // Vaccinations
+    @Query("SELECT * FROM local_vaccinations ORDER BY fechaAplicacion DESC, createdAtMillis DESC")
+    fun observeVaccinations(): Flow<List<LocalVaccinationEntity>>
+
+    @Query("SELECT * FROM local_vaccinations")
+    suspend fun getVaccinationsOnce(): List<LocalVaccinationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertVaccination(entity: LocalVaccinationEntity)
+
+    @Query("DELETE FROM local_vaccinations WHERE id = :id")
+    suspend fun deleteVaccination(id: String)
+
+    // Weights
+    @Query("SELECT * FROM local_weights ORDER BY fechaPesaje DESC, createdAtMillis DESC")
+    fun observeWeights(): Flow<List<LocalWeightEntity>>
+
+    @Query("SELECT * FROM local_weights")
+    suspend fun getWeightsOnce(): List<LocalWeightEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertWeight(entity: LocalWeightEntity)
+
+    @Query("DELETE FROM local_weights WHERE id = :id")
+    suspend fun deleteWeight(id: String)
+
+    @Transaction
+    suspend fun insertWeightAndUpdateAnimal(entity: LocalWeightEntity) {
+        insertWeight(entity)
+        updateAnimalWeight(entity.animalId, entity.pesoKg, entity.fechaPesaje, System.currentTimeMillis())
+    }
+
+    // Inseminations
+    @Query("SELECT * FROM local_inseminations ORDER BY fechaInseminacion DESC, createdAtMillis DESC")
+    fun observeInseminations(): Flow<List<LocalInseminationEntity>>
+
+    @Query("SELECT * FROM local_inseminations")
+    suspend fun getInseminationsOnce(): List<LocalInseminationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInsemination(entity: LocalInseminationEntity)
+
+    @Query("UPDATE local_inseminations SET resultado = :resultado WHERE id = :id")
+    suspend fun updateInseminationResult(id: String, resultado: String)
+
+    @Query("DELETE FROM local_inseminations WHERE id = :id")
+    suspend fun deleteInsemination(id: String)
+
+    @Transaction
+    suspend fun insertInseminationAndSyncCow(entity: LocalInseminationEntity, newRepro: String) {
+        insertInsemination(entity)
+        updateAnimalReproStatusOnly(entity.vacaId, newRepro, System.currentTimeMillis())
+    }
+
+    // Pregnancies
+    @Query("SELECT * FROM local_pregnancies ORDER BY fechaProbableParto DESC, createdAtMillis DESC")
+    fun observePregnancies(): Flow<List<LocalPregnancyEntity>>
+
+    @Query("SELECT * FROM local_pregnancies")
+    suspend fun getPregnanciesOnce(): List<LocalPregnancyEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPregnancy(entity: LocalPregnancyEntity)
+
+    @Query("UPDATE local_pregnancies SET mesesGestacion = :meses, estado = :estado, fechaProbableParto = :fechaParto, notas = :notas WHERE id = :id")
+    suspend fun updatePregnancy(id: String, meses: Long, estado: String, fechaParto: String, notas: String)
+
+    @Query("UPDATE local_pregnancies SET estado = :estado WHERE id = :id")
+    suspend fun updatePregnancyStatus(id: String, estado: String)
+
+    @Query("DELETE FROM local_pregnancies WHERE id = :id")
+    suspend fun deletePregnancy(id: String)
+
+    @Transaction
+    suspend fun confirmInseminationPositive(
+        insemId: String,
+        pregnancy: LocalPregnancyEntity
+    ) {
+        updateInseminationResult(insemId, InseminationResult.POSITIVA.name)
+        insertPregnancy(pregnancy)
+        updateAnimalRepro(
+            pregnancy.vacaId,
+            ReproductiveStatus.PRENADA.name,
+            pregnancy.fechaProbableParto,
+            System.currentTimeMillis()
+        )
+    }
+
+    @Transaction
+    suspend fun insertPregnancyAndSyncCow(entity: LocalPregnancyEntity) {
+        insertPregnancy(entity)
+        updateAnimalRepro(
+            entity.vacaId,
+            ReproductiveStatus.PRENADA.name,
+            entity.fechaProbableParto,
+            System.currentTimeMillis()
+        )
+    }
+
+    // Calvings
+    @Query("SELECT * FROM local_calvings ORDER BY fechaParto DESC, createdAtMillis DESC")
+    fun observeCalvings(): Flow<List<LocalCalvingEntity>>
+
+    @Query("SELECT * FROM local_calvings")
+    suspend fun getCalvingsOnce(): List<LocalCalvingEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCalving(entity: LocalCalvingEntity)
+
+    @Query("UPDATE local_calvings SET estadoParto = :estado, tipoParto = :tipo, criasVivas = :crias, sexoCria = :sexo, pesoCriaKg = :peso, observaciones = :obs WHERE id = :id")
+    suspend fun updateCalving(id: String, estado: String, tipo: String, crias: Long, sexo: String, peso: Double, obs: String)
+
+    @Query("DELETE FROM local_calvings WHERE id = :id")
+    suspend fun deleteCalving(id: String)
+
+    @Transaction
+    suspend fun insertCalvingAndSync(entity: LocalCalvingEntity) {
+        insertCalving(entity)
+        val inProcess = entity.estadoParto == CalvingStatus.EN_PROCESO.name
+        updateAnimalRepro(
+            entity.vacaId,
+            if (inProcess) ReproductiveStatus.EN_PARTO.name else ReproductiveStatus.VACIA.name,
+            if (inProcess) entity.fechaParto else "",
+            System.currentTimeMillis()
+        )
+        if (!inProcess && entity.pregnancyId.isNotBlank()) {
+            updatePregnancyStatus(entity.pregnancyId, PregnancyStatus.FINALIZADA.name)
+        }
+    }
+
+    @Transaction
+    suspend fun completeCalvingAndSync(
+        calvingId: String,
+        vacaId: String,
+        pregnancyId: String,
+        newStatus: CalvingStatus,
+        tipoParto: CalvingType,
+        criasVivas: Long,
+        sexoCria: CalfSex,
+        pesoCriaKg: Double,
+        observaciones: String
+    ) {
+        updateCalving(
+            id = calvingId,
+            estado = newStatus.name,
+            tipo = tipoParto.name,
+            crias = criasVivas,
+            sexo = sexoCria.name,
+            peso = pesoCriaKg,
+            obs = observaciones
+        )
+        val inProcess = newStatus == CalvingStatus.EN_PROCESO
+        updateAnimalRepro(
+            vacaId,
+            if (inProcess) ReproductiveStatus.EN_PARTO.name else ReproductiveStatus.VACIA.name,
+            "",
+            System.currentTimeMillis()
+        )
+        if (!inProcess && pregnancyId.isNotBlank()) {
+            updatePregnancyStatus(pregnancyId, PregnancyStatus.FINALIZADA.name)
+        }
+    }
+
+    @Query("DELETE FROM local_calvings")
+    suspend fun clearCalvings()
+
+    @Query("DELETE FROM local_pregnancies")
+    suspend fun clearPregnancies()
+
+    @Query("DELETE FROM local_inseminations")
+    suspend fun clearInseminations()
+
+    @Query("DELETE FROM local_weights")
+    suspend fun clearWeights()
+
+    @Query("DELETE FROM local_vaccinations")
+    suspend fun clearVaccinations()
+
+    @Query("DELETE FROM local_animals")
+    suspend fun clearAnimals()
+
+    @Transaction
+    suspend fun clearAll() {
+        clearCalvings()
+        clearPregnancies()
+        clearInseminations()
+        clearWeights()
+        clearVaccinations()
+        clearAnimals()
+    }
+
+    @Transaction
+    suspend fun importAll(
+        animals: List<LocalAnimalEntity>,
+        vaccinations: List<LocalVaccinationEntity>,
+        weights: List<LocalWeightEntity>,
+        inseminations: List<LocalInseminationEntity>,
+        pregnancies: List<LocalPregnancyEntity>,
+        calvings: List<LocalCalvingEntity>
+    ) {
+        animals.forEach { upsertAnimal(it) }
+        vaccinations.forEach { insertVaccination(it) }
+        weights.forEach { insertWeight(it) }
+        inseminations.forEach { insertInsemination(it) }
+        pregnancies.forEach { insertPregnancy(it) }
+        calvings.forEach { insertCalving(it) }
+    }
+}
+
+@Database(
+    entities = [
+        LocalAnimalEntity::class,
+        LocalVaccinationEntity::class,
+        LocalWeightEntity::class,
+        LocalInseminationEntity::class,
+        LocalPregnancyEntity::class,
+        LocalCalvingEntity::class
+    ],
+    version = 1,
+    exportSchema = false
+)
+abstract class LocalLivestockDatabase : RoomDatabase() {
+    abstract fun dao(): LocalGanadoDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: LocalLivestockDatabase? = null
+
+        fun getInstance(context: Context): LocalLivestockDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    LocalLivestockDatabase::class.java,
+                    "ganadopro_local.db"
+                ).build().also { INSTANCE = it }
+            }
+        }
+    }
+}
+
+class LocalLivestockRepository(
+    private val dao: LocalGanadoDao
+) : LivestockDataSource {
+
+    constructor(context: Context) : this(LocalLivestockDatabase.getInstance(context).dao())
+
+    fun observeLocalRecordCount(): Flow<Int> = combine(
+        dao.observeAnimals(),
+        dao.observeVaccinations(),
+        dao.observeWeights(),
+        dao.observeInseminations(),
+        dao.observePregnancies(),
+        dao.observeCalvings()
+    ) { lists ->
+        lists.sumOf { it.size }
+    }
+
+    override fun observeAnimals(): Flow<List<Animal>> = dao.observeAnimals().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    override fun observeVaccinations(): Flow<List<VaccinationRecord>> = dao.observeVaccinations().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    override fun observeWeights(): Flow<List<WeightRecord>> = dao.observeWeights().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    override fun observeInseminations(): Flow<List<InseminationRecord>> = dao.observeInseminations().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    override fun observePregnancies(): Flow<List<PregnancyRecord>> = dao.observePregnancies().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    override fun observeCalvings(): Flow<List<CalvingRecord>> = dao.observeCalvings().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    override suspend fun saveAnimal(animal: Animal): Result<String> = runSafely {
+        val id = animal.id.ifBlank { newLocalId() }
+        val entity = LocalAnimalEntity(
+            id = id,
+            arete = animal.arete.trim().take(30),
+            nombre = animal.nombre.trim().take(60),
+            categoria = AnimalCategory.fromRaw(animal.categoria).name,
+            raza = animal.raza.trim().take(50),
+            sexo = AnimalSex.fromRaw(animal.sexo).name,
+            fechaNacimiento = animal.fechaNacimiento.trim().take(20),
+            lote = animal.lote.trim().take(60),
+            estadoSalud = HealthStatus.fromRaw(animal.estadoSalud).name,
+            estadoReproductivo = ReproductiveStatus.fromRaw(animal.estadoReproductivo).name,
+            pesoActualKg = animal.pesoActualKg.coerceIn(0.0, 2500.0),
+            fechaUltimoPeso = animal.fechaUltimoPeso.trim().take(20),
+            fechaProbableParto = animal.fechaProbableParto.trim().take(20),
+            notas = animal.notas.trim().take(500),
+            updatedAtMillis = System.currentTimeMillis()
+        )
+        dao.upsertAnimal(entity)
+        id
+    }
+
+    override suspend fun deleteAnimal(animalId: String): Result<Unit> = runSafely {
+        dao.deleteAnimal(animalId)
+    }
+
+    override suspend fun addVaccination(record: VaccinationRecord): Result<Unit> = runSafely {
+        dao.insertVaccination(
+            LocalVaccinationEntity(
+                id = record.id.ifBlank { newLocalId() },
+                animalId = record.animalId,
+                animalArete = record.animalArete.trim().take(30),
+                animalNombre = record.animalNombre.trim().take(60),
+                vacuna = record.vacuna.trim().take(80),
+                dosis = record.dosis.trim().take(40),
+                loteVacuna = record.loteVacuna.trim().take(40),
+                fechaAplicacion = record.fechaAplicacion.trim().take(20),
+                proximaDosis = record.proximaDosis.trim().take(20),
+                veterinario = record.veterinario.trim().take(60),
+                observaciones = record.observaciones.trim().take(300),
+                createdAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    override suspend fun deleteVaccination(vaccinationId: String): Result<Unit> = runSafely {
+        dao.deleteVaccination(vaccinationId)
+    }
+
+    override suspend fun addWeightRecord(record: WeightRecord): Result<Unit> = runSafely {
+        dao.insertWeightAndUpdateAnimal(
+            LocalWeightEntity(
+                id = record.id.ifBlank { newLocalId() },
+                animalId = record.animalId,
+                animalArete = record.animalArete.trim().take(30),
+                animalNombre = record.animalNombre.trim().take(60),
+                pesoKg = record.pesoKg.coerceIn(1.0, 2500.0),
+                fechaPesaje = record.fechaPesaje.trim().take(20),
+                condicionCorporal = record.condicionCorporal.coerceIn(1L, 5L),
+                notas = record.notas.trim().take(300),
+                createdAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    override suspend fun deleteWeightRecord(weightId: String): Result<Unit> = runSafely {
+        dao.deleteWeight(weightId)
+    }
+
+    override suspend fun addInsemination(record: InseminationRecord): Result<Unit> = runSafely {
+        val resultStatus = InseminationResult.fromRaw(record.resultado).name
+        val newRepro = when (resultStatus) {
+            InseminationResult.POSITIVA.name -> ReproductiveStatus.PRENADA.name
+            InseminationResult.NEGATIVA.name -> ReproductiveStatus.VACIA.name
+            else -> ReproductiveStatus.INSEMINADA.name
+        }
+        dao.insertInseminationAndSyncCow(
+            LocalInseminationEntity(
+                id = record.id.ifBlank { newLocalId() },
+                vacaId = record.vacaId,
+                vacaArete = record.vacaArete.trim().take(30),
+                vacaNombre = record.vacaNombre.trim().take(60),
+                fechaInseminacion = record.fechaInseminacion.trim().take(20),
+                tipoServicio = ServiceType.fromRaw(record.tipoServicio).name,
+                toroRaza = record.toroRaza.trim().take(80),
+                codigoPajilla = record.codigoPajilla.trim().take(40),
+                inseminador = record.inseminador.trim().take(60),
+                fechaChequeoPrenez = record.fechaChequeoPrenez.trim().take(20),
+                resultado = resultStatus,
+                notas = record.notas.trim().take(300),
+                createdAtMillis = System.currentTimeMillis()
+            ),
+            newRepro = newRepro
+        )
+    }
+
+    override suspend fun confirmInseminationOutcome(
+        record: InseminationRecord,
+        newResult: InseminationResult,
+        fechaConfirmacion: String,
+        fechaProbableParto: String,
+        mesesGestacion: Long
+    ): Result<Unit> = runSafely {
+        if (newResult == InseminationResult.POSITIVA) {
+            val pregStatus = if (mesesGestacion >= 8L) {
+                PregnancyStatus.PROXIMA_PARTO.name
+            } else {
+                PregnancyStatus.ACTIVA.name
+            }
+            dao.confirmInseminationPositive(
+                insemId = record.id,
+                pregnancy = LocalPregnancyEntity(
+                    id = newLocalId(),
+                    vacaId = record.vacaId,
+                    vacaArete = record.vacaArete,
+                    vacaNombre = record.vacaNombre,
+                    inseminationId = record.id,
+                    fechaConfirmacion = fechaConfirmacion.trim().take(20),
+                    fechaProbableParto = fechaProbableParto.trim().take(20),
+                    toroPadre = record.toroRaza.trim().take(80),
+                    mesesGestacion = mesesGestacion.coerceIn(1L, 10L),
+                    estado = pregStatus,
+                    notas = "Confirmada desde inseminación (${record.fechaInseminacion})",
+                    createdAtMillis = System.currentTimeMillis()
+                )
+            )
+        } else {
+            dao.updateInseminationResult(record.id, newResult.name)
+            if (newResult == InseminationResult.NEGATIVA) {
+                dao.updateAnimalReproStatusOnly(
+                    record.vacaId,
+                    ReproductiveStatus.VACIA.name,
+                    System.currentTimeMillis()
+                )
+            }
+        }
+    }
+
+    override suspend fun deleteInsemination(inseminationId: String): Result<Unit> = runSafely {
+        dao.deleteInsemination(inseminationId)
+    }
+
+    override suspend fun addPregnancy(record: PregnancyRecord): Result<Unit> = runSafely {
+        dao.insertPregnancyAndSyncCow(
+            LocalPregnancyEntity(
+                id = record.id.ifBlank { newLocalId() },
+                vacaId = record.vacaId,
+                vacaArete = record.vacaArete.trim().take(30),
+                vacaNombre = record.vacaNombre.trim().take(60),
+                inseminationId = record.inseminationId.trim().take(128),
+                fechaConfirmacion = record.fechaConfirmacion.trim().take(20),
+                fechaProbableParto = record.fechaProbableParto.trim().take(20),
+                toroPadre = record.toroPadre.trim().take(80),
+                mesesGestacion = record.mesesGestacion.coerceIn(1L, 10L),
+                estado = PregnancyStatus.fromRaw(record.estado).name,
+                notas = record.notas.trim().take(300),
+                createdAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    override suspend fun updatePregnancy(
+        pregnancy: PregnancyRecord,
+        newMonths: Long,
+        newStatus: PregnancyStatus,
+        newExpectedDate: String,
+        newNotes: String
+    ): Result<Unit> = runSafely {
+        dao.updatePregnancy(
+            id = pregnancy.id,
+            meses = newMonths.coerceIn(1L, 10L),
+            estado = newStatus.name,
+            fechaParto = newExpectedDate.trim().take(20),
+            notas = newNotes.trim().take(300)
+        )
+        val cowRepro = when (newStatus) {
+            PregnancyStatus.ACTIVA, PregnancyStatus.PROXIMA_PARTO -> ReproductiveStatus.PRENADA.name
+            PregnancyStatus.FINALIZADA, PregnancyStatus.PERDIDA -> ReproductiveStatus.VACIA.name
+        }
+        val cowDate = if (newStatus == PregnancyStatus.FINALIZADA || newStatus == PregnancyStatus.PERDIDA) {
+            ""
+        } else {
+            newExpectedDate.trim().take(20)
+        }
+        dao.updateAnimalRepro(pregnancy.vacaId, cowRepro, cowDate, System.currentTimeMillis())
+    }
+
+    override suspend fun deletePregnancy(pregnancyId: String): Result<Unit> = runSafely {
+        dao.deletePregnancy(pregnancyId)
+    }
+
+    override suspend fun addCalving(record: CalvingRecord): Result<Unit> = runSafely {
+        dao.insertCalvingAndSync(
+            LocalCalvingEntity(
+                id = record.id.ifBlank { newLocalId() },
+                vacaId = record.vacaId,
+                vacaArete = record.vacaArete.trim().take(30),
+                vacaNombre = record.vacaNombre.trim().take(60),
+                pregnancyId = record.pregnancyId.trim().take(128),
+                fechaParto = record.fechaParto.trim().take(20),
+                estadoParto = CalvingStatus.fromRaw(record.estadoParto).name,
+                tipoParto = CalvingType.fromRaw(record.tipoParto).name,
+                criasVivas = record.criasVivas.coerceIn(0L, 4L),
+                sexoCria = CalfSex.fromRaw(record.sexoCria).name,
+                pesoCriaKg = record.pesoCriaKg.coerceIn(0.0, 120.0),
+                observaciones = record.observaciones.trim().take(400),
+                createdAtMillis = System.currentTimeMillis()
+            )
+        )
+    }
+
+    override suspend fun completeCalving(
+        calving: CalvingRecord,
+        newStatus: CalvingStatus,
+        tipoParto: CalvingType,
+        criasVivas: Long,
+        sexoCria: CalfSex,
+        pesoCriaKg: Double,
+        observaciones: String
+    ): Result<Unit> = runSafely {
+        dao.completeCalvingAndSync(
+            calvingId = calving.id,
+            vacaId = calving.vacaId,
+            pregnancyId = calving.pregnancyId,
+            newStatus = newStatus,
+            tipoParto = tipoParto,
+            criasVivas = criasVivas.coerceIn(0L, 4L),
+            sexoCria = sexoCria,
+            pesoCriaKg = pesoCriaKg.coerceIn(0.0, 120.0),
+            observaciones = observaciones.trim().take(400)
+        )
+    }
+
+    override suspend fun deleteCalving(calvingId: String): Result<Unit> = runSafely {
+        dao.deleteCalving(calvingId)
+    }
+
+    suspend fun syncAllToCloud(cloudRepo: LivestockRepository): Result<Int> = runSafely {
+        val animals = dao.getAnimalsOnce().map { it.toDomain() }
+        val vaccinations = dao.getVaccinationsOnce().map { it.toDomain() }
+        val weights = dao.getWeightsOnce().map { it.toDomain() }
+        val inseminations = dao.getInseminationsOnce().map { it.toDomain() }
+        val pregnancies = dao.getPregnanciesOnce().map { it.toDomain() }
+        val calvings = dao.getCalvingsOnce().map { it.toDomain() }
+
+        val total = animals.size + vaccinations.size + weights.size +
+            inseminations.size + pregnancies.size + calvings.size
+
+        if (total == 0) return@runSafely 0
+
+        cloudRepo.importLocalRecords(
+            animals = animals,
+            vaccinations = vaccinations,
+            weights = weights,
+            inseminations = inseminations,
+            pregnancies = pregnancies,
+            calvings = calvings
+        ).getOrThrow()
+
+        dao.clearAll()
+        total
+    }
+
+    override suspend fun importBackupRecords(
+        animals: List<Animal>,
+        vaccinations: List<VaccinationRecord>,
+        weights: List<WeightRecord>,
+        inseminations: List<InseminationRecord>,
+        pregnancies: List<PregnancyRecord>,
+        calvings: List<CalvingRecord>
+    ): Result<Int> = runSafely {
+        val now = System.currentTimeMillis()
+        dao.importAll(
+            animals = animals.map { a ->
+                LocalAnimalEntity(
+                    id = a.id.ifBlank { newLocalId() },
+                    arete = a.arete.trim().take(30),
+                    nombre = a.nombre.trim().take(60),
+                    categoria = AnimalCategory.fromRaw(a.categoria).name,
+                    raza = a.raza.trim().take(50),
+                    sexo = AnimalSex.fromRaw(a.sexo).name,
+                    fechaNacimiento = a.fechaNacimiento.trim().take(20),
+                    lote = a.lote.trim().take(60),
+                    estadoSalud = HealthStatus.fromRaw(a.estadoSalud).name,
+                    estadoReproductivo = ReproductiveStatus.fromRaw(a.estadoReproductivo).name,
+                    pesoActualKg = a.pesoActualKg.coerceIn(0.0, 2500.0),
+                    fechaUltimoPeso = a.fechaUltimoPeso.trim().take(20),
+                    fechaProbableParto = a.fechaProbableParto.trim().take(20),
+                    notas = a.notas.trim().take(500),
+                    updatedAtMillis = now
+                )
+            },
+            vaccinations = vaccinations.map { v ->
+                LocalVaccinationEntity(
+                    id = v.id.ifBlank { newLocalId() },
+                    animalId = v.animalId,
+                    animalArete = v.animalArete.trim().take(30),
+                    animalNombre = v.animalNombre.trim().take(60),
+                    vacuna = v.vacuna.trim().take(80),
+                    dosis = v.dosis.trim().take(40),
+                    loteVacuna = v.loteVacuna.trim().take(40),
+                    fechaAplicacion = v.fechaAplicacion.trim().take(20),
+                    proximaDosis = v.proximaDosis.trim().take(20),
+                    veterinario = v.veterinario.trim().take(60),
+                    observaciones = v.observaciones.trim().take(300),
+                    createdAtMillis = now
+                )
+            },
+            weights = weights.map { w ->
+                LocalWeightEntity(
+                    id = w.id.ifBlank { newLocalId() },
+                    animalId = w.animalId,
+                    animalArete = w.animalArete.trim().take(30),
+                    animalNombre = w.animalNombre.trim().take(60),
+                    pesoKg = w.pesoKg.coerceIn(1.0, 2500.0),
+                    fechaPesaje = w.fechaPesaje.trim().take(20),
+                    condicionCorporal = w.condicionCorporal.coerceIn(1L, 5L),
+                    notas = w.notas.trim().take(300),
+                    createdAtMillis = now
+                )
+            },
+            inseminations = inseminations.map { ins ->
+                LocalInseminationEntity(
+                    id = ins.id.ifBlank { newLocalId() },
+                    vacaId = ins.vacaId,
+                    vacaArete = ins.vacaArete.trim().take(30),
+                    vacaNombre = ins.vacaNombre.trim().take(60),
+                    fechaInseminacion = ins.fechaInseminacion.trim().take(20),
+                    tipoServicio = ServiceType.fromRaw(ins.tipoServicio).name,
+                    toroRaza = ins.toroRaza.trim().take(80),
+                    codigoPajilla = ins.codigoPajilla.trim().take(40),
+                    inseminador = ins.inseminador.trim().take(60),
+                    fechaChequeoPrenez = ins.fechaChequeoPrenez.trim().take(20),
+                    resultado = InseminationResult.fromRaw(ins.resultado).name,
+                    notas = ins.notas.trim().take(300),
+                    createdAtMillis = now
+                )
+            },
+            pregnancies = pregnancies.map { p ->
+                LocalPregnancyEntity(
+                    id = p.id.ifBlank { newLocalId() },
+                    vacaId = p.vacaId,
+                    vacaArete = p.vacaArete.trim().take(30),
+                    vacaNombre = p.vacaNombre.trim().take(60),
+                    inseminationId = p.inseminationId.trim().take(128),
+                    fechaConfirmacion = p.fechaConfirmacion.trim().take(20),
+                    fechaProbableParto = p.fechaProbableParto.trim().take(20),
+                    toroPadre = p.toroPadre.trim().take(80),
+                    mesesGestacion = p.mesesGestacion.coerceIn(1L, 10L),
+                    estado = PregnancyStatus.fromRaw(p.estado).name,
+                    notas = p.notas.trim().take(300),
+                    createdAtMillis = now
+                )
+            },
+            calvings = calvings.map { c ->
+                LocalCalvingEntity(
+                    id = c.id.ifBlank { newLocalId() },
+                    vacaId = c.vacaId,
+                    vacaArete = c.vacaArete.trim().take(30),
+                    vacaNombre = c.vacaNombre.trim().take(60),
+                    pregnancyId = c.pregnancyId.trim().take(128),
+                    fechaParto = c.fechaParto.trim().take(20),
+                    estadoParto = CalvingStatus.fromRaw(c.estadoParto).name,
+                    tipoParto = CalvingType.fromRaw(c.tipoParto).name,
+                    criasVivas = c.criasVivas.coerceIn(0L, 4L),
+                    sexoCria = CalfSex.fromRaw(c.sexoCria).name,
+                    pesoCriaKg = c.pesoCriaKg.coerceIn(0.0, 120.0),
+                    observaciones = c.observaciones.trim().take(400),
+                    createdAtMillis = now
+                )
+            }
+        )
+        animals.size + vaccinations.size + weights.size +
+            inseminations.size + pregnancies.size + calvings.size
+    }
+
+    suspend fun clearAllLocal(): Result<Unit> = runSafely {
+        dao.clearAll()
+    }
+
+    private inline fun <T> runSafely(block: () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+}
+
+private fun LocalAnimalEntity.toDomain() = Animal(
+    id = id,
+    arete = arete,
+    nombre = nombre,
+    categoria = categoria,
+    raza = raza,
+    sexo = sexo,
+    fechaNacimiento = fechaNacimiento,
+    lote = lote,
+    estadoSalud = estadoSalud,
+    estadoReproductivo = estadoReproductivo,
+    pesoActualKg = pesoActualKg,
+    fechaUltimoPeso = fechaUltimoPeso,
+    fechaProbableParto = fechaProbableParto,
+    notas = notas
+)
+
+private fun LocalVaccinationEntity.toDomain() = VaccinationRecord(
+    id = id,
+    animalId = animalId,
+    animalArete = animalArete,
+    animalNombre = animalNombre,
+    vacuna = vacuna,
+    dosis = dosis,
+    loteVacuna = loteVacuna,
+    fechaAplicacion = fechaAplicacion,
+    proximaDosis = proximaDosis,
+    veterinario = veterinario,
+    observaciones = observaciones
+)
+
+private fun LocalWeightEntity.toDomain() = WeightRecord(
+    id = id,
+    animalId = animalId,
+    animalArete = animalArete,
+    animalNombre = animalNombre,
+    pesoKg = pesoKg,
+    fechaPesaje = fechaPesaje,
+    condicionCorporal = condicionCorporal,
+    notas = notas
+)
+
+private fun LocalInseminationEntity.toDomain() = InseminationRecord(
+    id = id,
+    vacaId = vacaId,
+    vacaArete = vacaArete,
+    vacaNombre = vacaNombre,
+    fechaInseminacion = fechaInseminacion,
+    tipoServicio = tipoServicio,
+    toroRaza = toroRaza,
+    codigoPajilla = codigoPajilla,
+    inseminador = inseminador,
+    fechaChequeoPrenez = fechaChequeoPrenez,
+    resultado = resultado,
+    notas = notas
+)
+
+private fun LocalPregnancyEntity.toDomain() = PregnancyRecord(
+    id = id,
+    vacaId = vacaId,
+    vacaArete = vacaArete,
+    vacaNombre = vacaNombre,
+    inseminationId = inseminationId,
+    fechaConfirmacion = fechaConfirmacion,
+    fechaProbableParto = fechaProbableParto,
+    toroPadre = toroPadre,
+    mesesGestacion = mesesGestacion,
+    estado = estado,
+    notas = notas
+)
+
+private fun LocalCalvingEntity.toDomain() = CalvingRecord(
+    id = id,
+    vacaId = vacaId,
+    vacaArete = vacaArete,
+    vacaNombre = vacaNombre,
+    pregnancyId = pregnancyId,
+    fechaParto = fechaParto,
+    estadoParto = estadoParto,
+    tipoParto = tipoParto,
+    criasVivas = criasVivas,
+    sexoCria = sexoCria,
+    pesoCriaKg = pesoCriaKg,
+    observaciones = observaciones
+)

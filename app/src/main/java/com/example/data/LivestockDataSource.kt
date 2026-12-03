@@ -1,0 +1,73 @@
+package com.example.data
+
+import com.example.model.Animal
+import com.example.model.CalvingRecord
+import com.example.model.CalvingStatus
+import com.example.model.CalvingType
+import com.example.model.CalfSex
+import com.example.model.InseminationRecord
+import com.example.model.InseminationResult
+import com.example.model.PregnancyRecord
+import com.example.model.PregnancyStatus
+import com.example.model.VaccinationRecord
+import com.example.model.WeightRecord
+import kotlinx.coroutines.flow.Flow
+
+interface LivestockDataSource {
+    fun observeAnimals(): Flow<List<Animal>>
+    fun observeVaccinations(): Flow<List<VaccinationRecord>>
+    fun observeWeights(): Flow<List<WeightRecord>>
+    fun observeInseminations(): Flow<List<InseminationRecord>>
+    fun observePregnancies(): Flow<List<PregnancyRecord>>
+    fun observeCalvings(): Flow<List<CalvingRecord>>
+
+    suspend fun saveAnimal(animal: Animal): Result<String>
+    suspend fun deleteAnimal(animalId: String): Result<Unit>
+
+    suspend fun addVaccination(record: VaccinationRecord): Result<Unit>
+    suspend fun deleteVaccination(vaccinationId: String): Result<Unit>
+
+    suspend fun addWeightRecord(record: WeightRecord): Result<Unit>
+    suspend fun deleteWeightRecord(weightId: String): Result<Unit>
+
+    suspend fun addInsemination(record: InseminationRecord): Result<Unit>
+    suspend fun confirmInseminationOutcome(
+        record: InseminationRecord,
+        newResult: InseminationResult,
+        fechaConfirmacion: String,
+        fechaProbableParto: String,
+        mesesGestacion: Long
+    ): Result<Unit>
+    suspend fun deleteInsemination(inseminationId: String): Result<Unit>
+
+    suspend fun addPregnancy(record: PregnancyRecord): Result<Unit>
+    suspend fun updatePregnancy(
+        pregnancy: PregnancyRecord,
+        newMonths: Long,
+        newStatus: PregnancyStatus,
+        newExpectedDate: String,
+        newNotes: String
+    ): Result<Unit>
+    suspend fun deletePregnancy(pregnancyId: String): Result<Unit>
+
+    suspend fun addCalving(record: CalvingRecord): Result<Unit>
+    suspend fun completeCalving(
+        calving: CalvingRecord,
+        newStatus: CalvingStatus,
+        tipoParto: CalvingType,
+        criasVivas: Long,
+        sexoCria: CalfSex,
+        pesoCriaKg: Double,
+        observaciones: String
+    ): Result<Unit>
+    suspend fun deleteCalving(calvingId: String): Result<Unit>
+
+    suspend fun importBackupRecords(
+        animals: List<Animal>,
+        vaccinations: List<VaccinationRecord>,
+        weights: List<WeightRecord>,
+        inseminations: List<InseminationRecord>,
+        pregnancies: List<PregnancyRecord>,
+        calvings: List<CalvingRecord>
+    ): Result<Int>
+}

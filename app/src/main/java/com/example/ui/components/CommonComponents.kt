@@ -1,0 +1,536 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.model.Animal
+import com.example.model.CalvingStatus
+import com.example.model.HealthStatus
+import com.example.model.InseminationResult
+import com.example.model.PregnancyStatus
+import com.example.model.ReproductiveStatus
+import com.example.model.WeightRecord
+import com.example.ui.theme.StatusCalving
+import com.example.ui.theme.StatusCalvingBg
+import com.example.ui.theme.StatusHealthy
+import com.example.ui.theme.StatusHealthyBg
+import com.example.ui.theme.StatusInseminated
+import com.example.ui.theme.StatusInseminatedBg
+import com.example.ui.theme.StatusPregnancy
+import com.example.ui.theme.StatusPregnancyBg
+import com.example.ui.theme.StatusUrgent
+import com.example.ui.theme.StatusUrgentBg
+import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.StatusWarningBg
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+
+fun todayIsoDate(): String {
+    val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    return sdf.format(Date())
+}
+
+fun addDaysIso(baseIso: String, days: Int): String {
+    val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val cal = Calendar.getInstance()
+    val parsed = runCatching { sdf.parse(baseIso) }.getOrNull()
+    if (parsed != null) cal.time = parsed
+    cal.add(Calendar.DAY_OF_YEAR, days)
+    return sdf.format(cal.time)
+}
+
+fun formatDisplayDate(isoDate: String): String {
+    if (isoDate.isBlank()) return "Sin fecha"
+    return runCatching {
+        val inFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val outFmt = SimpleDateFormat("dd MMM yyyy", Locale("es", "ES"))
+        val d = inFmt.parse(isoDate)
+        if (d != null) outFmt.format(d) else isoDate
+    }.getOrDefault(isoDate)
+}
+
+fun daysUntilIso(isoDate: String): Long? {
+    if (isoDate.isBlank()) return null
+    return runCatching {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val target = sdf.parse(isoDate) ?: return null
+        val today = sdf.parse(todayIsoDate()) ?: return null
+        TimeUnit.MILLISECONDS.toDays(target.time - today.time)
+    }.getOrNull()
+}
+
+@Composable
+fun StatusBadge(
+    label: String,
+    textColor: Color,
+    backgroundColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(999.dp),
+        color = backgroundColor
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+fun HealthBadge(statusRaw: String, modifier: Modifier = Modifier) {
+    val status = HealthStatus.fromRaw(statusRaw)
+    val (fg, bg) = when (status) {
+        HealthStatus.SANO -> StatusHealthy to StatusHealthyBg
+        HealthStatus.OBSERVACION -> StatusWarning to StatusWarningBg
+        HealthStatus.TRATAMIENTO -> StatusUrgent to StatusUrgentBg
+    }
+    StatusBadge(label = status.label, textColor = fg, backgroundColor = bg, modifier = modifier)
+}
+
+@Composable
+fun ReproductiveBadge(statusRaw: String, modifier: Modifier = Modifier) {
+    val status = ReproductiveStatus.fromRaw(statusRaw)
+    val (fg, bg) = when (status) {
+        ReproductiveStatus.VACIA -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceVariant
+        ReproductiveStatus.INSEMINADA -> StatusInseminated to StatusInseminatedBg
+        ReproductiveStatus.PRENADA -> StatusPregnancy to StatusPregnancyBg
+        ReproductiveStatus.EN_PARTO -> StatusCalving to StatusCalvingBg
+        ReproductiveStatus.NO_APLICA -> MaterialTheme.colorScheme.onSurfaceVariant to MaterialTheme.colorScheme.surfaceVariant
+    }
+    StatusBadge(label = status.label, textColor = fg, backgroundColor = bg, modifier = modifier)
+}
+
+@Composable
+fun InseminationResultBadge(resultRaw: String, modifier: Modifier = Modifier) {
+    val result = InseminationResult.fromRaw(resultRaw)
+    val (fg, bg) = when (result) {
+        InseminationResult.PENDIENTE -> StatusWarning to StatusWarningBg
+        InseminationResult.POSITIVA -> StatusHealthy to StatusHealthyBg
+        InseminationResult.NEGATIVA -> StatusUrgent to StatusUrgentBg
+    }
+    StatusBadge(label = result.label, textColor = fg, backgroundColor = bg, modifier = modifier)
+}
+
+@Composable
+fun PregnancyStatusBadge(statusRaw: String, modifier: Modifier = Modifier) {
+    val status = PregnancyStatus.fromRaw(statusRaw)
+    val (fg, bg) = when (status) {
+        PregnancyStatus.ACTIVA -> StatusPregnancy to StatusPregnancyBg
+        PregnancyStatus.PROXIMA_PARTO -> StatusCalving to StatusCalvingBg
+        PregnancyStatus.FINALIZADA -> StatusHealthy to StatusHealthyBg
+        PregnancyStatus.PERDIDA -> StatusUrgent to StatusUrgentBg
+    }
+    StatusBadge(label = status.label, textColor = fg, backgroundColor = bg, modifier = modifier)
+}
+
+@Composable
+fun CalvingStatusBadge(statusRaw: String, modifier: Modifier = Modifier) {
+    val status = CalvingStatus.fromRaw(statusRaw)
+    val (fg, bg) = when (status) {
+        CalvingStatus.EN_PROCESO -> StatusCalving to StatusCalvingBg
+        CalvingStatus.COMPLETADO -> StatusHealthy to StatusHealthyBg
+        CalvingStatus.ASISTIDO -> StatusInseminated to StatusInseminatedBg
+    }
+    StatusBadge(label = status.label, textColor = fg, backgroundColor = bg, modifier = modifier)
+}
+
+@Composable
+fun EmptyStateCard(
+    title: String,
+    subtitle: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    showIllustration: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        ),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (showIllustration) {
+                Image(
+                    painter = painterResource(id = R.drawable.img_empty_herd_1796293614397),
+                    contentDescription = "Ilustración ganadera",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (actionLabel != null && onAction != null) {
+                Button(
+                    onClick = onAction,
+                    modifier = Modifier.testTag("empty_state_action_button")
+                ) {
+                    Text(actionLabel)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AnimalPickerField(
+    animals: List<Animal>,
+    selectedAnimal: Animal?,
+    onSelect: (Animal) -> Unit,
+    label: String = "Seleccionar animal",
+    emptyHint: String = "Registra primero un animal en el Inventario.",
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    if (animals.isEmpty()) {
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = MaterialTheme.shapes.small,
+            modifier = modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = emptyHint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+        return
+    }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = modifier.fillMaxWidth()
+    ) {
+        OutlinedTextField(
+            value = selectedAnimal?.let { "${it.arete} • ${it.nombre} (${it.raza})" } ?: "",
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(label) },
+            placeholder = { Text("Toca para elegir del hato") },
+            trailingIcon = {
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Desplegar animales"
+                )
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                .testTag("animal_picker_field")
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            animals.forEach { animal ->
+                DropdownMenuItem(
+                    text = {
+                        Column {
+                            Text(
+                                text = "${animal.arete} • ${animal.nombre}",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${animal.raza} • ${animal.pesoActualKg} kg",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    onClick = {
+                        onSelect(animal)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateFieldWithPicker(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    supportingText: String? = null
+) {
+    var showPicker by remember { mutableStateOf(false) }
+
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label) },
+        placeholder = { Text("AAAA-MM-DD") },
+        supportingText = if (supportingText != null) {
+            { Text(supportingText) }
+        } else null,
+        singleLine = true,
+        trailingIcon = {
+            IconButton(onClick = { showPicker = true }) {
+                Icon(
+                    imageVector = Icons.Default.CalendarMonth,
+                    contentDescription = "Elegir fecha"
+                )
+            }
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable { showPicker = true }
+    )
+
+    if (showPicker) {
+        val initialMillis = remember(value) {
+            runCatching {
+                val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                sdf.timeZone = TimeZone.getTimeZone("UTC")
+                sdf.parse(value)?.time
+            }.getOrNull() ?: System.currentTimeMillis()
+        }
+        val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+        DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                            sdf.timeZone = TimeZone.getTimeZone("UTC")
+                            onValueChange(sdf.format(Date(millis)))
+                        }
+                        showPicker = false
+                    }
+                ) {
+                    Text("Aceptar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPicker = false }) {
+                    Text("Cancelar")
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
+}
+
+@Composable
+fun <T> EnumChipsRow(
+    items: List<T>,
+    selected: T,
+    labelOf: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items.forEach { item ->
+            FilterChip(
+                selected = item == selected,
+                onClick = { onSelect(item) },
+                label = { Text(labelOf(item)) }
+            )
+        }
+    }
+}
+
+@Composable
+fun WeightSparklineCanvas(
+    records: List<WeightRecord>,
+    modifier: Modifier = Modifier
+) {
+    val chronological = remember(records) {
+        records.sortedBy { it.fechaPesaje }
+    }
+    if (chronological.isEmpty()) return
+
+    val lineColor = MaterialTheme.colorScheme.primary
+    val fillTop = lineColor.copy(alpha = 0.28f)
+    val fillBottom = lineColor.copy(alpha = 0.02f)
+    val gridColor = MaterialTheme.colorScheme.outlineVariant
+
+    val minWeight = chronological.minOf { it.pesoKg }
+    val maxWeight = chronological.maxOf { it.pesoKg }
+    val span = (maxWeight - minWeight).coerceAtLeast(10.0)
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "Evolución de peso (${chronological.size} pesajes)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "${minWeight.toInt()}–${maxWeight.toInt()} kg",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(130.dp)
+                .clip(MaterialTheme.shapes.small)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(12.dp)
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+
+                // Horizontal reference lines
+                for (i in 0..2) {
+                    val y = h * (i / 2f)
+                    drawLine(
+                        color = gridColor,
+                        start = Offset(0f, y),
+                        end = Offset(w, y),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                }
+
+                if (chronological.size == 1) {
+                    val center = Offset(w / 2f, h / 2f)
+                    drawCircle(color = lineColor, radius = 6.dp.toPx(), center = center)
+                    return@Canvas
+                }
+
+                val points = chronological.mapIndexed { idx, rec ->
+                    val x = (idx.toFloat() / (chronological.size - 1).toFloat()) * w
+                    val normalized = ((rec.pesoKg - minWeight) / span).toFloat().coerceIn(0f, 1f)
+                    val y = h - (normalized * (h * 0.82f) + h * 0.09f)
+                    Offset(x, y)
+                }
+
+                val areaPath = Path().apply {
+                    moveTo(points.first().x, h)
+                    points.forEach { lineTo(it.x, it.y) }
+                    lineTo(points.last().x, h)
+                    close()
+                }
+                drawPath(
+                    path = areaPath,
+                    brush = Brush.verticalGradient(listOf(fillTop, fillBottom))
+                )
+
+                val linePath = Path().apply {
+                    moveTo(points.first().x, points.first().y)
+                    for (i in 1 until points.size) {
+                        lineTo(points[i].x, points[i].y)
+                    }
+                }
+                drawPath(
+                    path = linePath,
+                    color = lineColor,
+                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                )
+
+                points.forEach { pt ->
+                    drawCircle(color = Color.White, radius = 5.5.dp.toPx(), center = pt)
+                    drawCircle(color = lineColor, radius = 3.8.dp.toPx(), center = pt)
+                }
+            }
+        }
+    }
+}
