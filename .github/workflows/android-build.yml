@@ -22,6 +22,14 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Configurar Android SDK y licencias
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar Android SDK 36.1 y Build Tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-36.1" "build-tools;36.0.0"
+
       - name: Configurar Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -40,7 +48,11 @@ jobs:
         run: chmod +x gradlew
 
       - name: Ejecutar pruebas unitarias y compilar APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon
+        run: >
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug
+          --no-daemon
+          --stacktrace
+          -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
 
       - name: Subir APK compilado
         uses: actions/upload-artifact@v4
