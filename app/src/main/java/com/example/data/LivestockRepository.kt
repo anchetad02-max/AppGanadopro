@@ -155,11 +155,10 @@ class LivestockRepository(
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/animals"
         return try {
             val uid = requireUserId()
-            val arete = animal.arete.trim()
-            val nombre = animal.nombre.trim()
+            val nombre = animal.nombre.trim().ifBlank { animal.arete.trim() }.take(60)
+            val arete = animal.arete.trim().ifBlank { nombre }.take(30)
             val raza = animal.raza.trim()
-            require(arete.length in 1..30) { "El arete debe tener entre 1 y 30 caracteres." }
-            require(nombre.length in 1..60) { "El nombre debe tener entre 1 y 60 caracteres." }
+            require(arete.isNotEmpty() && nombre.isNotEmpty()) { "Ingresa el nombre, código o arete del animal." }
             require(raza.length in 1..50) { "La raza debe tener entre 1 y 50 caracteres." }
             require(animal.pesoActualKg in 0.0..2500.0) { "El peso debe estar entre 0 y 2500 kg." }
 

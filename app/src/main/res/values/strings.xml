@@ -5,7 +5,7 @@
     <string name="sign_out">Cerrar sesión</string>
     <string name="nav_resumen">Resumen</string>
     <string name="nav_inventario">Inventario</string>
-    <string name="nav_sanidad">Sanidad y Peso</string>
+    <string name="nav_sanidad">Sanidad</string>
     <string name="nav_reproduccion">Reproducción</string>
     <string name="error_generic">Ocurrió un error inesperado. Intenta nuevamente.</string>
     <string name="calendar_title">Agenda y Google Calendar</string>

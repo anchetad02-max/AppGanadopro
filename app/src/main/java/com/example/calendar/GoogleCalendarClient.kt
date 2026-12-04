@@ -12,6 +12,7 @@ import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.VaccinationRecord
+import com.example.model.formatAnimalLabel
 import com.example.ui.components.addDaysIso
 import com.example.ui.components.todayIsoDate
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -180,7 +181,7 @@ fun buildHerdAgendaEvents(
     calvings
         .filter { it.estadoParto == CalvingStatus.EN_PROCESO.name && isoRegex.matches(it.fechaParto.trim()) }
         .forEach { calv ->
-            val cowLabel = listOf(calv.vacaArete, calv.vacaNombre).filter { it.isNotBlank() }.joinToString(" • ")
+            val cowLabel = formatAnimalLabel(calv.vacaArete, calv.vacaNombre)
             events.add(
                 HerdAgendaEvent(
                     syncKey = "calv_${calv.id}",
@@ -199,7 +200,7 @@ fun buildHerdAgendaEvents(
                 isoRegex.matches(it.fechaProbableParto.trim())
         }
         .forEach { preg ->
-            val cowLabel = listOf(preg.vacaArete, preg.vacaNombre).filter { it.isNotBlank() }.joinToString(" • ")
+            val cowLabel = formatAnimalLabel(preg.vacaArete, preg.vacaNombre)
             val sireInfo = if (preg.toroPadre.isNotBlank()) " Padre/Toro: ${preg.toroPadre}." else ""
             events.add(
                 HerdAgendaEvent(
@@ -222,7 +223,7 @@ fun buildHerdAgendaEvents(
                 } else ""
             }
             if (isoRegex.matches(celoDate)) {
-                val cowLabel = listOf(insem.vacaArete, insem.vacaNombre).filter { it.isNotBlank() }.joinToString(" • ")
+                val cowLabel = formatAnimalLabel(insem.vacaArete, insem.vacaNombre)
                 events.add(
                     HerdAgendaEvent(
                         syncKey = "insem_${insem.id}",
@@ -239,7 +240,7 @@ fun buildHerdAgendaEvents(
     vaccinations
         .filter { isoRegex.matches(it.proximaDosis.trim()) }
         .forEach { vacc ->
-            val animalLabel = listOf(vacc.animalArete, vacc.animalNombre).filter { it.isNotBlank() }.joinToString(" • ")
+            val animalLabel = formatAnimalLabel(vacc.animalArete, vacc.animalNombre)
             events.add(
                 HerdAgendaEvent(
                     syncKey = "vacc_${vacc.id}",
@@ -280,9 +281,13 @@ class GoogleCalendarRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            CalendarAuthOutcome.Failed(
-                e.localizedMessage ?: "No se pudo autorizar el acceso a Google Calendar."
-            )
+            val raw = e.localizedMessage.orEmpty()
+            val friendly = if (raw.contains("UNREGISTERED_ON_API_CONSOLE", ignoreCase = true)) {
+                "La firma de este APK no coincide con el certificado SHA-1 registrado en Google. Descarga el APK desde AI Studio o configura DEBUG_KEYSTORE_BASE64 en GitHub Secrets."
+            } else {
+                raw.ifBlank { "No se pudo autorizar el acceso a Google Calendar." }
+            }
+            CalendarAuthOutcome.Failed(friendly)
         }
     }
 

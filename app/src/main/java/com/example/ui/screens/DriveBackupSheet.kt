@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +46,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.drive.DRIVE_BACKUP_FILE_NAME
 import com.example.drive.DRIVE_BACKUP_FOLDER_NAME
@@ -309,9 +313,10 @@ fun DriveBackupSheet(
             Button(
                 onClick = onBackupNow,
                 enabled = !isBusy,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(50.dp)
+                    .heightIn(min = 50.dp)
                     .testTag("drive_backup_now_button")
             ) {
                 if (driveState.isBackingUp) {
@@ -321,7 +326,7 @@ fun DriveBackupSheet(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Guardando respaldo en Drive...")
+                    Text("Guardando respaldo en Drive...", textAlign = TextAlign.Center)
                 } else {
                     Icon(
                         imageVector = Icons.Default.CloudUpload,
@@ -330,8 +335,9 @@ fun DriveBackupSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        if (driveState.isConnected) "Respaldar ahora en Drive"
-                        else "Conectar y respaldar en Drive"
+                        text = if (driveState.isConnected) "Respaldar ahora en Drive"
+                        else "Conectar y respaldar en Drive",
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -343,8 +349,10 @@ fun DriveBackupSheet(
                 OutlinedButton(
                     onClick = onCheckRemoteBackup,
                     enabled = isOnline && !isBusy,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("drive_check_remote_button")
                 ) {
                     if (driveState.isCheckingRemote) {
@@ -357,14 +365,20 @@ fun DriveBackupSheet(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Verificar Drive", maxLines = 1)
+                    Text(
+                        text = "Verificar Drive",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
                     onClick = { showRestoreConfirm = true },
                     enabled = isOnline && !isBusy,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = 48.dp)
                         .testTag("drive_restore_button")
                 ) {
                     if (driveState.isRestoring) {
@@ -377,7 +391,11 @@ fun DriveBackupSheet(
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Restaurar", maxLines = 1)
+                    Text(
+                        text = "Restaurar",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

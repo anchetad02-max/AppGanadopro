@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -78,6 +80,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
@@ -556,7 +560,14 @@ private fun MainGanadoShell(
                                             }
                                         }
                                     },
-                                    label = { Text(label, maxLines = 1) },
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
                                     modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
                                 )
                             }
@@ -618,6 +629,7 @@ private fun MainGanadoShell(
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier.weight(1f)
                                 )
+                                Spacer(modifier = Modifier.width(10.dp))
                                 FilledTonalButton(
                                     onClick = {
                                         if (!isSyncingLocal) {
@@ -639,12 +651,15 @@ private fun MainGanadoShell(
                                         }
                                     },
                                     enabled = !isSyncingLocal,
-                                    modifier = Modifier.testTag("sync_local_to_cloud_button")
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 44.dp)
+                                        .testTag("sync_local_to_cloud_button")
                                 ) {
                                     if (isSyncingLocal) {
                                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                                     } else {
-                                        Text("Subir a la nube")
+                                        Text("Subir a la nube", maxLines = 1, softWrap = false)
                                     }
                                 }
                             }
@@ -899,9 +914,17 @@ private fun MainGanadoShell(
                             showAccountDialog = false
                             showDriveSheet = true
                         },
-                        modifier = Modifier.fillMaxWidth()
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                     ) {
-                        Text(stringResource(R.string.drive_backup_title))
+                        Text(
+                            text = stringResource(R.string.drive_backup_title),
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             },
@@ -911,9 +934,11 @@ private fun MainGanadoShell(
                         onClick = {
                             showAccountDialog = false
                             signOut(credentialManager, scope)
-                        }
+                        },
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                        modifier = Modifier.heightIn(min = 44.dp)
                     ) {
-                        Text(stringResource(R.string.sign_out))
+                        Text(stringResource(R.string.sign_out), maxLines = 1)
                     }
                 } else {
                     Button(
@@ -927,9 +952,11 @@ private fun MainGanadoShell(
                                 scope = scope
                             )
                         },
-                        enabled = isOnline
+                        enabled = isOnline,
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                        modifier = Modifier.heightIn(min = 44.dp)
                     ) {
-                        Text("Conectar Google")
+                        Text("Conectar Google", maxLines = 1)
                     }
                 }
             },

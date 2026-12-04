@@ -142,6 +142,19 @@ data class Animal(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+fun formatAnimalLabel(arete: String, nombre: String): String {
+    val cleanArete = arete.trim()
+    val cleanNombre = nombre.trim()
+    return when {
+        cleanArete.isBlank() -> cleanNombre
+        cleanNombre.isBlank() -> cleanArete
+        cleanArete.equals(cleanNombre, ignoreCase = true) -> cleanNombre
+        cleanNombre.startsWith(cleanArete, ignoreCase = true) -> cleanNombre
+        cleanArete.equals("s/n", ignoreCase = true) -> cleanNombre
+        else -> "$cleanArete • $cleanNombre"
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class VaccinationRecord(

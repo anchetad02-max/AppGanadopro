@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.Animal
 import com.example.model.AnimalCategory
@@ -68,6 +71,7 @@ import com.example.model.PregnancyRecord
 import com.example.model.ReproductiveStatus
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
+import com.example.model.formatAnimalLabel
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EnumChipsRow
@@ -122,7 +126,7 @@ fun InventoryScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = { Text("Buscar por arete, nombre, raza o potrero...") },
+                placeholder = { Text("Buscar por nombre, código, arete, raza o potrero...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
@@ -185,7 +189,7 @@ fun InventoryScreen(
                             subtitle = if (animalsState.data.isEmpty()) {
                                 "Registra las cabezas de tu rancho para llevar control de peso, vacunas y reproducción."
                             } else {
-                                "Prueba otro arete, nombre o quita los filtros activos."
+                                "Prueba otro nombre, código, arete o quita los filtros activos."
                             },
                             actionLabel = if (animalsState.data.isEmpty()) "Registrar animal" else null,
                             onAction = if (animalsState.data.isEmpty()) onOpenAddAnimal else null
@@ -264,22 +268,32 @@ private fun AnimalInventoryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = MaterialTheme.shapes.small
-                    ) {
-                        Text(
-                            text = animal.arete,
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                        )
+                    val cleanArete = animal.arete.trim()
+                    val cleanNombre = animal.nombre.trim()
+                    val hasSeparateArete = cleanArete.isNotBlank() &&
+                        cleanNombre.isNotBlank() &&
+                        !cleanArete.equals(cleanNombre, ignoreCase = true) &&
+                        !cleanNombre.startsWith(cleanArete, ignoreCase = true) &&
+                        !cleanArete.equals("s/n", ignoreCase = true)
+
+                    if (hasSeparateArete) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Text(
+                                text = cleanArete,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
                     }
-                    Spacer(modifier = Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = animal.nombre,
+                            text = formatAnimalLabel(animal.arete, animal.nombre),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -352,7 +366,7 @@ private fun AnimalDetailSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "${animal.arete} • ${animal.nombre}",
+                        text = formatAnimalLabel(animal.arete, animal.nombre),
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
@@ -419,19 +433,21 @@ private fun AnimalDetailSheet(
             ) {
                 OutlinedButton(
                     onClick = onAddWeight,
-                    modifier = Modifier.weight(1f).height(48.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.MonitorWeight, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Pesar")
+                    Text("Pesar", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = onAddVaccination,
-                    modifier = Modifier.weight(1f).height(48.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
                     Icon(Icons.Default.Vaccines, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Vacunar")
+                    Text("Vacunar", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -462,10 +478,11 @@ private fun AnimalDetailSheet(
     }
 
     if (showDeleteConfirm) {
+        val animalLabel = formatAnimalLabel(animal.arete, animal.nombre)
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Eliminar ${animal.nombre}") },
-            text = { Text("Se eliminará el animal ${animal.arete} del inventario. Esta acción no se puede deshacer.") },
+            title = { Text("Eliminar $animalLabel") },
+            text = { Text("Se eliminará a $animalLabel del inventario. Esta acción no se puede deshacer.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -506,8 +523,12 @@ fun AnimalFormSheet(
     onSave: (Animal) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var arete by remember { mutableStateOf(initialAnimal?.arete ?: "") }
-    var nombre by remember { mutableStateOf(initialAnimal?.nombre ?: "") }
+    var identificador by remember(initialAnimal) {
+        mutableStateOf(
+            if (initialAnimal == null) ""
+            else formatAnimalLabel(initialAnimal.arete, initialAnimal.nombre)
+        )
+    }
     var categoria by remember { mutableStateOf(AnimalCategory.fromRaw(initialAnimal?.categoria ?: AnimalCategory.VACA.name)) }
     var raza by remember { mutableStateOf(initialAnimal?.raza ?: "Holstein") }
     var sexo by remember { mutableStateOf(AnimalSex.fromRaw(initialAnimal?.sexo ?: AnimalSex.HEMBRA.name)) }
@@ -543,18 +564,10 @@ fun AnimalFormSheet(
             )
 
             OutlinedTextField(
-                value = arete,
-                onValueChange = { if (it.length <= 30) arete = it },
-                label = { Text("Número de arete / ID *") },
-                placeholder = { Text("Ej. ARE-104") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().testTag("animal_arete_input")
-            )
-            OutlinedTextField(
-                value = nombre,
-                onValueChange = { if (it.length <= 60) nombre = it },
-                label = { Text("Nombre *") },
-                placeholder = { Text("Ej. Lucero") },
+                value = identificador,
+                onValueChange = { if (it.length <= 60) identificador = it },
+                label = { Text("Nombre, código o arete *") },
+                placeholder = { Text("Ej. Maravilla o ARE-104") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("animal_nombre_input")
             )
@@ -661,16 +674,16 @@ fun AnimalFormSheet(
                 onClick = {
                     val weightVal = if (pesoText.isBlank()) 0.0 else pesoText.replace(",", ".").toDoubleOrNull()
                     when {
-                        arete.isBlank() -> validationError = "Ingresa el arete o código identificador."
-                        nombre.isBlank() -> validationError = "Ingresa el nombre del animal."
+                        identificador.isBlank() -> validationError = "Ingresa el nombre, código o arete del animal."
                         raza.isBlank() -> validationError = "Ingresa la raza del animal."
                         weightVal == null || weightVal < 0.0 || weightVal > 2500.0 ->
                             validationError = "Ingresa un peso válido entre 0 y 2500 kg."
                         else -> {
                             validationError = null
+                            val cleanIdentificador = identificador.trim()
                             val updated = (initialAnimal ?: Animal()).copy(
-                                arete = arete.trim(),
-                                nombre = nombre.trim(),
+                                arete = cleanIdentificador.take(30),
+                                nombre = cleanIdentificador.take(60),
                                 categoria = categoria.name,
                                 raza = raza.trim(),
                                 sexo = sexo.name,
@@ -691,12 +704,16 @@ fun AnimalFormSheet(
                     }
                 },
                 enabled = !isSaving,
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_animal_button")
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("save_animal_button")
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
                 } else {
-                    Text(if (initialAnimal == null) "Guardar animal" else "Actualizar animal")
+                    Text(
+                        text = if (initialAnimal == null) "Guardar animal" else "Actualizar animal",
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }

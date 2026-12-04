@@ -507,9 +507,13 @@ class GoogleDriveBackupRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            DriveAuthOutcome.Failed(
-                e.localizedMessage ?: "No se pudo autorizar el acceso a Google Drive."
-            )
+            val raw = e.localizedMessage.orEmpty()
+            val friendly = if (raw.contains("UNREGISTERED_ON_API_CONSOLE", ignoreCase = true)) {
+                "La firma de este APK no coincide con el certificado SHA-1 registrado en Google. Descarga el APK desde AI Studio o configura DEBUG_KEYSTORE_BASE64 en GitHub Secrets."
+            } else {
+                raw.ifBlank { "No se pudo autorizar el acceso a Google Drive." }
+            }
+            DriveAuthOutcome.Failed(friendly)
         }
     }
 

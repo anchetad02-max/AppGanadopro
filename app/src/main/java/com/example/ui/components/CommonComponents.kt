@@ -8,11 +8,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,6 +69,7 @@ import com.example.model.InseminationResult
 import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
 import com.example.model.WeightRecord
+import com.example.model.formatAnimalLabel
 import com.example.ui.theme.StatusCalving
 import com.example.ui.theme.StatusCalvingBg
 import com.example.ui.theme.StatusHealthy
@@ -249,9 +252,12 @@ fun EmptyStateCard(
             if (actionLabel != null && onAction != null) {
                 Button(
                     onClick = onAction,
-                    modifier = Modifier.testTag("empty_state_action_button")
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("empty_state_action_button")
                 ) {
-                    Text(actionLabel)
+                    Text(actionLabel, textAlign = TextAlign.Center)
                 }
             }
         }
@@ -292,7 +298,7 @@ fun AnimalPickerField(
         modifier = modifier.fillMaxWidth()
     ) {
         OutlinedTextField(
-            value = selectedAnimal?.let { "${it.arete} • ${it.nombre} (${it.raza})" } ?: "",
+            value = selectedAnimal?.let { "${formatAnimalLabel(it.arete, it.nombre)} (${it.raza})" } ?: "",
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
@@ -317,7 +323,7 @@ fun AnimalPickerField(
                     text = {
                         Column {
                             Text(
-                                text = "${animal.arete} • ${animal.nombre}",
+                                text = formatAnimalLabel(animal.arete, animal.nombre),
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.SemiBold
                             )

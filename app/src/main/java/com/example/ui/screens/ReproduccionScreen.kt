@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -69,6 +71,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -85,6 +88,7 @@ import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.ServiceType
+import com.example.model.formatAnimalLabel
 import com.example.ui.components.AnimalPickerField
 import com.example.ui.components.CalvingStatusBadge
 import com.example.ui.components.DateFieldWithPicker
@@ -164,7 +168,12 @@ fun ReproduccionScreen(
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
                     icon = { Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp)) }
                 ) {
-                    Text("Insem.", maxLines = 1)
+                    Text(
+                        text = "Insem.",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 SegmentedButton(
                     selected = selectedSubTab == 1,
@@ -172,7 +181,12 @@ fun ReproduccionScreen(
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
                     icon = { Icon(painter = painterResource(R.drawable.ic_cow_pregnant), contentDescription = null, modifier = Modifier.size(18.dp)) }
                 ) {
-                    Text("Preñez", maxLines = 1)
+                    Text(
+                        text = "Preñez",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 SegmentedButton(
                     selected = selectedSubTab == 2,
@@ -180,7 +194,12 @@ fun ReproduccionScreen(
                     shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
                     icon = { Icon(painter = painterResource(R.drawable.ic_cow_calving), contentDescription = null, modifier = Modifier.size(18.dp)) }
                 ) {
-                    Text("Partos", maxLines = 1)
+                    Text(
+                        text = "Partos",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -358,16 +377,24 @@ private fun InseminationsTab(
                                             .weight(0.36f)
                                             .padding(end = 6.dp)
                                     ) {
+                                        val cleanCowArete = item.vacaArete.trim()
+                                        val cleanCowNombre = item.vacaNombre.trim()
+                                        val hasSeparateArete = cleanCowArete.isNotBlank() &&
+                                            cleanCowNombre.isNotBlank() &&
+                                            !cleanCowArete.equals(cleanCowNombre, ignoreCase = true) &&
+                                            !cleanCowNombre.startsWith(cleanCowArete, ignoreCase = true) &&
+                                            !cleanCowArete.equals("s/n", ignoreCase = true)
+
                                         Text(
-                                            text = item.vacaNombre.ifBlank { item.vacaArete },
+                                            text = formatAnimalLabel(item.vacaArete, item.vacaNombre),
                                             style = MaterialTheme.typography.bodyLarge,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        if (item.vacaArete.isNotBlank() && item.vacaNombre.isNotBlank()) {
+                                        if (hasSeparateArete) {
                                             Text(
-                                                text = item.vacaArete,
+                                                text = cleanCowArete,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -410,8 +437,10 @@ private fun InseminationsTab(
                                         FilledTonalButton(
                                             onClick = { confirmDialogTarget = item },
                                             enabled = !isSaving,
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                            modifier = Modifier.weight(1f)
+                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Check,
@@ -419,7 +448,11 @@ private fun InseminationsTab(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Confirmar preñez", maxLines = 1)
+                                            Text(
+                                                text = "Confirmar preñez",
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                         OutlinedButton(
                                             onClick = {
@@ -428,8 +461,10 @@ private fun InseminationsTab(
                                             enabled = !isSaving,
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusUrgent),
                                             border = BorderStroke(1.dp, StatusUrgent.copy(alpha = 0.6f)),
-                                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                            modifier = Modifier.testTag("fail_insemination_${item.id}")
+                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("fail_insemination_${item.id}")
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Close,
@@ -437,7 +472,7 @@ private fun InseminationsTab(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Fallida", maxLines = 1)
+                                            Text("Fallida", maxLines = 1, softWrap = false)
                                         }
                                     }
                                 } else if (resultEnum == InseminationResult.NEGATIVA) {
@@ -453,9 +488,10 @@ private fun InseminationsTab(
                                             onReinseminate(cow)
                                         },
                                         enabled = !isSaving,
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
                                             .testTag("reinseminate_${item.id}")
                                     ) {
                                         Icon(
@@ -464,7 +500,11 @@ private fun InseminationsTab(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Volver a inseminar", maxLines = 1)
+                                        Text(
+                                            text = "Volver a inseminar",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -496,11 +536,7 @@ private fun InseminationsTab(
         AlertDialog(
             onDismissRequest = { detailTarget = null },
             title = {
-                Text(
-                    text = listOf(item.vacaArete, item.vacaNombre)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" • ")
-                )
+                Text(text = formatAnimalLabel(item.vacaArete, item.vacaNombre))
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -552,16 +588,27 @@ private fun InseminationsTab(
 
                     if (item.resultado == InseminationResult.PENDIENTE.name) {
                         Spacer(modifier = Modifier.height(4.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             Button(
                                 onClick = {
                                     detailTarget = null
                                     confirmDialogTarget = item
                                 },
                                 enabled = !isSaving,
-                                modifier = Modifier.weight(1f)
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                             ) {
-                                Text("Confirmar Preñez")
+                                Text(
+                                    text = "Confirmar preñez",
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                             OutlinedButton(
                                 onClick = {
@@ -569,9 +616,18 @@ private fun InseminationsTab(
                                     onConfirmOutcome(item, InseminationResult.NEGATIVA, todayIsoDate(), "", 1L)
                                 },
                                 enabled = !isSaving,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusUrgent)
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusUrgent),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
                             ) {
-                                Text("Fallida")
+                                Text(
+                                    text = "Marcar como fallida",
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     } else if (item.resultado == InseminationResult.NEGATIVA.name) {
@@ -589,7 +645,10 @@ private fun InseminationsTab(
                                 onReinseminate(cow)
                             },
                             enabled = !isSaving,
-                            modifier = Modifier.fillMaxWidth()
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
@@ -597,7 +656,12 @@ private fun InseminationsTab(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Volver a inseminar")
+                            Text(
+                                text = "Volver a inseminar",
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
                 }
@@ -630,11 +694,16 @@ private fun InseminationsTab(
             title = { Text("Confirmar preñez") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Vaca ${target.vacaArete} • ${target.vacaNombre} pasará automáticamente al seguimiento de Vacas en Preñez.")
+                    Text("${formatAnimalLabel(target.vacaArete, target.vacaNombre)} pasará automáticamente al seguimiento de Vacas en Preñez.")
                     DateFieldWithPicker("Fecha de confirmación", fechaConf, { fechaConf = it })
                     DateFieldWithPicker("Fecha probable de parto", fechaParto, { fechaParto = it })
                     Text("Meses de gestación: $meses", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf(1L, 2L, 3L, 4L, 5L).forEach { m ->
                             FilterChip(selected = meses == m, onClick = { meses = m }, label = { Text("${m}m") })
                         }
@@ -708,7 +777,11 @@ private fun PregnanciesTab(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("${preg.vacaArete} • ${preg.vacaNombre}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = formatAnimalLabel(preg.vacaArete, preg.vacaNombre),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                         Text(
                                             "Confirmada: ${formatDisplayDate(preg.fechaConfirmacion)}" +
                                                 if (preg.toroPadre.isNotBlank()) " • Toro: ${preg.toroPadre}" else "",
@@ -757,16 +830,32 @@ private fun PregnanciesTab(
                                         OutlinedButton(
                                             onClick = { editingPregnancy = preg },
                                             enabled = !isSaving,
-                                            modifier = Modifier.weight(1f).height(44.dp)
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
                                         ) {
-                                            Text("Actualizar avance")
+                                            Text(
+                                                text = "Editar avance",
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                         Button(
                                             onClick = { onStartCalving(preg) },
                                             enabled = !isSaving,
-                                            modifier = Modifier.weight(1f).height(44.dp)
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
                                         ) {
-                                            Text("Registrar parto")
+                                            Text(
+                                                text = "Registrar parto",
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                 }
@@ -786,11 +875,16 @@ private fun PregnanciesTab(
 
         AlertDialog(
             onDismissRequest = { editingPregnancy = null },
-            title = { Text("Avance de gestación • ${preg.vacaArete}") },
+            title = { Text("Avance de gestación • ${formatAnimalLabel(preg.vacaArete, preg.vacaNombre)}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text("Mes de gestación: $months", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         listOf(2L, 4L, 6L, 8L, 9L).forEach { m ->
                             FilterChip(selected = months == m, onClick = {
                                 months = m
@@ -874,7 +968,11 @@ private fun CalvingsTab(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("${calving.vacaArete} • ${calving.vacaNombre}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = formatAnimalLabel(calving.vacaArete, calving.vacaNombre),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                         Text(
                                             "Fecha: ${formatDisplayDate(calving.fechaParto)} • Tipo: ${CalvingType.fromRaw(calving.tipoParto).label}",
                                             style = MaterialTheme.typography.bodyMedium,
@@ -908,9 +1006,15 @@ private fun CalvingsTab(
                                     Button(
                                         onClick = { completingCalving = calving },
                                         enabled = !isSaving,
-                                        modifier = Modifier.fillMaxWidth().height(46.dp)
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
                                     ) {
-                                        Text("Finalizar y registrar nacimiento")
+                                        Text(
+                                            text = "Finalizar y registrar nacimiento",
+                                            textAlign = TextAlign.Center
+                                        )
                                     }
                                 }
                             }
@@ -931,7 +1035,7 @@ private fun CalvingsTab(
 
         AlertDialog(
             onDismissRequest = { completingCalving = null },
-            title = { Text("Finalizar parto • ${target.vacaArete}") },
+            title = { Text("Finalizar parto • ${formatAnimalLabel(target.vacaArete, target.vacaNombre)}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text("Estado final", style = MaterialTheme.typography.labelLarge)
@@ -1039,7 +1143,7 @@ fun InseminationFormSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Nuevo intento para ${listOf(preselectedCow.arete, preselectedCow.nombre).filter { it.isNotBlank() }.joinToString(" • ")}",
+                        text = "Nuevo intento para ${formatAnimalLabel(preselectedCow.arete, preselectedCow.nombre)}",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1146,10 +1250,14 @@ fun InseminationFormSheet(
                     }
                 },
                 enabled = !isSaving && females.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_insemination_button")
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("save_insemination_button")
             ) {
                 if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text("Guardar inseminación")
+                else Text("Guardar inseminación", textAlign = TextAlign.Center)
             }
         }
     }
@@ -1192,7 +1300,12 @@ fun PregnancyFormSheet(
             )
 
             Text("Meses de gestación actuales: $meses", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 listOf(1L, 3L, 5L, 7L, 8L, 9L).forEach { m ->
                     FilterChip(
                         selected = meses == m,
@@ -1252,10 +1365,14 @@ fun PregnancyFormSheet(
                     }
                 },
                 enabled = !isSaving && females.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_pregnancy_button")
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("save_pregnancy_button")
             ) {
                 if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text("Guardar preñez")
+                else Text("Guardar preñez", textAlign = TextAlign.Center)
             }
         }
     }
@@ -1383,10 +1500,14 @@ fun CalvingFormSheet(
                     }
                 },
                 enabled = !isSaving && females.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_calving_button")
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("save_calving_button")
             ) {
                 if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text("Guardar parto")
+                else Text("Guardar parto", textAlign = TextAlign.Center)
             }
         }
     }

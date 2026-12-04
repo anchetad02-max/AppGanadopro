@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,10 +55,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.Animal
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
+import com.example.model.formatAnimalLabel
 import com.example.ui.components.AnimalPickerField
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
@@ -117,7 +121,12 @@ fun SanidadPesoScreen(
                     shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                     icon = { Icon(Icons.Default.Vaccines, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 ) {
-                    Text("Vacunación")
+                    Text(
+                        text = "Vacunación",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 SegmentedButton(
                     selected = selectedSubTab == 1,
@@ -125,7 +134,12 @@ fun SanidadPesoScreen(
                     shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                     icon = { Icon(Icons.Default.MonitorWeight, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 ) {
-                    Text("Control de Peso")
+                    Text(
+                        text = "Control peso",
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))
@@ -198,7 +212,7 @@ private fun VaccinationsContent(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "${item.animalArete} • ${item.animalNombre}",
+                                            text = formatAnimalLabel(item.animalArete, item.animalNombre),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -310,7 +324,7 @@ private fun WeightControlContent(
                                         onClick = {
                                             onSelectAnimalFilter(if (selectedAnimalId == animal.id) null else animal.id)
                                         },
-                                        label = { Text("${animal.arete} ${animal.nombre}") }
+                                        label = { Text(formatAnimalLabel(animal.arete, animal.nombre)) }
                                     )
                                 }
                             }
@@ -345,7 +359,7 @@ private fun WeightControlContent(
                             ) {
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
-                                        text = "${weight.animalArete} • ${weight.animalNombre}",
+                                        text = formatAnimalLabel(weight.animalArete, weight.animalNombre),
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -526,10 +540,14 @@ fun VaccinationFormSheet(
                     }
                 },
                 enabled = !isSaving && animals.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_vaccination_button")
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("save_vaccination_button")
             ) {
                 if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text("Guardar vacunación")
+                else Text("Guardar vacunación", textAlign = TextAlign.Center)
             }
         }
     }
@@ -638,10 +656,14 @@ fun WeightFormSheet(
                     }
                 },
                 enabled = !isSaving && animals.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().height(52.dp).testTag("save_weight_button")
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("save_weight_button")
             ) {
                 if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text("Guardar pesaje")
+                else Text("Guardar pesaje", textAlign = TextAlign.Center)
             }
         }
     }

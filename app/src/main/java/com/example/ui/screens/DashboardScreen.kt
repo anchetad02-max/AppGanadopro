@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Animal
@@ -62,6 +64,7 @@ import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.VaccinationRecord
+import com.example.model.formatAnimalLabel
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.addDaysIso
@@ -333,13 +336,17 @@ fun DashboardScreen(
                             }
                             activeLabors.forEach { calving ->
                                 Text(
-                                    text = "• ${calving.vacaArete} — ${calving.vacaNombre} (Desde ${formatDisplayDate(calving.fechaParto)})",
+                                    text = "• ${formatAnimalLabel(calving.vacaArete, calving.vacaNombre)} (Desde ${formatDisplayDate(calving.fechaParto)})",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            Button(onClick = onNavigateToCalving) {
-                                Text("Ir a Vacas en Parto")
+                            Button(
+                                onClick = onNavigateToCalving,
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text("Ir a Vacas en Parto", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -423,9 +430,13 @@ fun DashboardScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 modifier = Modifier.weight(1f)
                             )
+                            Spacer(modifier = Modifier.width(10.dp))
                             FilledTonalButton(
                                 onClick = onOpenCalendarAgenda,
-                                modifier = Modifier.testTag("dashboard_calendar_button")
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .testTag("dashboard_calendar_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CalendarMonth,
@@ -433,7 +444,11 @@ fun DashboardScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (isCalendarConnected) "Calendar" else "Sincronizar")
+                                Text(
+                                    text = if (isCalendarConnected) "Calendar" else "Sincronizar",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
 
@@ -456,7 +471,7 @@ fun DashboardScreen(
                                     iconPainter = painterResource(R.drawable.ic_cow_pregnant),
                                     tint = StatusPregnancy,
                                     bg = StatusPregnancyBg,
-                                    title = "${preg.vacaArete} • ${preg.vacaNombre} (${preg.mesesGestacion}m)",
+                                    title = "${formatAnimalLabel(preg.vacaArete, preg.vacaNombre)} (${preg.mesesGestacion}m)",
                                     subtitle = "Parto est.: ${formatDisplayDate(preg.fechaProbableParto)} • $daysLabel",
                                     isSynced = "preg_${preg.id}" in syncedCalendarKeys,
                                     onClick = onNavigateToPregnancy
@@ -468,7 +483,7 @@ fun DashboardScreen(
                                     icon = Icons.Default.Science,
                                     tint = StatusWarning,
                                     bg = StatusWarningBg,
-                                    title = "Próximo celo: ${insem.vacaArete} • ${insem.vacaNombre}",
+                                    title = "Próximo celo: ${formatAnimalLabel(insem.vacaArete, insem.vacaNombre)}",
                                     subtitle = "Est.: ${formatDisplayDate(celoDate)} • Insem. ${formatDisplayDate(insem.fechaInseminacion)}",
                                     isSynced = "insem_${insem.id}" in syncedCalendarKeys,
                                     onClick = onNavigateToPregnancy
@@ -479,7 +494,7 @@ fun DashboardScreen(
                                     icon = Icons.Default.Vaccines,
                                     tint = StatusHealthy,
                                     bg = StatusHealthyBg,
-                                    title = "Refuerzo ${vacc.vacuna}: ${vacc.animalArete} • ${vacc.animalNombre}",
+                                    title = "Refuerzo ${vacc.vacuna}: ${formatAnimalLabel(vacc.animalArete, vacc.animalNombre)}",
                                     subtitle = "Próxima dosis: ${formatDisplayDate(vacc.proximaDosis)}",
                                     isSynced = "vacc_${vacc.id}" in syncedCalendarKeys,
                                     onClick = onNavigateToVaccinations
@@ -576,9 +591,16 @@ fun DashboardScreen(
                     }
                     FilledTonalButton(
                         onClick = onOpenDriveBackup,
-                        modifier = Modifier.testTag("dashboard_drive_button")
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .testTag("dashboard_drive_button")
                     ) {
-                        Text(if (driveState.isConnected) "Drive" else "Conectar")
+                        Text(
+                            text = if (driveState.isConnected) "Drive" else "Conectar",
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -602,12 +624,13 @@ private fun QuickActionPill(
 ) {
     FilledTonalButton(
         onClick = onClick,
-        modifier = Modifier.height(48.dp).testTag(testTag),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        modifier = Modifier.heightIn(min = 48.dp).testTag(testTag),
         shape = MaterialTheme.shapes.medium
     ) {
         Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(6.dp))
-        Text(label)
+        Text(label, maxLines = 1, softWrap = false)
     }
 }
 
