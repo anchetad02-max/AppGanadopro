@@ -86,6 +86,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthScreen
+import com.example.auth.isFirebaseConfigured
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
 import com.example.calendar.buildHerdAgendaEvents
@@ -165,21 +166,28 @@ fun AppContent() {
     val prefs = remember(context) {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val firebaseAvailable = remember(context) { isFirebaseConfigured(context) }
+    var currentUser by remember {
+        mutableStateOf(if (firebaseAvailable) Firebase.auth.currentUser else null)
+    }
     var isOfflineLocalMode by remember {
         mutableStateOf(prefs.getBoolean(KEY_OFFLINE_LOCAL_MODE, false))
     }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-            if (auth.currentUser != null && isOfflineLocalMode) {
-                isOfflineLocalMode = false
-                prefs.edit().putBoolean(KEY_OFFLINE_LOCAL_MODE, false).apply()
+    DisposableEffect(firebaseAvailable) {
+        if (!firebaseAvailable) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+                if (auth.currentUser != null && isOfflineLocalMode) {
+                    isOfflineLocalMode = false
+                    prefs.edit().putBoolean(KEY_OFFLINE_LOCAL_MODE, false).apply()
+                }
             }
+            Firebase.auth.addAuthStateListener(listener)
+            onDispose { Firebase.auth.removeAuthStateListener(listener) }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     val user = currentUser
@@ -217,7 +225,7 @@ fun AppContent() {
                 onAuthSuccess = {
                     isOfflineLocalMode = false
                     prefs.edit().putBoolean(KEY_OFFLINE_LOCAL_MODE, false).apply()
-                    currentUser = Firebase.auth.currentUser
+                    currentUser = if (firebaseAvailable) Firebase.auth.currentUser else null
                 },
                 onContinueOffline = {
                     isOfflineLocalMode = true
