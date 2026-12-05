@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChildFriendly
+import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material3.Card
@@ -56,6 +57,7 @@ import com.example.model.AnimalVaccinationReport
 import com.example.model.CalvingStatus
 import com.example.model.CalvingType
 import com.example.model.CalfSex
+import com.example.model.EngordeAnimalReport
 import com.example.model.PregnancyStatus
 import com.example.model.ServiceType
 import com.example.ui.theme.AzureBlue
@@ -296,9 +298,9 @@ fun AnimalDetailedReportSection(
 ) {
     val tabs = remember(report.isFemale) {
         if (report.isFemale) {
-            listOf("Todo", "Vacunas", "Inseminación", "Preñeces", "Partos")
+            listOf("Todo", "Peso", "Vacunas", "Inseminación", "Preñeces", "Partos")
         } else {
-            listOf("Todo", "Vacunas")
+            listOf("Todo", "Peso", "Vacunas")
         }
     }
     var selectedTab by remember(report.animal.id, report.isFemale) { mutableIntStateOf(0) }
@@ -324,7 +326,7 @@ fun AnimalDetailedReportSection(
                 shape = RoundedCornerShape(999.dp)
             ) {
                 Text(
-                    text = if (report.isFemale) "Sanidad + Reproducción" else "Sanidad y Peso",
+                    text = if (report.isFemale) "Peso + Sanidad + Reproducción" else "Peso + Sanidad",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -333,29 +335,31 @@ fun AnimalDetailedReportSection(
             }
         }
 
-        if (tabs.size > 2) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                tabs.forEachIndexed { index, title ->
-                    FilterChip(
-                        selected = selectedTab == index,
-                        onClick = { selectedTab = index },
-                        label = { Text(title, maxLines = 1, softWrap = false) },
-                        modifier = Modifier.testTag("animal_report_tab_$index")
-                    )
-                }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            tabs.forEachIndexed { index, title ->
+                FilterChip(
+                    selected = selectedTab == index,
+                    onClick = { selectedTab = index },
+                    label = { Text(title, maxLines = 1, softWrap = false) },
+                    modifier = Modifier.testTag("animal_report_tab_$index")
+                )
             }
         }
 
-        val showVacc = selectedTab == 0 || selectedTab == 1
-        val showInsem = report.isFemale && (selectedTab == 0 || selectedTab == 2)
-        val showPreg = report.isFemale && (selectedTab == 0 || selectedTab == 3)
-        val showCalv = report.isFemale && (selectedTab == 0 || selectedTab == 4)
+        val showWeight = selectedTab == 0 || selectedTab == 1
+        val showVacc = selectedTab == 0 || selectedTab == 2
+        val showInsem = report.isFemale && (selectedTab == 0 || selectedTab == 3)
+        val showPreg = report.isFemale && (selectedTab == 0 || selectedTab == 4)
+        val showCalv = report.isFemale && (selectedTab == 0 || selectedTab == 5)
 
+        if (showWeight) {
+            WeightGainDetailedReportCard(report.weightReport)
+        }
         if (showVacc) {
             VaccinationReportCard(report.vaccinationReport)
         }
@@ -368,6 +372,225 @@ fun AnimalDetailedReportSection(
         if (showCalv && report.calvingReport != null) {
             CalvingReportCard(report.calvingReport)
         }
+    }
+}
+
+private fun formatWeightKg(value: Double): String = String.format(Locale.US, "%.1f kg", value)
+
+private fun formatWeightGainKgAndPercent(gainKg: Double, percent: Double?): String {
+    val kgPrefix = if (gainKg > 0.0) "+" else ""
+    val kgText = String.format(Locale.US, "%s%.1f kg", kgPrefix, gainKg)
+    val pctText = percent?.let { p ->
+        val pPrefix = if (p > 0.0) "+" else ""
+        String.format(Locale.US, " (%s%.1f%%)", pPrefix, p)
+    }.orEmpty()
+    return "$kgText$pctText"
+}
+
+private fun formatWeightDailyKg(dailyKg: Double): String {
+    val prefix = if (dailyKg > 0.0) "+" else ""
+    return String.format(Locale.US, "%s%.2f kg/día", prefix, dailyKg)
+}
+
+@Composable
+private fun WeightGainDetailedReportCard(report: EngordeAnimalReport) {
+    ReportSectionCard(
+        title = "Pesajes y ganancia de peso (${report.weightSteps.size})",
+        subtitle = when {
+            report.averageDailyGainKg != null ->
+                "Ganancia diaria promedio: ${formatWeightDailyKg(report.averageDailyGainKg)}"
+            report.weightSteps.size >= 2 ->
+                "Pesajes registrados en la misma fecha"
+            report.currentWeightKg > 0.0 ->
+                "Peso actual: ${formatWeightKg(report.currentWeightKg)}"
+            else ->
+                "Sin pesajes registrados para este animal"
+        },
+        icon = Icons.Default.MonitorWeight,
+        accentColor = RoyalBlue
+    ) {
+        if (report.weightSteps.isEmpty() && report.currentWeightKg <= 0.0) {
+            Text(
+                text = "Registra pesajes para calcular la ganancia entre pesajes en kg, porcentaje y ganancia de peso diaria.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            return@ReportSectionCard
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    WeightKpiStat(
+                        label = "Peso inicial",
+                        value = report.initialWeightKg?.let { formatWeightKg(it) } ?: "Sin registro",
+                        modifier = Modifier.weight(1f)
+                    )
+                    WeightKpiStat(
+                        label = "Peso actual",
+                        value = if (report.currentWeightKg > 0.0) formatWeightKg(report.currentWeightKg) else "Sin registro",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    WeightKpiStat(
+                        label = "Ganancia total (kg y %)",
+                        value = report.totalGainKg?.let {
+                            formatWeightGainKgAndPercent(it, report.totalGainPercent)
+                        } ?: "Requiere ≥ 2 pesajes",
+                        valueColor = when {
+                            report.totalGainKg == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            report.totalGainKg >= 0.0 -> StatusHealthy
+                            else -> StatusUrgent
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    WeightKpiStat(
+                        label = "Ganancia diaria promedio",
+                        value = report.averageDailyGainKg?.let { formatWeightDailyKg(it) }
+                            ?: "Requiere ≥ 2 fechas",
+                        valueColor = when {
+                            report.averageDailyGainKg == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                            report.averageDailyGainKg >= 0.0 -> StatusHealthy
+                            else -> StatusUrgent
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        if (report.weightSteps.isNotEmpty()) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                text = "Detalle entre cada pesaje",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            report.weightSteps.forEach { step ->
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Pesada #${step.stepNumber} • ${formatDisplayDate(step.record.fechaPesaje)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                step.daysSinceFirstRecord?.let { d ->
+                                    val daysLabel = when {
+                                        d == 0L -> "Día 0 (Primer registro)"
+                                        d > 0L -> "$d días desde primer registro"
+                                        else -> "${-d} días antes del registro"
+                                    }
+                                    Text(
+                                        text = daysLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Text(
+                                text = formatWeightKg(step.record.pesoKg),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        if (step.gainFromPreviousKg != null) {
+                            val isPos = step.gainFromPreviousKg >= 0.0
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                WeightKpiStat(
+                                    label = "Entre pesajes" +
+                                        (step.daysFromPrevious?.takeIf { it > 0L }?.let { " ($it d)" } ?: ""),
+                                    value = formatWeightGainKgAndPercent(
+                                        step.gainFromPreviousKg,
+                                        step.gainPercentFromPrevious
+                                    ),
+                                    valueColor = if (isPos) StatusHealthy else StatusUrgent,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                WeightKpiStat(
+                                    label = "Ganancia diaria",
+                                    value = step.dailyGainKg?.let { formatWeightDailyKg(it) }
+                                        ?: "Misma fecha",
+                                    valueColor = when {
+                                        step.dailyGainKg == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        step.dailyGainKg >= 0.0 -> StatusHealthy
+                                        else -> StatusUrgent
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (step.stepNumber > 1) {
+                                Text(
+                                    text = "Acumulada: ${formatWeightGainKgAndPercent(step.totalGainFromStartKg, step.totalGainFromStartPercent)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Pesada inicial de referencia",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WeightKpiStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    valueColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Bold,
+            color = valueColor
+        )
     }
 }
 

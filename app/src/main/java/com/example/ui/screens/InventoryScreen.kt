@@ -84,7 +84,6 @@ import com.example.ui.components.EnumChipsRow
 import com.example.ui.components.RecordDisplayModeToggle
 import com.example.ui.components.ReproductiveBadge
 import com.example.ui.components.StatusBadge
-import com.example.ui.components.WeightSparklineCanvas
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.todayIsoDate
 import com.example.ui.theme.StatusHealthy
@@ -381,6 +380,7 @@ private fun AnimalInventoryCard(
             }
             val showEngordeBadge = category == AnimalCategory.ENGORDE
             val showReproBadge = animal.sexo == AnimalSex.HEMBRA.name &&
+                category != AnimalCategory.ENGORDE &&
                 animal.estadoReproductivo != ReproductiveStatus.NO_APLICA.name
             if (showEngordeBadge || showReproBadge) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -440,6 +440,7 @@ private fun AnimalInventoryListRow(
                     }
                     if (animal.raza.isNotBlank()) add(animal.raza)
                     if (animal.sexo == AnimalSex.HEMBRA.name &&
+                        category != AnimalCategory.ENGORDE &&
                         animal.estadoReproductivo != ReproductiveStatus.NO_APLICA.name
                     ) {
                         add(ReproductiveStatus.fromRaw(animal.estadoReproductivo).label)
@@ -547,6 +548,7 @@ private fun AnimalDetailSheet(
                         )
                     }
                     if (animal.sexo == AnimalSex.HEMBRA.name &&
+                        animal.categoria != AnimalCategory.ENGORDE.name &&
                         animal.estadoReproductivo != ReproductiveStatus.NO_APLICA.name
                     ) {
                         ReproductiveBadge(animal.estadoReproductivo)
@@ -611,19 +613,16 @@ private fun AnimalDetailSheet(
                 }
             }
 
-            if (weights.isNotEmpty()) {
-                WeightSparklineCanvas(records = weights)
-            }
-
             HorizontalDivider()
 
-            val detailedReport = remember(animal, vaccinations, inseminations, pregnancies, calvings) {
+            val detailedReport = remember(animal, vaccinations, inseminations, pregnancies, calvings, weights) {
                 buildAnimalDetailedReport(
                     animal = animal,
                     vaccinations = vaccinations,
                     inseminations = inseminations,
                     pregnancies = pregnancies,
-                    calvings = calvings
+                    calvings = calvings,
+                    weights = weights
                 )
             }
             AnimalDetailedReportSection(report = detailedReport)
@@ -707,7 +706,13 @@ fun AnimalFormSheet(
         )
     }
     var fechaNacimiento by remember(initialAnimal) { mutableStateOf(initialAnimal?.fechaNacimiento ?: "") }
-    var estadoRepro by remember { mutableStateOf(ReproductiveStatus.fromRaw(initialAnimal?.estadoReproductivo ?: ReproductiveStatus.VACIA.name)) }
+    var estadoRepro by remember(initialAnimal, defaultCategory) {
+        val initialCat = AnimalCategory.fromRaw(initialAnimal?.categoria ?: defaultCategory.name)
+        val initialStatus = ReproductiveStatus.fromRaw(initialAnimal?.estadoReproductivo ?: ReproductiveStatus.VACIA.name)
+        mutableStateOf(
+            if (initialCat == AnimalCategory.ENGORDE) ReproductiveStatus.NO_APLICA else initialStatus
+        )
+    }
     var notas by remember { mutableStateOf(initialAnimal?.notas ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
 
@@ -747,11 +752,16 @@ fun AnimalFormSheet(
                     if (cat == AnimalCategory.TORO || cat == AnimalCategory.TORETE) {
                         sexo = AnimalSex.MACHO
                         estadoRepro = ReproductiveStatus.NO_APLICA
+                    } else if (cat == AnimalCategory.ENGORDE) {
+                        estadoRepro = ReproductiveStatus.NO_APLICA
+                        if (fechaRegistro.isBlank()) {
+                            fechaRegistro = todayIsoDate()
+                        }
                     } else if (cat == AnimalCategory.VACA || cat == AnimalCategory.NOVILLA) {
                         sexo = AnimalSex.HEMBRA
                         if (estadoRepro == ReproductiveStatus.NO_APLICA) estadoRepro = ReproductiveStatus.VACIA
-                    } else if (cat == AnimalCategory.ENGORDE && fechaRegistro.isBlank()) {
-                        fechaRegistro = todayIsoDate()
+                    } else if (sexo == AnimalSex.HEMBRA && estadoRepro == ReproductiveStatus.NO_APLICA) {
+                        estadoRepro = ReproductiveStatus.VACIA
                     }
                 }
             )
@@ -763,7 +773,13 @@ fun AnimalFormSheet(
                 labelOf = { it.label },
                 onSelect = {
                     sexo = it
-                    if (it == AnimalSex.MACHO) estadoRepro = ReproductiveStatus.NO_APLICA
+                    estadoRepro = if (it == AnimalSex.MACHO || categoria == AnimalCategory.ENGORDE) {
+                        ReproductiveStatus.NO_APLICA
+                    } else if (estadoRepro == ReproductiveStatus.NO_APLICA) {
+                        ReproductiveStatus.VACIA
+                    } else {
+                        estadoRepro
+                    }
                 }
             )
 
@@ -844,7 +860,7 @@ fun AnimalFormSheet(
                 )
             }
 
-            if (sexo == AnimalSex.HEMBRA) {
+            if (sexo == AnimalSex.HEMBRA && categoria != AnimalCategory.ENGORDE) {
                 Text("Estado reproductivo", style = MaterialTheme.typography.labelLarge)
                 EnumChipsRow(
                     items = ReproductiveStatus.entries.filter { it != ReproductiveStatus.NO_APLICA },
@@ -897,7 +913,11 @@ fun AnimalFormSheet(
                                 fechaNacimiento = fechaNacimiento.trim().take(20),
                                 lote = "",
                                 estadoSalud = HealthStatus.SANO.name,
-                                estadoReproductivo = if (sexo == AnimalSex.MACHO) ReproductiveStatus.NO_APLICA.name else estadoRepro.name,
+                                estadoReproductivo = if (sexo == AnimalSex.MACHO || categoria == AnimalCategory.ENGORDE) {
+                                    ReproductiveStatus.NO_APLICA.name
+                                } else {
+                                    estadoRepro.name
+                                },
                                 pesoActualKg = weightVal,
                                 fechaUltimoPeso = if (weightVal > 0.0 && (initialAnimal == null || initialAnimal.pesoActualKg != weightVal)) {
                                     todayIsoDate()

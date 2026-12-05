@@ -11,9 +11,11 @@ data class EngordeWeightStep(
     val stepNumber: Int,
     val daysSinceFirstRecord: Long?,
     val gainFromPreviousKg: Double?,
+    val gainPercentFromPrevious: Double?,
     val daysFromPrevious: Long?,
     val dailyGainKg: Double?,
-    val totalGainFromStartKg: Double
+    val totalGainFromStartKg: Double,
+    val totalGainFromStartPercent: Double?
 )
 
 data class EngordeVaccineStep(
@@ -28,6 +30,7 @@ data class EngordeAnimalReport(
     val initialWeightKg: Double?,
     val currentWeightKg: Double,
     val totalGainKg: Double?,
+    val totalGainPercent: Double?,
     val averageDailyGainKg: Double?,
     val weightSteps: List<EngordeWeightStep>,
     val vaccineSteps: List<EngordeVaccineStep>
@@ -95,24 +98,36 @@ fun buildEngordeAnimalReport(
         val daysSinceStart = daysBetweenIsoUtc(firstRecordDateIso, w.fechaPesaje)
         val prev = if (idx > 0) chronologicalWeights[idx - 1] else null
         val gainPrev = prev?.let { w.pesoKg - it.pesoKg }
+        val gainPercentPrev = if (gainPrev != null && prev.pesoKg > 0.0) {
+            (gainPrev / prev.pesoKg) * 100.0
+        } else null
         val daysPrev = prev?.let { daysBetweenIsoUtc(it.fechaPesaje, w.fechaPesaje) }
         val adg = if (gainPrev != null && daysPrev != null && daysPrev > 0L) {
             gainPrev / daysPrev.toDouble()
         } else null
         val cumulative = w.pesoKg - (baselineWeight ?: w.pesoKg)
+        val cumulativePercent = if (idx > 0 && baselineWeight != null && baselineWeight > 0.0) {
+            (cumulative / baselineWeight) * 100.0
+        } else null
         EngordeWeightStep(
             record = w,
             stepNumber = idx + 1,
             daysSinceFirstRecord = daysSinceStart,
             gainFromPreviousKg = gainPrev,
+            gainPercentFromPrevious = gainPercentPrev,
             daysFromPrevious = daysPrev,
             dailyGainKg = adg,
-            totalGainFromStartKg = cumulative
+            totalGainFromStartKg = cumulative,
+            totalGainFromStartPercent = cumulativePercent
         )
     }
 
     val totalGain = if (chronologicalWeights.size >= 2) {
         chronologicalWeights.last().pesoKg - chronologicalWeights.first().pesoKg
+    } else null
+
+    val totalGainPercent = if (totalGain != null && baselineWeight != null && baselineWeight > 0.0) {
+        (totalGain / baselineWeight) * 100.0
     } else null
 
     val avgDailyGain = if (totalGain != null && chronologicalWeights.size >= 2) {
@@ -137,6 +152,7 @@ fun buildEngordeAnimalReport(
         initialWeightKg = baselineWeight,
         currentWeightKg = currentWeight,
         totalGainKg = totalGain,
+        totalGainPercent = totalGainPercent,
         averageDailyGainKg = avgDailyGain,
         weightSteps = steps,
         vaccineSteps = vaccineSteps

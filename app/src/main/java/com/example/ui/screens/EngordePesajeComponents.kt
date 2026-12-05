@@ -65,7 +65,6 @@ import com.example.model.WeightRecord
 import com.example.model.formatAnimalLabel
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.StatusBadge
-import com.example.ui.components.WeightSparklineCanvas
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.todayIsoDate
 import com.example.ui.theme.StatusHealthy
@@ -83,6 +82,21 @@ private fun formatKg(value: Double): String = String.format(Locale.US, "%.1f kg"
 private fun formatSignedKg(value: Double): String {
     val prefix = if (value > 0.0) "+" else ""
     return String.format(Locale.US, "%s%.1f kg", prefix, value)
+}
+
+private fun formatSignedPercent(value: Double): String {
+    val prefix = if (value > 0.0) "+" else ""
+    return String.format(Locale.US, "%s%.1f%%", prefix, value)
+}
+
+private fun formatSignedDailyKg(value: Double): String {
+    val prefix = if (value > 0.0) "+" else ""
+    return String.format(Locale.US, "%s%.2f kg/día", prefix, value)
+}
+
+private fun formatGainKgAndPercent(gainKg: Double, percent: Double?): String {
+    val pctText = percent?.let { " (${formatSignedPercent(it)})" }.orEmpty()
+    return "${formatSignedKg(gainKg)}$pctText"
 }
 
 @Composable
@@ -159,7 +173,15 @@ fun EngordeAnimalCard(
                 report.totalGainKg?.let { gain ->
                     val isPositive = gain >= 0.0
                     StatusBadge(
-                        label = "Ganancia: ${formatSignedKg(gain)}",
+                        label = "Ganancia: ${formatGainKgAndPercent(gain, report.totalGainPercent)}",
+                        textColor = if (isPositive) StatusHealthy else StatusUrgent,
+                        backgroundColor = if (isPositive) StatusHealthyBg else StatusUrgentBg
+                    )
+                }
+                report.averageDailyGainKg?.let { adg ->
+                    val isPositive = adg >= 0.0
+                    StatusBadge(
+                        label = "Diaria: ${formatSignedDailyKg(adg)}",
                         textColor = if (isPositive) StatusHealthy else StatusUrgent,
                         backgroundColor = if (isPositive) StatusHealthyBg else StatusUrgentBg
                     )
@@ -245,7 +267,8 @@ fun EngordeAnimalListRow(
                 val summary = buildList {
                     add(classification.label)
                     report.daysSinceFirstRecord?.let { add("$it d") }
-                    report.totalGainKg?.let { add(formatSignedKg(it)) }
+                    report.totalGainKg?.let { add(formatGainKgAndPercent(it, report.totalGainPercent)) }
+                    report.averageDailyGainKg?.let { add(formatSignedDailyKg(it)) }
                     add("${report.vaccineSteps.size} vac.")
                 }.joinToString(" • ")
                 Text(
@@ -404,19 +427,34 @@ fun EngordeDetailReportSheet(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SummaryStatCell(
+                            label = "Peso inicial",
+                            value = report.initialWeightKg?.let { formatKg(it) } ?: "Sin peso",
+                            modifier = Modifier.weight(1f)
+                        )
+                        SummaryStatCell(
                             label = "Peso actual",
                             value = if (report.currentWeightKg > 0.0) formatKg(report.currentWeightKg) else "Sin peso",
                             modifier = Modifier.weight(1f)
                         )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         val gainDisplay = report.totalGainKg?.let { g ->
-                            val adgSuffix = report.averageDailyGainKg?.let { adg ->
-                                " (${formatSignedKg(adg)}/día)"
-                            }.orEmpty()
-                            "${formatSignedKg(g)}$adgSuffix"
+                            formatGainKgAndPercent(g, report.totalGainPercent)
                         } ?: "Requiere ≥ 2 pesajes"
                         SummaryStatCell(
                             label = "Ganancia acumulada",
                             value = gainDisplay,
+                            modifier = Modifier.weight(1f)
+                        )
+                        val dailyGainDisplay = report.averageDailyGainKg?.let { adg ->
+                            formatSignedDailyKg(adg)
+                        } ?: "Requiere ≥ 2 fechas"
+                        SummaryStatCell(
+                            label = "Ganancia de peso diaria",
+                            value = dailyGainDisplay,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -686,7 +724,6 @@ fun EngordeDetailReportSheet(
             )
 
             if (report.weightSteps.isNotEmpty()) {
-                WeightSparklineCanvas(records = report.weightSteps.map { it.record })
                 report.weightSteps.forEach { step ->
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
@@ -696,7 +733,7 @@ fun EngordeDetailReportSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -745,36 +782,71 @@ fun EngordeDetailReportSheet(
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (step.gainFromPreviousKg != null) {
-                                    val isPos = step.gainFromPreviousKg >= 0.0
-                                    val rateSuffix = if (step.daysFromPrevious != null && step.daysFromPrevious > 0L && step.dailyGainKg != null) {
-                                        " en ${step.daysFromPrevious} d (${formatSignedKg(step.dailyGainKg)}/día)"
-                                    } else ""
-                                    StatusBadge(
-                                        label = "Entre pesadas: ${formatSignedKg(step.gainFromPreviousKg)}$rateSuffix",
-                                        textColor = if (isPos) StatusHealthy else StatusUrgent,
-                                        backgroundColor = if (isPos) StatusHealthyBg else StatusUrgentBg
-                                    )
-                                } else {
-                                    StatusBadge(
-                                        label = "Pesada inicial de referencia",
-                                        textColor = StatusInseminated,
-                                        backgroundColor = StatusInseminatedBg
-                                    )
+                            if (step.gainFromPreviousKg != null) {
+                                val isPos = step.gainFromPreviousKg >= 0.0
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    shape = MaterialTheme.shapes.small,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Ganancia entre pesajes" +
+                                                        (step.daysFromPrevious?.takeIf { it > 0L }?.let { " ($it d)" } ?: ""),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = formatGainKgAndPercent(
+                                                        step.gainFromPreviousKg,
+                                                        step.gainPercentFromPrevious
+                                                    ),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isPos) StatusHealthy else StatusUrgent
+                                                )
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = "Ganancia diaria",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Text(
+                                                    text = step.dailyGainKg?.let { formatSignedDailyKg(it) }
+                                                        ?: "Misma fecha (0 d)",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (step.dailyGainKg != null) {
+                                                        if (step.dailyGainKg >= 0.0) StatusHealthy else StatusUrgent
+                                                    } else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        if (step.stepNumber > 1) {
+                                            Text(
+                                                text = "Acumulada desde inicio: ${formatGainKgAndPercent(step.totalGainFromStartKg, step.totalGainFromStartPercent)}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                                            )
+                                        }
+                                    }
                                 }
-                                if (step.stepNumber > 1) {
-                                    StatusBadge(
-                                        label = "Acumulada: ${formatSignedKg(step.totalGainFromStartKg)}",
-                                        textColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        backgroundColor = MaterialTheme.colorScheme.secondaryContainer
-                                    )
-                                }
+                            } else {
+                                StatusBadge(
+                                    label = "Pesada inicial de referencia",
+                                    textColor = StatusInseminated,
+                                    backgroundColor = StatusInseminatedBg
+                                )
                             }
 
                             Text(

@@ -259,7 +259,14 @@ private fun buildInventorySheet(domain: BackupDomainLists): ExcelSheet {
                 ExcelCell.Text(a.fechaNacimiento, ts),
                 if (a.pesoActualKg > 0.0) ExcelCell.Decimal(a.pesoActualKg, ds) else ExcelCell.Text("", ts),
                 ExcelCell.Text(a.fechaUltimoPeso, ts),
-                ExcelCell.Text(ReproductiveStatus.fromRaw(a.estadoReproductivo).label, ts),
+                ExcelCell.Text(
+                    if (a.categoria == AnimalCategory.ENGORDE.name || a.sexo == AnimalSex.MACHO.name) {
+                        ReproductiveStatus.NO_APLICA.label
+                    } else {
+                        ReproductiveStatus.fromRaw(a.estadoReproductivo).label
+                    },
+                    ts
+                ),
                 ExcelCell.Text(a.fechaProbableParto, ts),
                 ExcelCell.Text(a.notas, ts)
             )
@@ -282,9 +289,11 @@ private fun buildWeightsAndEngordeSheet(
         "Días desde 1er Registro",
         "Peso (kg)",
         "Ganancia vs Anterior (kg)",
+        "Ganancia vs Anterior (%)",
         "Días entre Pesadas",
         "Ganancia Diaria (kg/día)",
         "Ganancia Acumulada (kg)",
+        "Ganancia Acumulada (%)",
         "Condición Corporal",
         "Notas"
     )
@@ -344,9 +353,11 @@ private fun buildWeightsAndEngordeSheet(
                 daysSinceFirst?.let { ExcelCell.Whole(it, isWhole) } ?: ExcelCell.Text("", ts),
                 ExcelCell.Decimal(step.record.pesoKg, ds1),
                 step.gainFromPreviousKg?.let { ExcelCell.Decimal(it, ds1) } ?: ExcelCell.Text("", ts),
+                step.gainPercentFromPrevious?.let { ExcelCell.Decimal(it, ds1) } ?: ExcelCell.Text("", ts),
                 step.daysFromPrevious?.let { ExcelCell.Whole(it, isWhole) } ?: ExcelCell.Text("", ts),
                 step.dailyGainKg?.let { ExcelCell.Decimal(it, ds2) } ?: ExcelCell.Text("", ts),
                 ExcelCell.Decimal(step.totalGainFromStartKg, ds1),
+                step.totalGainFromStartPercent?.let { ExcelCell.Decimal(it, ds1) } ?: ExcelCell.Text("", ts),
                 ExcelCell.Whole(step.record.condicionCorporal, isWhole),
                 ExcelCell.Text(step.record.notas, ts)
             )

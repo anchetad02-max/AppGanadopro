@@ -459,6 +459,12 @@ class LocalLivestockRepository(
         val clasificacion = if (category == AnimalCategory.ENGORDE.name) {
             com.example.model.EngordeClassification.fromRaw(animal.clasificacionEngorde).name
         } else ""
+        val sex = AnimalSex.fromRaw(animal.sexo).name
+        val resolvedRepro = if (category == AnimalCategory.ENGORDE.name || sex == AnimalSex.MACHO.name) {
+            ReproductiveStatus.NO_APLICA.name
+        } else {
+            ReproductiveStatus.fromRaw(animal.estadoReproductivo).name
+        }
         val entity = LocalAnimalEntity(
             id = id,
             arete = animal.arete.trim().take(30),
@@ -466,12 +472,12 @@ class LocalLivestockRepository(
             categoria = category,
             clasificacionEngorde = clasificacion,
             raza = animal.raza.trim().take(50),
-            sexo = AnimalSex.fromRaw(animal.sexo).name,
+            sexo = sex,
             fechaRegistro = animal.fechaRegistro.trim().take(20),
             fechaNacimiento = animal.fechaNacimiento.trim().take(20),
             lote = "",
             estadoSalud = HealthStatus.SANO.name,
-            estadoReproductivo = ReproductiveStatus.fromRaw(animal.estadoReproductivo).name,
+            estadoReproductivo = resolvedRepro,
             pesoActualKg = animal.pesoActualKg.coerceIn(0.0, 2500.0),
             fechaUltimoPeso = animal.fechaUltimoPeso.trim().take(20),
             fechaProbableParto = animal.fechaProbableParto.trim().take(20),

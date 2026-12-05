@@ -173,7 +173,11 @@ class LivestockRepository(
             } else ""
             val sex = AnimalSex.fromRaw(animal.sexo).name
             val health = HealthStatus.SANO.name
-            val repro = ReproductiveStatus.fromRaw(animal.estadoReproductivo).name
+            val repro = if (category == AnimalCategory.ENGORDE.name || sex == AnimalSex.MACHO.name) {
+                ReproductiveStatus.NO_APLICA.name
+            } else {
+                ReproductiveStatus.fromRaw(animal.estadoReproductivo).name
+            }
             val fechaRegistro = animal.fechaRegistro.trim().take(20)
             if (category == AnimalCategory.ENGORDE.name) {
                 require(fechaRegistro.isNotEmpty()) { "Ingresa la fecha de registro." }

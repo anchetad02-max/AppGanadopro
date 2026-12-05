@@ -77,6 +77,7 @@ data class AnimalCalvingReport(
 data class AnimalDetailedReport(
     val animal: Animal,
     val isFemale: Boolean,
+    val weightReport: EngordeAnimalReport,
     val vaccinationReport: AnimalVaccinationReport,
     val inseminationReport: AnimalInseminationReport?,
     val pregnancyReport: AnimalPregnancyReport?,
@@ -92,9 +93,18 @@ fun buildAnimalDetailedReport(
     inseminations: List<InseminationRecord>,
     pregnancies: List<PregnancyRecord>,
     calvings: List<CalvingRecord>,
+    weights: List<WeightRecord> = emptyList(),
     referenceDateIso: String = todayIsoDateUtc()
 ): AnimalDetailedReport {
-    val isFemale = animal.sexo == AnimalSex.HEMBRA.name
+    val isFemale = animal.sexo == AnimalSex.HEMBRA.name &&
+        animal.categoria != AnimalCategory.ENGORDE.name
+
+    val weightReport = buildEngordeAnimalReport(
+        animal = animal,
+        allWeights = weights,
+        allVaccinations = vaccinations,
+        referenceDateIso = referenceDateIso
+    )
 
     // 1. Vaccinations
     val animalVaccines = vaccinations
@@ -150,6 +160,7 @@ fun buildAnimalDetailedReport(
         return AnimalDetailedReport(
             animal = animal,
             isFemale = false,
+            weightReport = weightReport,
             vaccinationReport = vaccinationReport,
             inseminationReport = null,
             pregnancyReport = null,
@@ -263,6 +274,7 @@ fun buildAnimalDetailedReport(
     return AnimalDetailedReport(
         animal = animal,
         isFemale = true,
+        weightReport = weightReport,
         vaccinationReport = vaccinationReport,
         inseminationReport = inseminationReport,
         pregnancyReport = pregnancyReport,

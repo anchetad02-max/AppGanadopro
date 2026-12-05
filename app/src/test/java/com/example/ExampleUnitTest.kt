@@ -155,18 +155,26 @@ class ExampleUnitTest {
         assertEquals(300.0, report.initialWeightKg!!, 0.01)
         assertEquals(345.0, report.currentWeightKg, 0.01)
         assertEquals(45.0, report.totalGainKg!!, 0.01)
+        assertEquals(15.0, report.totalGainPercent!!, 0.01)
         assertEquals(1.5, report.averageDailyGainKg!!, 0.01)
 
         assertEquals(3, report.weightSteps.size)
         assertEquals(0L, report.weightSteps[0].daysSinceFirstRecord)
-        assertEquals(null, report.weightSteps[0].gainFromPreviousKg)
+        assertNull(report.weightSteps[0].gainFromPreviousKg)
+        assertNull(report.weightSteps[0].gainPercentFromPrevious)
+        assertNull(report.weightSteps[0].totalGainFromStartPercent)
 
         assertEquals(15L, report.weightSteps[1].daysSinceFirstRecord)
         assertEquals(20.0, report.weightSteps[1].gainFromPreviousKg!!, 0.01)
+        assertEquals(6.67, report.weightSteps[1].gainPercentFromPrevious!!, 0.01)
+        assertEquals(1.333, report.weightSteps[1].dailyGainKg!!, 0.01)
 
         assertEquals(30L, report.weightSteps[2].daysSinceFirstRecord)
         assertEquals(25.0, report.weightSteps[2].gainFromPreviousKg!!, 0.01)
+        assertEquals(7.81, report.weightSteps[2].gainPercentFromPrevious!!, 0.01)
+        assertEquals(1.667, report.weightSteps[2].dailyGainKg!!, 0.01)
         assertEquals(45.0, report.weightSteps[2].totalGainFromStartKg, 0.01)
+        assertEquals(15.0, report.weightSteps[2].totalGainFromStartPercent!!, 0.01)
 
         assertEquals(1, report.vaccineSteps.size)
         assertEquals("Fiebre Aftosa", report.vaccineSteps[0].record.vacuna)
@@ -335,7 +343,9 @@ class ExampleUnitTest {
         val weightsSheetXml = entries.getValue("xl/worksheets/sheet3.xml").toString(Charsets.UTF_8)
         assertTrue(weightsSheetXml.contains("ENG-01 &amp; Toro"))
         assertTrue(weightsSheetXml.contains("Negocio"))
+        assertTrue(weightsSheetXml.contains("Ganancia vs Anterior (%)"))
         assertTrue(weightsSheetXml.contains("45.5"))
+        assertTrue(weightsSheetXml.contains("15.1667"))
     }
 
     @Test
@@ -519,20 +529,49 @@ class ExampleUnitTest {
         assertEquals(50.0, calvRep.maleCalvesPercent, 0.01)
         assertEquals(36.0, calvRep.avgBirthWeightKg!!, 0.01)
 
+        val bullWeights = listOf(
+            WeightRecord(id = "bw1", animalId = "toro_1", pesoKg = 500.0, fechaPesaje = "2026-11-05"),
+            WeightRecord(id = "bw2", animalId = "toro_1", pesoKg = 525.0, fechaPesaje = "2026-11-30")
+        )
         val maleReport = buildAnimalDetailedReport(
             animal = bull,
             vaccinations = vaccines,
             inseminations = inseminations,
             pregnancies = pregnancies,
             calvings = calvings,
+            weights = bullWeights,
             referenceDateIso = "2026-12-05"
         )
         assertFalse(maleReport.isFemale)
         assertEquals(1, maleReport.vaccinationReport.totalDoses)
         assertEquals(100.0, maleReport.vaccinationReport.upToDatePercent, 0.01)
+        assertEquals(25.0, maleReport.weightReport.totalGainKg!!, 0.01)
+        assertEquals(5.0, maleReport.weightReport.totalGainPercent!!, 0.01)
+        assertEquals(1.0, maleReport.weightReport.averageDailyGainKg!!, 0.01)
         assertNull(maleReport.inseminationReport)
         assertNull(maleReport.pregnancyReport)
         assertNull(maleReport.calvingReport)
+
+        val engordeFemale = Animal(
+            id = "eng_f1",
+            arete = "Novilla Engorde",
+            nombre = "Novilla Engorde",
+            categoria = AnimalCategory.ENGORDE.name,
+            sexo = AnimalSex.HEMBRA.name,
+            estadoReproductivo = ReproductiveStatus.NO_APLICA.name
+        )
+        val engordeFemaleReport = buildAnimalDetailedReport(
+            animal = engordeFemale,
+            vaccinations = vaccines,
+            inseminations = inseminations,
+            pregnancies = pregnancies,
+            calvings = calvings,
+            referenceDateIso = "2026-12-05"
+        )
+        assertFalse("ENGORDE animals must not expose female reproductive reports", engordeFemaleReport.isFemale)
+        assertNull(engordeFemaleReport.inseminationReport)
+        assertNull(engordeFemaleReport.pregnancyReport)
+        assertNull(engordeFemaleReport.calvingReport)
     }
 
     @Test

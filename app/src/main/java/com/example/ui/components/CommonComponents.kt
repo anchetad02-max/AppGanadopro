@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,12 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -72,7 +66,6 @@ import com.example.model.CalvingStatus
 import com.example.model.InseminationResult
 import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
-import com.example.model.WeightRecord
 import com.example.model.formatAnimalLabel
 import com.example.viewmodel.RecordDisplayMode
 import com.example.ui.theme.StatusCalving
@@ -468,110 +461,6 @@ fun <T> EnumChipsRow(
                 onClick = { onSelect(item) },
                 label = { Text(labelOf(item)) }
             )
-        }
-    }
-}
-
-@Composable
-fun WeightSparklineCanvas(
-    records: List<WeightRecord>,
-    modifier: Modifier = Modifier
-) {
-    val chronological = remember(records) {
-        records.sortedBy { it.fechaPesaje }
-    }
-    if (chronological.isEmpty()) return
-
-    val lineColor = MaterialTheme.colorScheme.primary
-    val fillTop = lineColor.copy(alpha = 0.28f)
-    val fillBottom = lineColor.copy(alpha = 0.02f)
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
-
-    val minWeight = chronological.minOf { it.pesoKg }
-    val maxWeight = chronological.maxOf { it.pesoKg }
-    val span = (maxWeight - minWeight).coerceAtLeast(10.0)
-
-    Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = "Evolución de peso (${chronological.size} pesajes)",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "${minWeight.toInt()}–${maxWeight.toInt()} kg",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        Spacer(modifier = Modifier.height(8.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(130.dp)
-                .clip(MaterialTheme.shapes.small)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(12.dp)
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-
-                // Horizontal reference lines
-                for (i in 0..2) {
-                    val y = h * (i / 2f)
-                    drawLine(
-                        color = gridColor,
-                        start = Offset(0f, y),
-                        end = Offset(w, y),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                }
-
-                if (chronological.size == 1) {
-                    val center = Offset(w / 2f, h / 2f)
-                    drawCircle(color = lineColor, radius = 6.dp.toPx(), center = center)
-                    return@Canvas
-                }
-
-                val points = chronological.mapIndexed { idx, rec ->
-                    val x = (idx.toFloat() / (chronological.size - 1).toFloat()) * w
-                    val normalized = ((rec.pesoKg - minWeight) / span).toFloat().coerceIn(0f, 1f)
-                    val y = h - (normalized * (h * 0.82f) + h * 0.09f)
-                    Offset(x, y)
-                }
-
-                val areaPath = Path().apply {
-                    moveTo(points.first().x, h)
-                    points.forEach { lineTo(it.x, it.y) }
-                    lineTo(points.last().x, h)
-                    close()
-                }
-                drawPath(
-                    path = areaPath,
-                    brush = Brush.verticalGradient(listOf(fillTop, fillBottom))
-                )
-
-                val linePath = Path().apply {
-                    moveTo(points.first().x, points.first().y)
-                    for (i in 1 until points.size) {
-                        lineTo(points[i].x, points[i].y)
-                    }
-                }
-                drawPath(
-                    path = linePath,
-                    color = lineColor,
-                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
-                )
-
-                points.forEach { pt ->
-                    drawCircle(color = Color.White, radius = 5.5.dp.toPx(), center = pt)
-                    drawCircle(color = lineColor, radius = 3.8.dp.toPx(), center = pt)
-                }
-            }
         }
     }
 }
