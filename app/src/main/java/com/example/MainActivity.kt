@@ -31,12 +31,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Agriculture
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material.icons.outlined.Dashboard
@@ -54,6 +57,8 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -84,7 +89,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -94,9 +102,12 @@ import com.example.auth.isFirebaseConfigured
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
 import com.example.calendar.buildHerdAgendaEvents
+import com.example.data.FarmProfilePrefs
 import com.example.data.LivestockRepository
 import com.example.data.LocalLivestockRepository
 import com.example.data.NetworkMonitor
+import com.example.data.buildHeaderDisplayTitle
+import com.example.data.buildHeaderSubtitle
 import com.example.drive.buildDriveBackupPayload
 import com.example.model.Animal
 import com.example.model.AnimalCategory
@@ -122,6 +133,7 @@ import com.example.ui.theme.StatusWarningBg
 import com.example.viewmodel.CalendarViewModel
 import com.example.viewmodel.DriveBackupViewModel
 import com.example.viewmodel.GanadoViewModel
+import com.example.viewmodel.RecordDisplayMode
 import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -158,6 +170,7 @@ private sealed interface ActiveFormModal {
 
 private const val PREFS_NAME = "ganado_prefs"
 private const val KEY_OFFLINE_LOCAL_MODE = "offline_local_mode"
+private const val KEY_RECORD_DISPLAY_MODE = "record_display_mode"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -297,8 +310,29 @@ private fun MainGanadoShell(
     val kpis by viewModel.kpis.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val displayMode by viewModel.displayMode.collectAsStateWithLifecycle()
     val feedbackMessage by viewModel.feedbackMessage.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
+
+    val prefs = remember(context) {
+        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+    var farmProfile by remember(context, sessionKey) {
+        mutableStateOf(FarmProfilePrefs.read(context))
+    }
+    LaunchedEffect(rancherEmail) {
+        if (rancherEmail.isNotBlank() && farmProfile.preferredGoogleEmail.isBlank()) {
+            farmProfile = FarmProfilePrefs.savePreferredGoogleEmail(context, rancherEmail)
+        }
+    }
+    LaunchedEffect(prefs) {
+        val savedMode = RecordDisplayMode.fromRaw(prefs.getString(KEY_RECORD_DISPLAY_MODE, null))
+        viewModel.setDisplayMode(savedMode)
+    }
+    val handleDisplayModeChange: (RecordDisplayMode) -> Unit = { mode ->
+        viewModel.setDisplayMode(mode)
+        prefs.edit().putString(KEY_RECORD_DISPLAY_MODE, mode.name).apply()
+    }
 
     val animalsList = (animalsState as? UiState.Success)?.data.orEmpty()
     val vaccinationsList = (vaccinationsState as? UiState.Success)?.data.orEmpty()
@@ -330,7 +364,9 @@ private fun MainGanadoShell(
         inseminationsList,
         pregnanciesList,
         calvingsList,
-        isCloudSession
+        isCloudSession,
+        farmProfile.farmName,
+        farmProfile.ownerName
     ) {
         buildDriveBackupPayload(
             animals = animalsList,
@@ -339,7 +375,9 @@ private fun MainGanadoShell(
             inseminations = inseminationsList,
             pregnancies = pregnanciesList,
             calvings = calvingsList,
-            sourceMode = if (isCloudSession) "cloud" else "local"
+            sourceMode = if (isCloudSession) "cloud" else "local",
+            farmName = farmProfile.farmName,
+            ownerName = farmProfile.ownerName
         )
     }
 
@@ -385,11 +423,36 @@ private fun MainGanadoShell(
     var reproSubTab by remember { mutableIntStateOf(0) }
     var activeModal by remember { mutableStateOf<ActiveFormModal?>(null) }
     var showAccountDialog by remember { mutableStateOf(false) }
+    var showFarmProfileDialog by remember(sessionKey) {
+        mutableStateOf(!farmProfile.profileConfigured && farmProfile.farmName.isBlank())
+    }
     var showCalendarSheet by remember { mutableStateOf(false) }
     var showDriveSheet by remember { mutableStateOf(false) }
     var isSyncingLocal by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, driveBackupViewModel, calendarViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                driveBackupViewModel.refreshFromStore()
+                calendarViewModel.refreshDeviceCalendarState(context, herdAgendaEvents)
+                farmProfile = FarmProfilePrefs.read(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(
+        allDataLoaded,
+        herdAgendaEvents
+    ) {
+        if (allDataLoaded) {
+            calendarViewModel.onHerdDataUpdated(context, herdAgendaEvents)
+        }
+    }
 
     LaunchedEffect(
         allDataLoaded,
@@ -475,13 +538,24 @@ private fun MainGanadoShell(
                         title = {
                             Column {
                                 Text(
-                                    text = stringResource(R.string.app_name),
-                                    style = MaterialTheme.typography.titleLarge
+                                    text = buildHeaderDisplayTitle(
+                                        farmName = farmProfile.farmName,
+                                        fallbackAppName = stringResource(R.string.app_name)
+                                    ),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("top_bar_farm_title")
                                 )
                                 Text(
-                                    text = stringResource(currentTab.labelRes),
+                                    text = buildHeaderSubtitle(
+                                        ownerName = farmProfile.ownerName,
+                                        tabLabel = stringResource(currentTab.labelRes)
+                                    ),
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         },
@@ -508,7 +582,12 @@ private fun MainGanadoShell(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = stringResource(R.string.calendar_title)
+                                    contentDescription = stringResource(R.string.calendar_title),
+                                    tint = if (calendarState.isIntegrated) {
+                                        StatusHealthy
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
                             }
                             ConnectivityStatusChip(
@@ -681,6 +760,8 @@ private fun MainGanadoShell(
                         when (currentTab) {
                             GanadoTab.RESUMEN -> DashboardScreen(
                                 rancherName = rancherName,
+                                farmName = farmProfile.farmName,
+                                ownerName = farmProfile.ownerName,
                                 kpis = kpis,
                                 animalsState = animalsState,
                                 vaccinationsState = vaccinationsState,
@@ -689,7 +770,7 @@ private fun MainGanadoShell(
                                 calvingsState = calvingsState,
                                 herdAgendaCount = herdAgendaEvents.size,
                                 syncedCalendarKeys = calendarState.syncedKeys,
-                                isCalendarConnected = calendarState.isAuthorized,
+                                isCalendarConnected = calendarState.isIntegrated,
                                 driveState = driveState,
                                 isOnline = isOnline,
                                 onQuickAddAnimal = { activeModal = ActiveFormModal.AnimalModal() },
@@ -722,9 +803,11 @@ private fun MainGanadoShell(
                                 calvings = calvingsList,
                                 searchQuery = searchQuery,
                                 selectedCategory = selectedCategory,
+                                displayMode = displayMode,
                                 isSaving = isSaving,
                                 onSearchChange = viewModel::setSearchQuery,
                                 onCategoryChange = viewModel::setCategoryFilter,
+                                onDisplayModeChange = handleDisplayModeChange,
                                 onOpenAddAnimal = { activeModal = ActiveFormModal.AnimalModal() },
                                 onEditAnimal = { animal -> activeModal = ActiveFormModal.AnimalModal(animal) },
                                 onDeleteAnimal = { id -> viewModel.deleteAnimal(id) },
@@ -737,7 +820,9 @@ private fun MainGanadoShell(
                                 animals = animalsList,
                                 vaccinationsState = vaccinationsState,
                                 weightsState = weightsState,
+                                displayMode = displayMode,
                                 isSaving = isSaving,
+                                onDisplayModeChange = handleDisplayModeChange,
                                 onOpenAddVaccination = { activeModal = ActiveFormModal.VaccinationModal() },
                                 onOpenAddWeight = { activeModal = ActiveFormModal.WeightModal(engordeOnly = true) },
                                 onOpenAddEngordeAnimal = {
@@ -746,6 +831,7 @@ private fun MainGanadoShell(
                                 onAddEngordeCheckup = { animal, existingCount, wRec, vRec, onDone ->
                                     viewModel.addEngordeCheckup(animal, existingCount, wRec, vRec, onDone)
                                 },
+                                onUpdateEngordeClassification = viewModel::updateEngordeClassification,
                                 onDeleteVaccination = viewModel::deleteVaccination,
                                 onDeleteWeight = viewModel::deleteWeightRecord
                             )
@@ -756,7 +842,9 @@ private fun MainGanadoShell(
                                 inseminationsState = inseminationsState,
                                 pregnanciesState = pregnanciesState,
                                 calvingsState = calvingsState,
+                                displayMode = displayMode,
                                 isSaving = isSaving,
+                                onDisplayModeChange = handleDisplayModeChange,
                                 onOpenAddInsemination = { cow -> activeModal = ActiveFormModal.InseminationModal(cow) },
                                 onOpenAddPregnancy = { activeModal = ActiveFormModal.PregnancyModal },
                                 onOpenAddCalving = { cow, preg ->
@@ -849,14 +937,23 @@ private fun MainGanadoShell(
             herdEvents = herdAgendaEvents,
             calendarState = calendarState,
             isOnline = isOnline,
-            onSyncAllToGoogleCalendar = {
+            onRefreshDeviceCalendar = {
+                calendarViewModel.refreshDeviceCalendarState(context, herdAgendaEvents)
+            },
+            onSelectDeviceCalendar = { calendarId ->
+                calendarViewModel.selectDeviceCalendar(context, calendarId, herdAgendaEvents)
+            },
+            onToggleAutoSyncDevice = { enabled ->
+                calendarViewModel.setAutoSyncDeviceCalendar(context, enabled, herdAgendaEvents)
+            },
+            onSyncAllToDeviceCalendar = {
+                calendarViewModel.syncAllToDeviceCalendar(context, herdAgendaEvents)
+            },
+            onSyncSingleToDeviceCalendar = { event ->
+                calendarViewModel.syncSingleToDeviceCalendar(context, event)
+            },
+            onSyncAllToGoogleCloud = {
                 calendarViewModel.syncAllHerdEvents(context, herdAgendaEvents, isOnline)
-            },
-            onRefreshGoogleCalendar = {
-                calendarViewModel.loadUpcomingCalendarEvents(context, isOnline)
-            },
-            onSyncSingleToGoogleCalendar = { event ->
-                calendarViewModel.syncSingleHerdEvent(context, event, isOnline)
             },
             onShowLocalMessage = { msg -> viewModel.showFeedback(msg) },
             onDismiss = { showCalendarSheet = false }
@@ -867,7 +964,12 @@ private fun MainGanadoShell(
         DriveBackupSheet(
             payload = currentBackupPayload,
             driveState = driveState,
+            signedInEmail = rancherEmail,
             isOnline = isOnline,
+            onSelectGoogleAccount = { email ->
+                driveBackupViewModel.setPreferredGoogleEmail(context, email)
+                farmProfile = FarmProfilePrefs.read(context)
+            },
             onToggleAutoBackup = { enabled ->
                 driveBackupViewModel.setAutoBackupEnabled(
                     context = context,
@@ -890,7 +992,31 @@ private fun MainGanadoShell(
                 driveBackupViewModel.restoreFromDrive(
                     context = context,
                     isOnline = isOnline,
-                    onApplyBackup = { payload -> viewModel.restoreBackupRecords(payload) }
+                    onApplyBackup = { payload ->
+                        val res = viewModel.restoreBackupRecords(payload)
+                        farmProfile = FarmProfilePrefs.read(context)
+                        res
+                    }
+                )
+            },
+            onLinkAndSaveExcelUri = { uri ->
+                driveBackupViewModel.saveLinkedExcelToUri(context, uri, currentBackupPayload)
+            },
+            onLinkAndSaveJsonUri = { uri ->
+                driveBackupViewModel.saveLinkedJsonToUri(context, uri, currentBackupPayload)
+            },
+            onUpdateLinkedDeviceFilesNow = {
+                driveBackupViewModel.updateLinkedDeviceFilesNow(context, currentBackupPayload)
+            },
+            onRestoreFromDocumentUri = { uri ->
+                driveBackupViewModel.restoreFromDocumentUri(
+                    context = context,
+                    uri = uri,
+                    onApplyBackup = { payload ->
+                        val res = viewModel.restoreBackupRecords(payload)
+                        farmProfile = FarmProfilePrefs.read(context)
+                        res
+                    }
                 )
             },
             onDismiss = {
@@ -904,10 +1030,32 @@ private fun MainGanadoShell(
         AlertDialog(
             onDismissRequest = { showAccountDialog = false },
             title = {
-                Text(if (isCloudSession) "Cuenta y sincronización" else "Modo sin conexión")
+                Text(if (isCloudSession) "Finca y cuenta" else "Finca y modo local")
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "Finca: ${farmProfile.farmName.ifBlank { "Sin definir" }}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Propietario: ${farmProfile.ownerName.ifBlank { rancherName }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
                     if (isCloudSession) {
                         Text(
                             buildString {
@@ -925,8 +1073,27 @@ private fun MainGanadoShell(
                         Text(
                             "Actualmente trabajas en modo local en este dispositivo" +
                                 (if (localPendingCount > 0) " ($localPendingCount registros guardados)." else ".") +
-                                "\n\nCuando tengas señal puedes iniciar sesión con Google para respaldar y sincronizar tus datos en la nube."
+                                "\n\nCuando tengas señal puedes iniciar sesión con Google o usar el respaldo directo en Drive."
                         )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showAccountDialog = false
+                            showFarmProfileDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("edit_farm_profile_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Editar finca y propietario", maxLines = 1)
                     }
                     FilledTonalButton(
                         onClick = {
@@ -982,6 +1149,87 @@ private fun MainGanadoShell(
             dismissButton = {
                 TextButton(onClick = { showAccountDialog = false }) {
                     Text("Cerrar")
+                }
+            }
+        )
+    }
+
+    if (showFarmProfileDialog) {
+        var draftFarm by remember(showFarmProfileDialog) { mutableStateOf(farmProfile.farmName) }
+        var draftOwner by remember(showFarmProfileDialog) {
+            mutableStateOf(farmProfile.ownerName.ifBlank { if (rancherName != "Ganadero") rancherName else "" })
+        }
+        AlertDialog(
+            onDismissRequest = {
+                farmProfile = FarmProfilePrefs.saveFarmAndOwner(
+                    context = context,
+                    farmName = farmProfile.farmName,
+                    ownerName = farmProfile.ownerName,
+                    markConfigured = true
+                )
+                showFarmProfileDialog = false
+            },
+            title = { Text("Nombre de la finca y propietario") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "El nombre de la finca se mostrará en el título del encabezado principal.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = draftFarm,
+                        onValueChange = { draftFarm = it },
+                        label = { Text("Nombre de la finca") },
+                        placeholder = { Text("Ej. Hacienda El Porvenir") },
+                        leadingIcon = { Icon(Icons.Default.Agriculture, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_farm_name_input")
+                    )
+                    OutlinedTextField(
+                        value = draftOwner,
+                        onValueChange = { draftOwner = it },
+                        label = { Text("Nombre del propietario") },
+                        placeholder = { Text("Ej. Carlos Mendoza") },
+                        leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dialog_owner_name_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        farmProfile = FarmProfilePrefs.saveFarmAndOwner(
+                            context = context,
+                            farmName = draftFarm,
+                            ownerName = draftOwner,
+                            markConfigured = true
+                        )
+                        showFarmProfileDialog = false
+                    },
+                    modifier = Modifier.testTag("dialog_save_farm_profile_button")
+                ) {
+                    Text("Guardar")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        farmProfile = FarmProfilePrefs.saveFarmAndOwner(
+                            context = context,
+                            farmName = farmProfile.farmName,
+                            ownerName = farmProfile.ownerName,
+                            markConfigured = true
+                        )
+                        showFarmProfileDialog = false
+                    }
+                ) {
+                    Text("Omitir")
                 }
             }
         )

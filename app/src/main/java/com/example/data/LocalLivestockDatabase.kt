@@ -43,6 +43,7 @@ data class LocalAnimalEntity(
     val arete: String,
     val nombre: String,
     val categoria: String,
+    val clasificacionEngorde: String = "",
     val raza: String,
     val sexo: String,
     val fechaRegistro: String = "",
@@ -377,7 +378,7 @@ interface LocalGanadoDao {
         LocalPregnancyEntity::class,
         LocalCalvingEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class LocalLivestockDatabase : RoomDatabase() {
@@ -393,13 +394,19 @@ abstract class LocalLivestockDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN clasificacionEngorde TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): LocalLivestockDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     LocalLivestockDatabase::class.java,
                     "ganadopro_local.db"
-                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
             }
         }
     }
@@ -448,17 +455,22 @@ class LocalLivestockRepository(
 
     override suspend fun saveAnimal(animal: Animal): Result<String> = runSafely {
         val id = animal.id.ifBlank { newLocalId() }
+        val category = AnimalCategory.fromRaw(animal.categoria).name
+        val clasificacion = if (category == AnimalCategory.ENGORDE.name) {
+            com.example.model.EngordeClassification.fromRaw(animal.clasificacionEngorde).name
+        } else ""
         val entity = LocalAnimalEntity(
             id = id,
             arete = animal.arete.trim().take(30),
             nombre = animal.nombre.trim().take(60),
-            categoria = AnimalCategory.fromRaw(animal.categoria).name,
+            categoria = category,
+            clasificacionEngorde = clasificacion,
             raza = animal.raza.trim().take(50),
             sexo = AnimalSex.fromRaw(animal.sexo).name,
             fechaRegistro = animal.fechaRegistro.trim().take(20),
             fechaNacimiento = animal.fechaNacimiento.trim().take(20),
-            lote = animal.lote.trim().take(60),
-            estadoSalud = HealthStatus.fromRaw(animal.estadoSalud).name,
+            lote = "",
+            estadoSalud = HealthStatus.SANO.name,
             estadoReproductivo = ReproductiveStatus.fromRaw(animal.estadoReproductivo).name,
             pesoActualKg = animal.pesoActualKg.coerceIn(0.0, 2500.0),
             fechaUltimoPeso = animal.fechaUltimoPeso.trim().take(20),
@@ -727,6 +739,9 @@ class LocalLivestockRepository(
                     arete = a.arete.trim().take(30),
                     nombre = a.nombre.trim().take(60),
                     categoria = AnimalCategory.fromRaw(a.categoria).name,
+                    clasificacionEngorde = if (AnimalCategory.fromRaw(a.categoria) == AnimalCategory.ENGORDE) {
+                        com.example.model.EngordeClassification.fromRaw(a.clasificacionEngorde).name
+                    } else "",
                     raza = a.raza.trim().take(50),
                     sexo = AnimalSex.fromRaw(a.sexo).name,
                     fechaRegistro = a.fechaRegistro.trim().take(20),
@@ -843,6 +858,7 @@ private fun LocalAnimalEntity.toDomain() = Animal(
     arete = arete,
     nombre = nombre,
     categoria = categoria,
+    clasificacionEngorde = clasificacionEngorde,
     raza = raza,
     sexo = sexo,
     fechaRegistro = fechaRegistro,

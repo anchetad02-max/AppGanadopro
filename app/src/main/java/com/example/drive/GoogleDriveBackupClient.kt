@@ -1,5 +1,6 @@
 package com.example.drive
 
+import android.accounts.Account
 import android.app.PendingIntent
 import android.content.Context
 import com.example.model.Animal
@@ -16,6 +17,8 @@ import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -23,6 +26,7 @@ import okhttp3.OkHttpClient
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
+import java.io.ByteArrayOutputStream
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.HttpException
 import retrofit2.Retrofit
@@ -54,6 +58,8 @@ data class GanadoDriveBackupPayload(
     val version: Int = 1,
     val exportedAtIso: String = "",
     val sourceMode: String = "local",
+    val farmName: String = "",
+    val ownerName: String = "",
     val animals: List<AnimalBackupDto> = emptyList(),
     val vaccinations: List<VaccinationBackupDto> = emptyList(),
     val weights: List<WeightBackupDto> = emptyList(),
@@ -82,6 +88,7 @@ data class AnimalBackupDto(
     val pesoActualKg: Double = 0.0,
     val fechaUltimoPeso: String = "",
     val fechaProbableParto: String = "",
+    val clasificacionEngorde: String = "",
     val notas: String = ""
 )
 
@@ -170,7 +177,8 @@ data class DriveFileDto(
     val name: String? = null,
     val mimeType: String? = null,
     val modifiedTime: String? = null,
-    val size: String? = null
+    val size: String? = null,
+    val webViewLink: String? = null
 )
 
 @JsonClass(generateAdapter = true)
@@ -188,18 +196,38 @@ data class DriveFileMetadataRequest(
     val appProperties: Map<String, String>? = null
 )
 
+@JsonClass(generateAdapter = true)
+data class DriveTrashRequest(
+    val trashed: Boolean = true
+)
+
 data class DriveBackupFileInfo(
     val id: String,
     val name: String,
     val modifiedTime: String,
     val sizeBytes: Long,
-    val recordCount: Int = 0
+    val recordCount: Int = 0,
+    val webViewLink: String = ""
+)
+
+data class DriveFullBackupResult(
+    val folderId: String = "",
+    val jsonFile: DriveBackupFileInfo,
+    val excelFile: DriveBackupFileInfo
+)
+
+data class DriveRemoteStatus(
+    val jsonFile: DriveBackupFileInfo?,
+    val excelFile: DriveBackupFileInfo?
 )
 
 sealed interface DriveAuthOutcome {
     data class Authorized(val accessToken: String) : DriveAuthOutcome
     data class NeedsResolution(val pendingIntent: PendingIntent) : DriveAuthOutcome
-    data class Failed(val message: String) : DriveAuthOutcome
+    data class Failed(
+        val message: String,
+        val isApiConsoleUnregistered: Boolean = false
+    ) : DriveAuthOutcome
 }
 
 interface GoogleDriveApi {
@@ -208,7 +236,7 @@ interface GoogleDriveApi {
         @Header("Authorization") bearer: String,
         @Query("q") query: String,
         @Query("spaces") spaces: String = "drive",
-        @Query("fields") fields: String = "files(id,name,mimeType,modifiedTime,size)",
+        @Query("fields") fields: String = "files(id,name,mimeType,modifiedTime,size,webViewLink)",
         @Query("orderBy") orderBy: String? = null,
         @Query("pageSize") pageSize: Int = 10
     ): DriveFilesListResponse
@@ -216,7 +244,7 @@ interface GoogleDriveApi {
     @POST("drive/v3/files")
     suspend fun createFolder(
         @Header("Authorization") bearer: String,
-        @Query("fields") fields: String = "id,name,mimeType,modifiedTime,size",
+        @Query("fields") fields: String = "id,name,mimeType,modifiedTime,size,webViewLink",
         @Body body: DriveCreateFolderRequest
     ): DriveFileDto
 
@@ -224,7 +252,7 @@ interface GoogleDriveApi {
     suspend fun createFileMultipart(
         @Header("Authorization") bearer: String,
         @Query("uploadType") uploadType: String = "multipart",
-        @Query("fields") fields: String = "id,name,mimeType,modifiedTime,size",
+        @Query("fields") fields: String = "id,name,mimeType,modifiedTime,size,webViewLink",
         @Body body: RequestBody
     ): DriveFileDto
 
@@ -233,7 +261,7 @@ interface GoogleDriveApi {
         @Header("Authorization") bearer: String,
         @Path("fileId") fileId: String,
         @Query("uploadType") uploadType: String = "multipart",
-        @Query("fields") fields: String = "id,name,mimeType,modifiedTime,size",
+        @Query("fields") fields: String = "id,name,mimeType,modifiedTime,size,webViewLink",
         @Body body: RequestBody
     ): DriveFileDto
 
@@ -243,6 +271,13 @@ interface GoogleDriveApi {
         @Path("fileId") fileId: String,
         @Query("alt") alt: String = "media"
     ): ResponseBody
+
+    @PATCH("drive/v3/files/{fileId}")
+    suspend fun trashFile(
+        @Header("Authorization") bearer: String,
+        @Path("fileId") fileId: String,
+        @Body body: DriveTrashRequest = DriveTrashRequest()
+    ): DriveFileDto
 }
 
 fun currentIsoTimestampUtc(): String {
@@ -260,12 +295,16 @@ fun buildDriveBackupPayload(
     pregnancies: List<PregnancyRecord>,
     calvings: List<CalvingRecord>,
     sourceMode: String,
-    exportedAtIso: String = currentIsoTimestampUtc()
+    exportedAtIso: String = currentIsoTimestampUtc(),
+    farmName: String = "",
+    ownerName: String = ""
 ): GanadoDriveBackupPayload {
     return GanadoDriveBackupPayload(
         version = 1,
         exportedAtIso = exportedAtIso,
         sourceMode = sourceMode,
+        farmName = farmName.trim(),
+        ownerName = ownerName.trim(),
         animals = animals.sortedBy { it.id }.map {
             AnimalBackupDto(
                 id = it.id,
@@ -282,6 +321,7 @@ fun buildDriveBackupPayload(
                 pesoActualKg = it.pesoActualKg,
                 fechaUltimoPeso = it.fechaUltimoPeso,
                 fechaProbableParto = it.fechaProbableParto,
+                clasificacionEngorde = it.clasificacionEngorde,
                 notas = it.notas
             )
         },
@@ -379,6 +419,7 @@ fun GanadoDriveBackupPayload.toDomainLists(): BackupDomainLists = BackupDomainLi
             pesoActualKg = it.pesoActualKg,
             fechaUltimoPeso = it.fechaUltimoPeso,
             fechaProbableParto = it.fechaProbableParto,
+            clasificacionEngorde = it.clasificacionEngorde,
             notas = it.notas
         )
     },
@@ -485,16 +526,25 @@ fun computeBackupHash(payload: GanadoDriveBackupPayload): String {
     return digest.joinToString("") { "%02x".format(it) }
 }
 
+private object DriveBackupSyncLock {
+    val mutex = Mutex()
+}
+
 class GoogleDriveBackupRepository(
     private val api: GoogleDriveApi = defaultDriveApi()
 ) {
-    suspend fun requestDriveToken(context: Context): DriveAuthOutcome {
+    suspend fun requestDriveToken(
+        context: Context,
+        preferredEmail: String = ""
+    ): DriveAuthOutcome {
         return try {
-            val authRequest = AuthorizationRequest.builder()
+            val builder = AuthorizationRequest.builder()
                 .setRequestedScopes(listOf(Scope(GOOGLE_DRIVE_FILE_SCOPE)))
-                .build()
+            if (preferredEmail.isNotBlank()) {
+                builder.setAccount(Account(preferredEmail.trim(), "com.google"))
+            }
             val result = Identity.getAuthorizationClient(context)
-                .authorize(authRequest)
+                .authorize(builder.build())
                 .await()
             val pending = result.pendingIntent
             if (result.hasResolution() && pending != null) {
@@ -511,12 +561,16 @@ class GoogleDriveBackupRepository(
             throw e
         } catch (e: Exception) {
             val raw = e.localizedMessage.orEmpty()
-            val friendly = if (raw.contains("UNREGISTERED_ON_API_CONSOLE", ignoreCase = true)) {
-                "La firma de este APK no coincide con el certificado SHA-1 registrado en Google. Descarga el APK desde AI Studio o configura DEBUG_KEYSTORE_BASE64 en GitHub Secrets."
+            val unregistered = raw.contains("UNREGISTERED_ON_API_CONSOLE", ignoreCase = true)
+            val friendly = if (unregistered) {
+                "La firma de este APK no coincide con el certificado SHA-1 registrado en Google Cloud. Usa \"Vincular archivo en Drive del dispositivo\" abajo para guardar y actualizar tu Excel directo en el Google Drive de este teléfono."
             } else {
                 raw.ifBlank { "No se pudo autorizar el acceso a Google Drive." }
             }
-            DriveAuthOutcome.Failed(friendly)
+            DriveAuthOutcome.Failed(
+                message = friendly,
+                isApiConsoleUnregistered = unregistered
+            )
         }
     }
 
@@ -530,63 +584,84 @@ class GoogleDriveBackupRepository(
                 orderBy = "modifiedTime desc",
                 pageSize = 5
             )
-            response.files.orEmpty().firstOrNull { !it.id.isNullOrBlank() }?.toBackupInfo(0)
+            response.files.orEmpty().firstOrNull { !it.id.isNullOrBlank() }?.toBackupInfo(0, DRIVE_BACKUP_FILE_NAME)
         }
     }
 
-    suspend fun uploadBackup(
-        accessToken: String,
-        payload: GanadoDriveBackupPayload
-    ): Result<DriveBackupFileInfo> = runSafely {
+    suspend fun findRemoteBackupStatus(accessToken: String): Result<DriveRemoteStatus> = runSafely {
         withContext(Dispatchers.IO) {
             val bearer = "Bearer $accessToken"
-            val folderId = findOrCreateBackupFolder(bearer)
-            val existingQuery =
-                "name = '$DRIVE_BACKUP_FILE_NAME' and '$folderId' in parents and trashed = false"
-            val existingFile = api.listFiles(
+            val jsonDto = api.listFiles(
                 bearer = bearer,
-                query = existingQuery,
+                query = "name = '$DRIVE_BACKUP_FILE_NAME' and trashed = false",
                 orderBy = "modifiedTime desc",
                 pageSize = 5
             ).files.orEmpty().firstOrNull { !it.id.isNullOrBlank() }
 
-            val payloadJson = serializeBackupPayload(payload)
-            val appProps = mapOf(
-                DRIVE_APP_PROP_KEY to DRIVE_APP_PROP_VAL,
-                "recordCount" to payload.totalRecordCount().toString()
-            )
+            val excelDto = api.listFiles(
+                bearer = bearer,
+                query = "name = '$DRIVE_EXCEL_FILE_NAME' and trashed = false",
+                orderBy = "modifiedTime desc",
+                pageSize = 5
+            ).files.orEmpty().firstOrNull { !it.id.isNullOrBlank() }
 
-            val savedDto = if (existingFile?.id != null) {
-                val metadata = DriveFileMetadataRequest(
-                    name = DRIVE_BACKUP_FILE_NAME,
-                    appProperties = appProps
+            DriveRemoteStatus(
+                jsonFile = jsonDto?.toBackupInfo(0, DRIVE_BACKUP_FILE_NAME),
+                excelFile = excelDto?.toBackupInfo(0, DRIVE_EXCEL_FILE_NAME)
+            )
+        }
+    }
+
+    suspend fun uploadFullBackup(
+        accessToken: String,
+        payload: GanadoDriveBackupPayload,
+        knownFolderId: String = "",
+        knownJsonFileId: String = "",
+        knownExcelFileId: String = ""
+    ): Result<DriveFullBackupResult> = runSafely {
+        DriveBackupSyncLock.mutex.withLock {
+            withContext(Dispatchers.IO) {
+                val bearer = "Bearer $accessToken"
+                val folderId = findOrCreateBackupFolder(bearer, knownFolderId)
+                val appProps = mapOf(
+                    DRIVE_APP_PROP_KEY to DRIVE_APP_PROP_VAL,
+                    "recordCount" to payload.totalRecordCount().toString()
                 )
-                val body = buildMultipartRelatedBody(
-                    metadataJson = sharedMoshi.adapter(DriveFileMetadataRequest::class.java).toJson(metadata),
-                    contentJson = payloadJson
-                )
-                api.updateFileMultipart(
+
+                // 1. Update in-place (or create once) JSON backup (lossless restore)
+                val payloadJson = serializeBackupPayload(payload)
+                val jsonInfo = upsertFileInFolder(
                     bearer = bearer,
-                    fileId = existingFile.id,
-                    body = body
+                    folderId = folderId,
+                    fileName = DRIVE_BACKUP_FILE_NAME,
+                    contentMime = "application/json",
+                    description = "Copia de respaldo única GanadoPro (JSON restaurable)",
+                    contentBytes = payloadJson.toByteArray(Charsets.UTF_8),
+                    appProperties = appProps,
+                    recordCount = payload.totalRecordCount(),
+                    knownFileId = knownJsonFileId
                 )
-            } else {
-                val metadata = DriveFileMetadataRequest(
-                    name = DRIVE_BACKUP_FILE_NAME,
-                    parents = listOf(folderId),
-                    appProperties = appProps
-                )
-                val body = buildMultipartRelatedBody(
-                    metadataJson = sharedMoshi.adapter(DriveFileMetadataRequest::class.java).toJson(metadata),
-                    contentJson = payloadJson
-                )
-                api.createFileMultipart(
+
+                // 2. Update in-place (or create once) the single Excel workbook (.xlsx)
+                val excelBytes = buildGanadoExcelWorkbook(payload)
+                val excelInfo = upsertFileInFolder(
                     bearer = bearer,
-                    body = body
+                    folderId = folderId,
+                    fileName = DRIVE_EXCEL_FILE_NAME,
+                    contentMime = DRIVE_EXCEL_MIME,
+                    description = "Libro único de Excel GanadoPro (actualizado automáticamente en cada respaldo)",
+                    contentBytes = excelBytes,
+                    appProperties = appProps,
+                    recordCount = payload.totalRecordCount(),
+                    knownFileId = knownExcelFileId
+                )
+
+                DriveFullBackupResult(
+                    folderId = folderId,
+                    jsonFile = jsonInfo,
+                    excelFile = excelInfo
                 )
             }
-
-            savedDto.toBackupInfo(payload.totalRecordCount())
         }
     }
 
@@ -602,15 +677,134 @@ class GoogleDriveBackupRepository(
         }
     }
 
-    private suspend fun findOrCreateBackupFolder(bearer: String): String {
+    private suspend fun upsertFileInFolder(
+        bearer: String,
+        folderId: String,
+        fileName: String,
+        contentMime: String,
+        description: String,
+        contentBytes: ByteArray,
+        appProperties: Map<String, String>,
+        recordCount: Int,
+        knownFileId: String = ""
+    ): DriveBackupFileInfo {
+        val folderQuery =
+            "name = '$fileName' and '$folderId' in parents and trashed = false"
+        val folderCandidates = api.listFiles(
+            bearer = bearer,
+            query = folderQuery,
+            orderBy = "modifiedTime desc",
+            pageSize = 20
+        ).files.orEmpty().filter { !it.id.isNullOrBlank() }
+
+        val candidates = if (folderCandidates.isNotEmpty()) {
+            folderCandidates
+        } else {
+            api.listFiles(
+                bearer = bearer,
+                query = "name = '$fileName' and trashed = false",
+                orderBy = "modifiedTime desc",
+                pageSize = 20
+            ).files.orEmpty().filter { !it.id.isNullOrBlank() }
+        }
+
+        val targetId = candidates.firstOrNull { it.id == knownFileId }?.id
+            ?: candidates.firstOrNull()?.id
+            ?: knownFileId.takeIf { it.isNotBlank() }
+
+        val savedDto = if (targetId != null) {
+            val updateMetadata = DriveFileMetadataRequest(
+                name = fileName,
+                mimeType = contentMime,
+                description = description,
+                appProperties = appProperties
+            )
+            val updateBody = buildMultipartRelatedBytesBody(
+                metadataJson = sharedMoshi.adapter(DriveFileMetadataRequest::class.java).toJson(updateMetadata),
+                contentMimeType = contentMime,
+                contentBytes = contentBytes
+            )
+            try {
+                val updated = api.updateFileMultipart(
+                    bearer = bearer,
+                    fileId = targetId,
+                    body = updateBody
+                )
+                candidates
+                    .mapNotNull { it.id }
+                    .filter { it != targetId }
+                    .forEach { dupId -> runCatching { api.trashFile(bearer = bearer, fileId = dupId) } }
+                updated
+            } catch (e: HttpException) {
+                if (e.code() == 404 && candidates.isEmpty()) {
+                    createSingleFile(
+                        bearer = bearer,
+                        folderId = folderId,
+                        fileName = fileName,
+                        contentMime = contentMime,
+                        description = description,
+                        contentBytes = contentBytes,
+                        appProperties = appProperties
+                    )
+                } else {
+                    throw e
+                }
+            }
+        } else {
+            createSingleFile(
+                bearer = bearer,
+                folderId = folderId,
+                fileName = fileName,
+                contentMime = contentMime,
+                description = description,
+                contentBytes = contentBytes,
+                appProperties = appProperties
+            )
+        }
+        return savedDto.toBackupInfo(recordCount, fileName)
+    }
+
+    private suspend fun createSingleFile(
+        bearer: String,
+        folderId: String,
+        fileName: String,
+        contentMime: String,
+        description: String,
+        contentBytes: ByteArray,
+        appProperties: Map<String, String>
+    ): DriveFileDto {
+        val metadata = DriveFileMetadataRequest(
+            name = fileName,
+            mimeType = contentMime,
+            description = description,
+            parents = listOf(folderId),
+            appProperties = appProperties
+        )
+        val body = buildMultipartRelatedBytesBody(
+            metadataJson = sharedMoshi.adapter(DriveFileMetadataRequest::class.java).toJson(metadata),
+            contentMimeType = contentMime,
+            contentBytes = contentBytes
+        )
+        return api.createFileMultipart(
+            bearer = bearer,
+            body = body
+        )
+    }
+
+    private suspend fun findOrCreateBackupFolder(
+        bearer: String,
+        knownFolderId: String = ""
+    ): String {
         val query =
             "name = '$DRIVE_BACKUP_FOLDER_NAME' and mimeType = '$DRIVE_FOLDER_MIME' and trashed = false"
-        val existing = api.listFiles(
+        val folders = api.listFiles(
             bearer = bearer,
             query = query,
             orderBy = "modifiedTime desc",
-            pageSize = 5
-        ).files.orEmpty().firstOrNull { !it.id.isNullOrBlank() }
+            pageSize = 20
+        ).files.orEmpty().filter { !it.id.isNullOrBlank() }
+
+        val existing = folders.firstOrNull { it.id == knownFolderId } ?: folders.firstOrNull()
         if (existing?.id != null) return existing.id
 
         val created = api.createFolder(
@@ -620,21 +814,24 @@ class GoogleDriveBackupRepository(
         return created.id ?: throw IllegalStateException("No se pudo crear la carpeta de respaldo en Drive.")
     }
 
-    private fun buildMultipartRelatedBody(
+    private fun buildMultipartRelatedBytesBody(
         metadataJson: String,
-        contentJson: String
+        contentMimeType: String,
+        contentBytes: ByteArray
     ): RequestBody {
         val boundary = "ganadopro_${UUID.randomUUID().toString().replace("-", "")}"
-        val bodyText = buildString {
+        val out = ByteArrayOutputStream(metadataJson.length + contentBytes.size + 512)
+        val part1Header = buildString {
             append("--").append(boundary).append("\r\n")
             append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
             append(metadataJson).append("\r\n")
             append("--").append(boundary).append("\r\n")
-            append("Content-Type: application/json; charset=UTF-8\r\n\r\n")
-            append(contentJson).append("\r\n")
-            append("--").append(boundary).append("--")
+            append("Content-Type: ").append(contentMimeType).append("\r\n\r\n")
         }
-        return bodyText.toRequestBody("multipart/related; boundary=$boundary".toMediaType())
+        out.write(part1Header.toByteArray(Charsets.UTF_8))
+        out.write(contentBytes)
+        out.write("\r\n--$boundary--".toByteArray(Charsets.UTF_8))
+        return out.toByteArray().toRequestBody("multipart/related; boundary=$boundary".toMediaType())
     }
 
     private inline fun <T> runSafely(block: () -> T): Result<T> = try {
@@ -672,10 +869,12 @@ class GoogleDriveBackupRepository(
     }
 }
 
-private fun DriveFileDto.toBackupInfo(recordCount: Int): DriveBackupFileInfo = DriveBackupFileInfo(
-    id = id.orEmpty(),
-    name = name ?: DRIVE_BACKUP_FILE_NAME,
-    modifiedTime = modifiedTime.orEmpty(),
-    sizeBytes = size?.toLongOrNull() ?: 0L,
-    recordCount = recordCount
-)
+private fun DriveFileDto.toBackupInfo(recordCount: Int, fallbackName: String): DriveBackupFileInfo =
+    DriveBackupFileInfo(
+        id = id.orEmpty(),
+        name = name ?: fallbackName,
+        modifiedTime = modifiedTime.orEmpty(),
+        sizeBytes = size?.toLongOrNull() ?: 0L,
+        recordCount = recordCount,
+        webViewLink = webViewLink.orEmpty()
+    )

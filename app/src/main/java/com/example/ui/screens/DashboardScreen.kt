@@ -88,6 +88,8 @@ import java.util.Locale
 @Composable
 fun DashboardScreen(
     rancherName: String,
+    farmName: String = "",
+    ownerName: String = "",
     kpis: HerdKpis,
     animalsState: UiState<List<Animal>>,
     vaccinationsState: UiState<List<VaccinationRecord>>,
@@ -142,20 +144,26 @@ fun DashboardScreen(
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    val greetingName = ownerName.trim().ifBlank { rancherName }
+                    val cleanFarm = farmName.trim()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         StatusBadge(
-                            label = "Hato activo • ${kpis.totalAnimals} cabezas",
+                            label = if (cleanFarm.isNotBlank()) {
+                                "$cleanFarm • ${kpis.totalAnimals} cabezas"
+                            } else {
+                                "Hato activo • ${kpis.totalAnimals} cabezas"
+                            },
                             textColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             backgroundColor = MaterialTheme.colorScheme.primaryContainer
                         )
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "Hola, $rancherName",
+                            text = "Hola, $greetingName",
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onPrimary
                         )
@@ -445,7 +453,7 @@ fun DashboardScreen(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isCalendarConnected) "Calendar" else "Sincronizar",
+                                    text = if (isCalendarConnected) "Agenda" else "Conectar",
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -521,29 +529,32 @@ fun DashboardScreen(
                     Icons.Default.Backup,
                     StatusInseminated,
                     StatusInseminatedBg,
-                    "Guardando respaldo en Google Drive..."
+                    "Subiendo libro Excel y respaldo en Drive..."
                 )
                 driveState.pendingBackup && !isOnline -> QuadrupleDrive(
                     Icons.Default.CloudOff,
                     StatusWarning,
                     StatusWarningBg,
-                    "Respaldo pendiente • Se guardará automáticamente al conectarte a internet."
+                    "Cambios pendientes • Se actualizará el archivo único al conectarse a internet."
                 )
                 driveState.isConnected && driveState.autoBackupEnabled -> QuadrupleDrive(
                     Icons.Default.CloudDone,
                     StatusHealthy,
                     StatusHealthyBg,
-                    if (driveState.lastBackupMillis > 0L) {
-                        "Respaldo automático activo (${driveState.lastBackupRecordCount} registros)"
-                    } else {
-                        "Drive conectado • Respaldo automático al conectar"
+                    when {
+                        driveState.isBackedUpToday ->
+                            "Actualizado hoy • Mismo libro Excel y respaldo (${driveState.lastBackupRecordCount} reg.)"
+                        driveState.lastBackupMillis > 0L ->
+                            "Actualización automática activa • Se sincroniza al conectar (${driveState.lastBackupRecordCount} reg.)"
+                        else ->
+                            "Drive conectado • Actualiza el archivo único al conectar a internet"
                     }
                 )
                 else -> QuadrupleDrive(
                     Icons.Default.Backup,
                     StatusInseminated,
                     StatusInseminatedBg,
-                    "Conecta tu Google Drive para respaldar toda tu información automáticamente al tener internet."
+                    "Conecta Google Drive para actualizar tu libro Excel y respaldo único al conectar."
                 )
             }
             Card(
@@ -579,7 +590,7 @@ fun DashboardScreen(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Respaldo en Google Drive",
+                            text = "Libro Excel y Respaldo Drive",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )

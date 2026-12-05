@@ -20,6 +20,16 @@ enum class AnimalCategory(val label: String) {
     }
 }
 
+enum class EngordeClassification(val label: String) {
+    PROPIOS("Propios"),
+    NEGOCIO("Negocio");
+
+    companion object {
+        fun fromRaw(raw: String): EngordeClassification =
+            entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) } ?: PROPIOS
+    }
+}
+
 enum class AnimalSex(val label: String) {
     HEMBRA("Hembra"),
     MACHO("Macho");
@@ -129,6 +139,7 @@ data class Animal(
     val arete: String = "",
     val nombre: String = "",
     val categoria: String = AnimalCategory.VACA.name,
+    val clasificacionEngorde: String = "",
     val raza: String = "",
     val sexo: String = AnimalSex.HEMBRA.name,
     val fechaRegistro: String = "",

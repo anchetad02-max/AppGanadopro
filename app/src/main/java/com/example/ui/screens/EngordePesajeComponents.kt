@@ -46,16 +46,20 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.Animal
 import com.example.model.AnimalSex
 import com.example.model.EngordeAnimalReport
+import com.example.model.EngordeClassification
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.example.model.formatAnimalLabel
@@ -112,9 +116,9 @@ fun EngordeAnimalCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
+                    val classification = EngordeClassification.fromRaw(animal.clasificacionEngorde)
                     Text(
-                        text = "Engorde • ${animal.raza} • ${AnimalSex.fromRaw(animal.sexo).label}" +
-                            if (animal.lote.isNotBlank()) " • ${animal.lote}" else "",
+                        text = "Engorde (${classification.label}) • ${animal.raza} • ${AnimalSex.fromRaw(animal.sexo).label}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -140,6 +144,12 @@ fun EngordeAnimalCard(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val classification = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+                StatusBadge(
+                    label = classification.label,
+                    textColor = if (classification == EngordeClassification.NEGOCIO) StatusWarning else StatusHealthy,
+                    backgroundColor = if (classification == EngordeClassification.NEGOCIO) StatusWarningBg else StatusHealthyBg
+                )
                 val daysLabel = report.daysSinceFirstRecord?.let { "$it d desde registro" } ?: "Sin fecha de registro"
                 StatusBadge(
                     label = daysLabel,
@@ -199,12 +209,76 @@ fun EngordeAnimalCard(
     }
 }
 
+@Composable
+fun EngordeAnimalListRow(
+    report: EngordeAnimalReport,
+    shape: RoundedCornerShape,
+    onClick: () -> Unit
+) {
+    val animal = report.animal
+    val classification = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = shape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .testTag("engorde_animal_list_row_${animal.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = formatAnimalLabel(animal.arete, animal.nombre),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val summary = buildList {
+                    add(classification.label)
+                    report.daysSinceFirstRecord?.let { add("$it d") }
+                    report.totalGainKg?.let { add(formatSignedKg(it)) }
+                    add("${report.vaccineSteps.size} vac.")
+                }.joinToString(" • ")
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = if (report.currentWeightKg > 0.0) formatKg(report.currentWeightKg) else "—",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Abrir reporte",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EngordeDetailReportSheet(
     report: EngordeAnimalReport,
     isSaving: Boolean,
     onDismiss: () -> Unit,
+    onUpdateClassification: (EngordeClassification) -> Unit,
     onSaveCheckup: (
         animal: Animal,
         existingWeightsCount: Int,
@@ -257,15 +331,38 @@ fun EngordeDetailReportSheet(
                         text = formatAnimalLabel(animal.arete, animal.nombre),
                         style = MaterialTheme.typography.headlineSmall
                     )
+                    val currentClass = EngordeClassification.fromRaw(animal.clasificacionEngorde)
                     Text(
-                        text = "Engorde • ${animal.raza} • ${AnimalSex.fromRaw(animal.sexo).label}" +
-                            if (animal.lote.isNotBlank()) " • ${animal.lote}" else "",
+                        text = "Engorde (${currentClass.label}) • ${animal.raza} • ${AnimalSex.fromRaw(animal.sexo).label}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Cerrar")
+                }
+            }
+
+            // Classification Selector (Propios / Negocio)
+            val activeClass = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Clasificación:",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                EngordeClassification.entries.forEach { cls ->
+                    FilterChip(
+                        selected = activeClass == cls,
+                        enabled = !isSaving,
+                        onClick = { onUpdateClassification(cls) },
+                        label = { Text(cls.label) },
+                        modifier = Modifier.testTag("engorde_detail_class_${cls.name.lowercase()}")
+                    )
                 }
             }
 

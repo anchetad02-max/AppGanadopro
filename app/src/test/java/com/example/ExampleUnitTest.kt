@@ -17,6 +17,47 @@ import com.example.model.daysBetweenIsoUtc
 import com.example.model.formatAnimalLabel
 import com.example.ui.components.addDaysIso
 
+import com.example.drive.DRIVE_BACKUP_FILE_NAME
+import com.example.drive.DRIVE_EXCEL_FILE_NAME
+import com.example.drive.DriveCreateFolderRequest
+import com.example.drive.DriveFileDto
+import com.example.drive.DriveFilesListResponse
+import com.example.drive.DriveTrashRequest
+import com.example.drive.GoogleDriveApi
+import com.example.drive.GoogleDriveBackupRepository
+import com.example.drive.buildDriveBackupPayload
+import com.example.drive.buildGanadoExcelWorkbook
+import com.example.drive.shouldRunAutoBackupOnChangeOrConnect
+import com.example.drive.shouldRunDailyAutoBackup
+import com.example.calendar.DeviceCalendarAccount
+import com.example.calendar.appendGanadoProMarker
+import com.example.calendar.extractGanadoProKeyFromMetadata
+import com.example.calendar.isoDateToUtcMidnightMillis
+import com.example.calendar.millisToIsoDate
+import com.example.calendar.resolvePreferredDeviceCalendar
+import com.example.data.buildHeaderDisplayTitle
+import com.example.data.buildHeaderSubtitle
+import com.example.model.CalvingRecord
+import com.example.model.CalvingType
+import com.example.model.CalfSex
+import com.example.model.EngordeClassification
+import com.example.model.InseminationRecord
+import com.example.model.PregnancyRecord
+import com.example.model.ServiceType
+import com.example.model.buildAnimalDetailedReport
+import com.example.model.filterEngordeAnimals
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import java.io.ByteArrayInputStream
+import java.util.zip.ZipInputStream
+import javax.xml.parsers.DocumentBuilderFactory
+
 class ExampleUnitTest {
     @Test
     fun enumFallbacksHandleUnknownValuesSafely() {
@@ -131,5 +172,605 @@ class ExampleUnitTest {
         assertEquals("Fiebre Aftosa", report.vaccineSteps[0].record.vacuna)
         assertEquals(15L, report.vaccineSteps[0].daysSinceFirstRecord)
         assertEquals(34L, daysBetweenIsoUtc("2026-11-01", "2026-12-05"))
+    }
+
+    @Test
+    fun excelWorkbookContainsAllSevenValidXmlSheetsAndData() {
+        val animals = listOf(
+            Animal(
+                id = "a1",
+                arete = "ENG-01 & Toro",
+                nombre = "ENG-01 & Toro",
+                categoria = AnimalCategory.ENGORDE.name,
+                clasificacionEngorde = EngordeClassification.NEGOCIO.name,
+                raza = "Brahman <Puro>",
+                sexo = AnimalSex.MACHO.name,
+                fechaRegistro = "2026-11-01",
+                pesoActualKg = 345.5,
+                fechaUltimoPeso = "2026-12-01"
+            ),
+            Animal(
+                id = "a2",
+                arete = "Maravilla",
+                nombre = "Maravilla",
+                categoria = AnimalCategory.VACA.name,
+                raza = "Holstein",
+                sexo = AnimalSex.HEMBRA.name
+            )
+        )
+        val weights = listOf(
+            WeightRecord(
+                id = "w1",
+                animalId = "a1",
+                animalArete = "ENG-01 & Toro",
+                animalNombre = "ENG-01 & Toro",
+                pesoKg = 300.0,
+                fechaPesaje = "2026-11-01",
+                notas = INITIAL_ENGORDE_WEIGHT_NOTE
+            ),
+            WeightRecord(
+                id = "w2",
+                animalId = "a1",
+                animalArete = "ENG-01 & Toro",
+                animalNombre = "ENG-01 & Toro",
+                pesoKg = 345.5,
+                fechaPesaje = "2026-12-01"
+            )
+        )
+        val vaccinations = listOf(
+            VaccinationRecord(
+                id = "v1",
+                animalId = "a1",
+                animalArete = "ENG-01 & Toro",
+                animalNombre = "ENG-01 & Toro",
+                vacuna = "Aftosa",
+                dosis = "5 ml",
+                fechaAplicacion = "2026-11-10"
+            )
+        )
+        val inseminations = listOf(
+            InseminationRecord(
+                id = "i1",
+                vacaId = "a2",
+                vacaArete = "Maravilla",
+                vacaNombre = "Maravilla",
+                fechaInseminacion = "2026-10-01",
+                tipoServicio = ServiceType.ARTIFICIAL.name,
+                toroRaza = "Holstein Elite",
+                resultado = InseminationResult.POSITIVA.name
+            )
+        )
+        val pregnancies = listOf(
+            PregnancyRecord(
+                id = "p1",
+                vacaId = "a2",
+                vacaArete = "Maravilla",
+                vacaNombre = "Maravilla",
+                fechaConfirmacion = "2026-11-15",
+                fechaProbableParto = "2027-07-10",
+                mesesGestacion = 2L,
+                estado = PregnancyStatus.ACTIVA.name
+            )
+        )
+        val calvings = listOf(
+            CalvingRecord(
+                id = "c1",
+                vacaId = "a2",
+                vacaArete = "Maravilla",
+                vacaNombre = "Maravilla",
+                fechaParto = "2025-09-01",
+                estadoParto = CalvingStatus.COMPLETADO.name,
+                tipoParto = CalvingType.NORMAL.name,
+                criasVivas = 1L,
+                sexoCria = CalfSex.HEMBRA.name,
+                pesoCriaKg = 34.5
+            )
+        )
+
+        val payload = buildDriveBackupPayload(
+            animals = animals,
+            vaccinations = vaccinations,
+            weights = weights,
+            inseminations = inseminations,
+            pregnancies = pregnancies,
+            calvings = calvings,
+            sourceMode = "cloud"
+        )
+        val xlsxBytes = buildGanadoExcelWorkbook(payload, generatedDateDisplay = "05/12/2026 07:00")
+        assertTrue(xlsxBytes.isNotEmpty())
+
+        val entries = mutableMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(xlsxBytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                entries[entry.name] = zip.readBytes()
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+
+        val expectedEntries = listOf(
+            "[Content_Types].xml",
+            "_rels/.rels",
+            "xl/workbook.xml",
+            "xl/_rels/workbook.xml.rels",
+            "xl/styles.xml",
+            "xl/worksheets/sheet1.xml",
+            "xl/worksheets/sheet2.xml",
+            "xl/worksheets/sheet3.xml",
+            "xl/worksheets/sheet4.xml",
+            "xl/worksheets/sheet5.xml",
+            "xl/worksheets/sheet6.xml",
+            "xl/worksheets/sheet7.xml"
+        )
+        expectedEntries.forEach { name ->
+            assertTrue("Missing zip entry: $name", entries.containsKey(name))
+        }
+
+        val docBuilder = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder()
+        entries.forEach { (name, data) ->
+            val doc = docBuilder.parse(ByteArrayInputStream(data))
+            assertTrue("Empty XML document: $name", doc.documentElement.tagName.isNotBlank())
+        }
+
+        val workbookXml = entries.getValue("xl/workbook.xml").toString(Charsets.UTF_8)
+        listOf("Resumen", "Inventario", "Engorde y Pesajes", "Vacunaciones", "Inseminaciones", "Preñez", "Partos")
+            .forEach { sheetName ->
+                assertTrue("Missing sheet $sheetName", workbookXml.contains(sheetName))
+            }
+
+        val stylesXml = entries.getValue("xl/styles.xml").toString(Charsets.UTF_8)
+        assertTrue("Excel theme should use blue palette", stylesXml.contains("0F4C81"))
+        assertFalse("Excel theme should not contain legacy green", stylesXml.contains("1B5E20"))
+
+        val summarySheetXml = entries.getValue("xl/worksheets/sheet1.xml").toString(Charsets.UTF_8)
+        assertTrue(summarySheetXml.contains("Engorde: Negocio"))
+
+        val inventorySheetXml = entries.getValue("xl/worksheets/sheet2.xml").toString(Charsets.UTF_8)
+        assertTrue(inventorySheetXml.contains("Clasificación Engorde"))
+        assertTrue(inventorySheetXml.contains("Negocio"))
+        assertFalse("Lote / Potrero column must be removed", inventorySheetXml.contains("Lote / Potrero"))
+        assertFalse("Estado Salud column must be removed", inventorySheetXml.contains("Estado Salud"))
+
+        val weightsSheetXml = entries.getValue("xl/worksheets/sheet3.xml").toString(Charsets.UTF_8)
+        assertTrue(weightsSheetXml.contains("ENG-01 &amp; Toro"))
+        assertTrue(weightsSheetXml.contains("Negocio"))
+        assertTrue(weightsSheetXml.contains("45.5"))
+    }
+
+    @Test
+    fun dailyAutoBackupRuleRunsOncePerDayOnConnection() {
+        assertFalse(
+            shouldRunDailyAutoBackup(
+                todayIso = "2026-12-05",
+                lastBackupDate = "",
+                pendingBackup = false,
+                hasRecordsOrHistory = true,
+                isConnected = true,
+                autoBackupEnabled = true,
+                isOnline = false
+            )
+        )
+        assertFalse(
+            shouldRunDailyAutoBackup(
+                todayIso = "2026-12-05",
+                lastBackupDate = "2026-12-05",
+                pendingBackup = false,
+                hasRecordsOrHistory = true,
+                isConnected = true,
+                autoBackupEnabled = true,
+                isOnline = true
+            )
+        )
+        assertTrue(
+            shouldRunDailyAutoBackup(
+                todayIso = "2026-12-05",
+                lastBackupDate = "2026-12-04",
+                pendingBackup = false,
+                hasRecordsOrHistory = true,
+                isConnected = true,
+                autoBackupEnabled = true,
+                isOnline = true
+            )
+        )
+        assertTrue(
+            shouldRunDailyAutoBackup(
+                todayIso = "2026-12-05",
+                lastBackupDate = "2026-12-05",
+                pendingBackup = true,
+                hasRecordsOrHistory = true,
+                isConnected = true,
+                autoBackupEnabled = true,
+                isOnline = true
+            )
+        )
+    }
+
+    @Test
+    fun autoBackupOnChangeOrConnectTriggersWhenDataChangesSameDay() {
+        assertFalse(
+            shouldRunAutoBackupOnChangeOrConnect(
+                todayIso = "2026-12-05",
+                lastBackupDate = "2026-12-05",
+                lastPayloadHash = "hash_v1",
+                currentPayloadHash = "hash_v2",
+                pendingBackup = false,
+                hasRecordsOrHistory = true,
+                isConnected = true,
+                autoBackupEnabled = true,
+                isOnline = false
+            )
+        )
+        assertFalse(
+            shouldRunAutoBackupOnChangeOrConnect(
+                todayIso = "2026-12-05",
+                lastBackupDate = "2026-12-05",
+                lastPayloadHash = "hash_v1",
+                currentPayloadHash = "hash_v1",
+                pendingBackup = false,
+                hasRecordsOrHistory = true,
+                isConnected = true,
+                autoBackupEnabled = true,
+                isOnline = true
+            )
+        )
+        assertTrue(
+            shouldRunAutoBackupOnChangeOrConnect(
+                todayIso = "2026-12-05",
+                lastBackupDate = "2026-12-05",
+                lastPayloadHash = "hash_v1",
+                currentPayloadHash = "hash_v2",
+                pendingBackup = false,
+                hasRecordsOrHistory = true,
+                isConnected = true,
+                autoBackupEnabled = true,
+                isOnline = true
+            )
+        )
+        assertTrue(
+            shouldRunAutoBackupOnChangeOrConnect(
+                todayIso = "2026-12-05",
+                lastBackupDate = "2026-12-04",
+                lastPayloadHash = "hash_v1",
+                currentPayloadHash = "hash_v1",
+                pendingBackup = false,
+                hasRecordsOrHistory = true,
+                isConnected = true,
+                autoBackupEnabled = true,
+                isOnline = true
+            )
+        )
+    }
+
+    @Test
+    fun detailedAnimalReportComputesPercentagesAndGatingBySex() {
+        val cow = Animal(
+            id = "vaca_1",
+            arete = "Maravilla",
+            nombre = "Maravilla",
+            categoria = AnimalCategory.VACA.name,
+            sexo = AnimalSex.HEMBRA.name
+        )
+        val bull = Animal(
+            id = "toro_1",
+            arete = "Relámpago",
+            nombre = "Relámpago",
+            categoria = AnimalCategory.TORO.name,
+            sexo = AnimalSex.MACHO.name
+        )
+        val vaccines = listOf(
+            VaccinationRecord(id = "v1", animalId = "vaca_1", vacuna = "Aftosa", fechaAplicacion = "2026-10-01", proximaDosis = "2027-04-01"),
+            VaccinationRecord(id = "v2", animalId = "vaca_1", vacuna = "Aftosa", fechaAplicacion = "2026-11-01", proximaDosis = "2026-12-10"),
+            VaccinationRecord(id = "v3", animalId = "vaca_1", vacuna = "Rabia", fechaAplicacion = "2026-11-15", proximaDosis = ""),
+            VaccinationRecord(id = "v4", animalId = "toro_1", vacuna = "Aftosa", fechaAplicacion = "2026-11-01", proximaDosis = "2027-05-01")
+        )
+        val inseminations = listOf(
+            InseminationRecord(id = "i1", vacaId = "vaca_1", tipoServicio = ServiceType.ARTIFICIAL.name, resultado = InseminationResult.POSITIVA.name),
+            InseminationRecord(id = "i2", vacaId = "vaca_1", tipoServicio = ServiceType.ARTIFICIAL.name, resultado = InseminationResult.NEGATIVA.name),
+            InseminationRecord(id = "i3", vacaId = "vaca_1", tipoServicio = ServiceType.MONTA_NATURAL.name, resultado = InseminationResult.POSITIVA.name),
+            InseminationRecord(id = "i4", vacaId = "vaca_1", tipoServicio = ServiceType.ARTIFICIAL.name, resultado = InseminationResult.PENDIENTE.name)
+        )
+        val pregnancies = listOf(
+            PregnancyRecord(id = "p1", vacaId = "vaca_1", mesesGestacion = 6L, estado = PregnancyStatus.ACTIVA.name),
+            PregnancyRecord(id = "p2", vacaId = "vaca_1", mesesGestacion = 9L, estado = PregnancyStatus.FINALIZADA.name)
+        )
+        val calvings = listOf(
+            CalvingRecord(id = "c1", vacaId = "vaca_1", estadoParto = CalvingStatus.COMPLETADO.name, tipoParto = CalvingType.NORMAL.name, criasVivas = 1L, sexoCria = CalfSex.HEMBRA.name, pesoCriaKg = 34.0),
+            CalvingRecord(id = "c2", vacaId = "vaca_1", estadoParto = CalvingStatus.ASISTIDO.name, tipoParto = CalvingType.DISTOCICO.name, criasVivas = 1L, sexoCria = CalfSex.MACHO.name, pesoCriaKg = 38.0)
+        )
+
+        val femaleReport = buildAnimalDetailedReport(
+            animal = cow,
+            vaccinations = vaccines,
+            inseminations = inseminations,
+            pregnancies = pregnancies,
+            calvings = calvings,
+            referenceDateIso = "2026-12-05"
+        )
+        assertTrue(femaleReport.isFemale)
+        assertEquals(3, femaleReport.vaccinationReport.totalDoses)
+        assertEquals(33.33, femaleReport.vaccinationReport.upToDatePercent, 0.1)
+        assertEquals(33.33, femaleReport.vaccinationReport.dueOrOverduePercent, 0.1)
+        assertEquals(33.33, femaleReport.vaccinationReport.noBoosterPercent, 0.1)
+        assertEquals(66.67, femaleReport.vaccinationReport.cleanCompliancePercent, 0.1)
+        assertEquals("Aftosa", femaleReport.vaccinationReport.vaccineTypeBreakdown[0].label)
+        assertEquals(66.67, femaleReport.vaccinationReport.vaccineTypeBreakdown[0].percent, 0.1)
+
+        val insemRep = femaleReport.inseminationReport!!
+        assertEquals(4, insemRep.totalAttempts)
+        assertEquals(50.0, insemRep.positivePercentOfTotal, 0.01)
+        assertEquals(25.0, insemRep.failedPercentOfTotal, 0.01)
+        assertEquals(25.0, insemRep.pendingPercentOfTotal, 0.01)
+        assertEquals(66.67, insemRep.effectivenessPercent, 0.1)
+        assertEquals(75.0, insemRep.artificialPercent, 0.01)
+        assertEquals(25.0, insemRep.naturalPercent, 0.01)
+
+        val pregRep = femaleReport.pregnancyReport!!
+        assertEquals(2, pregRep.totalPregnancies)
+        assertEquals(50.0, pregRep.activePercent, 0.01)
+        assertEquals(50.0, pregRep.completedPercent, 0.01)
+        assertEquals(66.67, pregRep.currentGestationPercent, 0.1)
+
+        val calvRep = femaleReport.calvingReport!!
+        assertEquals(2, calvRep.totalCalvings)
+        assertEquals(50.0, calvRep.normalTypePercent, 0.01)
+        assertEquals(50.0, calvRep.dystocicPercent, 0.01)
+        assertEquals(50.0, calvRep.femaleCalvesPercent, 0.01)
+        assertEquals(50.0, calvRep.maleCalvesPercent, 0.01)
+        assertEquals(36.0, calvRep.avgBirthWeightKg!!, 0.01)
+
+        val maleReport = buildAnimalDetailedReport(
+            animal = bull,
+            vaccinations = vaccines,
+            inseminations = inseminations,
+            pregnancies = pregnancies,
+            calvings = calvings,
+            referenceDateIso = "2026-12-05"
+        )
+        assertFalse(maleReport.isFemale)
+        assertEquals(1, maleReport.vaccinationReport.totalDoses)
+        assertEquals(100.0, maleReport.vaccinationReport.upToDatePercent, 0.01)
+        assertNull(maleReport.inseminationReport)
+        assertNull(maleReport.pregnancyReport)
+        assertNull(maleReport.calvingReport)
+    }
+
+    @Test
+    fun engordeClassificationResolvesAndFiltersWithSearchQuery() {
+        assertEquals(EngordeClassification.NEGOCIO, EngordeClassification.fromRaw("NEGOCIO"))
+        assertEquals(EngordeClassification.PROPIOS, EngordeClassification.fromRaw("PROPIOS"))
+        assertEquals(EngordeClassification.PROPIOS, EngordeClassification.fromRaw(""))
+
+        val animals = listOf(
+            Animal(
+                id = "e1",
+                arete = "Pinto 10",
+                nombre = "Pinto 10",
+                categoria = AnimalCategory.ENGORDE.name,
+                clasificacionEngorde = EngordeClassification.NEGOCIO.name,
+                raza = "Brahman"
+            ),
+            Animal(
+                id = "e2",
+                arete = "Toro 20",
+                nombre = "Toro 20",
+                categoria = AnimalCategory.ENGORDE.name,
+                clasificacionEngorde = EngordeClassification.PROPIOS.name,
+                raza = "Nelore"
+            ),
+            Animal(
+                id = "e3",
+                arete = "Novillo 30",
+                nombre = "Novillo 30",
+                categoria = AnimalCategory.ENGORDE.name,
+                clasificacionEngorde = "",
+                raza = "Simmental"
+            ),
+            Animal(
+                id = "v1",
+                arete = "Maravilla",
+                nombre = "Maravilla",
+                categoria = AnimalCategory.VACA.name,
+                clasificacionEngorde = EngordeClassification.NEGOCIO.name
+            )
+        )
+
+        assertEquals(listOf("e1", "e2", "e3"), filterEngordeAnimals(animals, null, "").map { it.id })
+        assertEquals(listOf("e1"), filterEngordeAnimals(animals, EngordeClassification.NEGOCIO, "").map { it.id })
+        assertEquals(listOf("e2", "e3"), filterEngordeAnimals(animals, EngordeClassification.PROPIOS, "").map { it.id })
+        assertEquals(listOf("e1"), filterEngordeAnimals(animals, null, "negocio").map { it.id })
+        assertEquals(listOf("e1"), filterEngordeAnimals(animals, null, "negocio pinto").map { it.id })
+        assertEquals(listOf("e2"), filterEngordeAnimals(animals, EngordeClassification.PROPIOS, "nelore").map { it.id })
+    }
+
+    @Test
+    fun driveUploadUpdatesSingleExcelBookInPlaceAndTrashesDuplicates() = runBlocking {
+        val updatedIds = mutableListOf<String>()
+        val createdNames = mutableListOf<String>()
+        val trashedIds = mutableListOf<String>()
+
+        val fakeApi = object : GoogleDriveApi {
+            override suspend fun listFiles(
+                bearer: String,
+                query: String,
+                spaces: String,
+                fields: String,
+                orderBy: String?,
+                pageSize: Int
+            ): DriveFilesListResponse {
+                return when {
+                    query.contains("vnd.google-apps.folder") -> DriveFilesListResponse(
+                        files = listOf(DriveFileDto(id = "folder_1", name = "GanadoPro Respaldos"))
+                    )
+                    query.contains(DRIVE_BACKUP_FILE_NAME) -> DriveFilesListResponse(
+                        files = listOf(DriveFileDto(id = "json_1", name = DRIVE_BACKUP_FILE_NAME))
+                    )
+                    query.contains(DRIVE_EXCEL_FILE_NAME) -> DriveFilesListResponse(
+                        files = listOf(
+                            DriveFileDto(id = "excel_keep", name = DRIVE_EXCEL_FILE_NAME),
+                            DriveFileDto(id = "excel_dup_old", name = DRIVE_EXCEL_FILE_NAME)
+                        )
+                    )
+                    else -> DriveFilesListResponse(files = emptyList())
+                }
+            }
+
+            override suspend fun createFolder(
+                bearer: String,
+                fields: String,
+                body: DriveCreateFolderRequest
+            ): DriveFileDto = DriveFileDto(id = "folder_1", name = body.name)
+
+            override suspend fun createFileMultipart(
+                bearer: String,
+                uploadType: String,
+                fields: String,
+                body: RequestBody
+            ): DriveFileDto {
+                createdNames += "created"
+                return DriveFileDto(id = "created_id", name = DRIVE_EXCEL_FILE_NAME)
+            }
+
+            override suspend fun updateFileMultipart(
+                bearer: String,
+                fileId: String,
+                uploadType: String,
+                fields: String,
+                body: RequestBody
+            ): DriveFileDto {
+                updatedIds += fileId
+                val name = if (fileId == "json_1") DRIVE_BACKUP_FILE_NAME else DRIVE_EXCEL_FILE_NAME
+                return DriveFileDto(id = fileId, name = name)
+            }
+
+            override suspend fun downloadFileMedia(
+                bearer: String,
+                fileId: String,
+                alt: String
+            ): ResponseBody = "{}".toResponseBody("application/json".toMediaType())
+
+            override suspend fun trashFile(
+                bearer: String,
+                fileId: String,
+                body: DriveTrashRequest
+            ): DriveFileDto {
+                trashedIds += fileId
+                return DriveFileDto(id = fileId)
+            }
+        }
+
+        val repo = GoogleDriveBackupRepository(api = fakeApi)
+        val payload = buildDriveBackupPayload(
+            animals = listOf(Animal(id = "a1", arete = "Toro", nombre = "Toro", categoria = "ENGORDE")),
+            vaccinations = emptyList(),
+            weights = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            sourceMode = "local"
+        )
+
+        val result = repo.uploadFullBackup(
+            accessToken = "fake_token",
+            payload = payload,
+            knownFolderId = "folder_1",
+            knownJsonFileId = "json_1",
+            knownExcelFileId = "excel_keep"
+        ).getOrThrow()
+
+        assertEquals("folder_1", result.folderId)
+        assertEquals("excel_keep", result.excelFile.id)
+        assertTrue("No new Excel files should be created when one already exists", createdNames.isEmpty())
+        assertEquals(listOf("json_1", "excel_keep"), updatedIds)
+        assertEquals(listOf("excel_dup_old"), trashedIds)
+    }
+
+    @Test
+    fun farmHeaderDisplayAndExcelIncludeFarmAndOwner() {
+        assertEquals("GanadoPro", buildHeaderDisplayTitle("   ", "GanadoPro"))
+        assertEquals("Hacienda El Porvenir", buildHeaderDisplayTitle("  Hacienda El Porvenir ", "GanadoPro"))
+        assertEquals("Resumen", buildHeaderSubtitle("", "Resumen"))
+        assertEquals("Carlos Mendoza • Inventario", buildHeaderSubtitle(" Carlos Mendoza ", "Inventario"))
+
+        val payload = buildDriveBackupPayload(
+            animals = emptyList(),
+            vaccinations = emptyList(),
+            weights = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            sourceMode = "local",
+            farmName = "Finca La Esperanza",
+            ownerName = "Luis Rojas"
+        )
+        val xlsxBytes = buildGanadoExcelWorkbook(payload, generatedDateDisplay = "05/12/2026 08:00")
+        val entries = mutableMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(xlsxBytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                entries[entry.name] = zip.readBytes()
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        val summaryXml = entries.getValue("xl/worksheets/sheet1.xml").toString(Charsets.UTF_8)
+        assertTrue(summaryXml.contains("Finca La Esperanza"))
+        assertTrue(summaryXml.contains("Luis Rojas"))
+    }
+
+    @Test
+    fun deviceCalendarHelpersParseKeysAndSelectPreferredAccount() {
+        val desc = appendGanadoProMarker("Parto probable vaca Maravilla", "preg_42")
+        assertEquals("preg_42", extractGanadoProKeyFromMetadata(desc, null))
+        assertEquals("vacc_9", extractGanadoProKeyFromMetadata("sin marcador", "ganadopro://agenda/vacc_9"))
+
+        val utcMidnight = isoDateToUtcMidnightMillis("2026-12-15")!!
+        assertEquals("2026-12-15", millisToIsoDate(utcMidnight, isAllDay = true))
+
+        val localCal = DeviceCalendarAccount(
+            id = 1L,
+            displayName = "Calendario del teléfono",
+            accountName = "local",
+            accountType = "LOCAL",
+            isPrimary = false,
+            isGoogleAccount = false
+        )
+        val googlePrimary = DeviceCalendarAccount(
+            id = 2L,
+            displayName = "Personal",
+            accountName = "finca@gmail.com",
+            accountType = "com.google",
+            isPrimary = true,
+            isGoogleAccount = true
+        )
+        val googleSecondary = DeviceCalendarAccount(
+            id = 3L,
+            displayName = "Trabajo",
+            accountName = "otro@gmail.com",
+            accountType = "com.google",
+            isPrimary = false,
+            isGoogleAccount = true
+        )
+
+        val resolvedDefault = resolvePreferredDeviceCalendar(
+            calendars = listOf(localCal, googleSecondary, googlePrimary),
+            preferredEmail = "",
+            savedCalendarId = -1L
+        )
+        assertEquals(2L, resolvedDefault?.id)
+
+        val resolvedByEmail = resolvePreferredDeviceCalendar(
+            calendars = listOf(localCal, googlePrimary, googleSecondary),
+            preferredEmail = "otro@gmail.com",
+            savedCalendarId = -1L
+        )
+        assertEquals(3L, resolvedByEmail?.id)
+
+        val resolvedSaved = resolvePreferredDeviceCalendar(
+            calendars = listOf(localCal, googlePrimary, googleSecondary),
+            preferredEmail = "otro@gmail.com",
+            savedCalendarId = 1L
+        )
+        assertEquals(1L, resolvedSaved?.id)
     }
 }

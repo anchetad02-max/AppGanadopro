@@ -21,8 +21,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -37,6 +39,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -64,12 +69,12 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Animal
 import com.example.model.CalvingStatus
-import com.example.model.HealthStatus
 import com.example.model.InseminationResult
 import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
 import com.example.model.WeightRecord
 import com.example.model.formatAnimalLabel
+import com.example.viewmodel.RecordDisplayMode
 import com.example.ui.theme.StatusCalving
 import com.example.ui.theme.StatusCalvingBg
 import com.example.ui.theme.StatusHealthy
@@ -146,14 +151,44 @@ fun StatusBadge(
 }
 
 @Composable
-fun HealthBadge(statusRaw: String, modifier: Modifier = Modifier) {
-    val status = HealthStatus.fromRaw(statusRaw)
-    val (fg, bg) = when (status) {
-        HealthStatus.SANO -> StatusHealthy to StatusHealthyBg
-        HealthStatus.OBSERVACION -> StatusWarning to StatusWarningBg
-        HealthStatus.TRATAMIENTO -> StatusUrgent to StatusUrgentBg
+fun RecordDisplayModeToggle(
+    mode: RecordDisplayMode,
+    onModeChange: (RecordDisplayMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SingleChoiceSegmentedButtonRow(modifier = modifier) {
+        RecordDisplayMode.entries.forEachIndexed { index, option ->
+            val icon = if (option == RecordDisplayMode.TARJETAS) {
+                Icons.Default.ViewAgenda
+            } else {
+                Icons.AutoMirrored.Filled.FormatListBulleted
+            }
+            SegmentedButton(
+                selected = mode == option,
+                onClick = { onModeChange(option) },
+                shape = SegmentedButtonDefaults.itemShape(
+                    index = index,
+                    count = RecordDisplayMode.entries.size
+                ),
+                icon = {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("display_mode_${option.name.lowercase()}")
+            ) {
+                Text(
+                    text = option.label,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
     }
-    StatusBadge(label = status.label, textColor = fg, backgroundColor = bg, modifier = modifier)
 }
 
 @Composable

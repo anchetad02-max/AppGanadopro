@@ -9,6 +9,7 @@ import com.example.drive.toDomainLists
 import com.example.model.Animal
 import com.example.model.AnimalCategory
 import com.example.model.CalvingRecord
+import com.example.model.EngordeClassification
 import com.example.model.INITIAL_ENGORDE_WEIGHT_NOTE
 import com.example.model.todayIsoDateUtc
 import com.example.model.CalvingStatus
@@ -38,6 +39,16 @@ sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
     data class Error(val message: String) : UiState<Nothing>
+}
+
+enum class RecordDisplayMode(val label: String) {
+    TARJETAS("Tarjetas"),
+    LISTA("Lista");
+
+    companion object {
+        fun fromRaw(raw: String?): RecordDisplayMode =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: TARJETAS
+    }
 }
 
 data class HerdKpis(
@@ -121,6 +132,9 @@ class GanadoViewModel(
     private val _selectedCategory = MutableStateFlow<AnimalCategory?>(null)
     val selectedCategory: StateFlow<AnimalCategory?> = _selectedCategory.asStateFlow()
 
+    private val _displayMode = MutableStateFlow(RecordDisplayMode.TARJETAS)
+    val displayMode: StateFlow<RecordDisplayMode> = _displayMode.asStateFlow()
+
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
 
@@ -180,6 +194,10 @@ class GanadoViewModel(
         _selectedCategory.value = category
     }
 
+    fun setDisplayMode(mode: RecordDisplayMode) {
+        _displayMode.value = mode
+    }
+
     fun clearFeedback() {
         _feedbackMessage.value = null
     }
@@ -221,6 +239,27 @@ class GanadoViewModel(
             }.onFailure { err ->
                 _isSaving.value = false
                 _feedbackMessage.value = err.localizedMessage ?: "Error al guardar el animal"
+            }
+        }
+    }
+
+    fun updateEngordeClassification(
+        animal: Animal,
+        classification: EngordeClassification
+    ) {
+        if (EngordeClassification.fromRaw(animal.clasificacionEngorde) == classification &&
+            animal.clasificacionEngorde == classification.name
+        ) {
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.saveAnimal(animal.copy(clasificacionEngorde = classification.name))
+            _isSaving.value = false
+            res.onSuccess {
+                _feedbackMessage.value = "Clasificación actualizada a ${classification.label}"
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al actualizar clasificación"
             }
         }
     }

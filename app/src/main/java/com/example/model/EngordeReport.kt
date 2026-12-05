@@ -144,3 +144,24 @@ fun buildEngordeAnimalReport(
 }
 
 const val INITIAL_ENGORDE_WEIGHT_NOTE = "Peso inicial de registro"
+
+fun filterEngordeAnimals(
+    animals: List<Animal>,
+    classification: EngordeClassification?,
+    query: String
+): List<Animal> {
+    val engordeOnly = animals.filter { it.categoria == AnimalCategory.ENGORDE.name }
+    val byClass = if (classification == null) {
+        engordeOnly
+    } else {
+        engordeOnly.filter { EngordeClassification.fromRaw(it.clasificacionEngorde) == classification }
+    }
+    val tokens = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (tokens.isEmpty()) return byClass
+    return byClass.filter { animal ->
+        val cls = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+        val haystack = "${animal.arete} ${animal.nombre} ${animal.raza} ${cls.label} ${cls.name}"
+        tokens.all { token -> haystack.contains(token, ignoreCase = true) }
+    }
+}
+

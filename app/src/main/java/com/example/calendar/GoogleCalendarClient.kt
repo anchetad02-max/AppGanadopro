@@ -1,5 +1,6 @@
 package com.example.calendar
 
+import android.accounts.Account
 import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -72,7 +73,8 @@ data class CalendarEventUi(
     val isAllDay: Boolean,
     val description: String,
     val isFromGanadoPro: Boolean,
-    val ganadoProKey: String?
+    val ganadoProKey: String?,
+    val sourceLabel: String = "Google Calendar"
 )
 
 data class CalendarSyncSummary(
@@ -259,13 +261,18 @@ fun buildHerdAgendaEvents(
 class GoogleCalendarRepository(
     private val api: GoogleCalendarApi = defaultCalendarApi()
 ) {
-    suspend fun requestCalendarToken(context: Context): CalendarAuthOutcome {
+    suspend fun requestCalendarToken(
+        context: Context,
+        preferredEmail: String = ""
+    ): CalendarAuthOutcome {
         return try {
-            val authRequest = AuthorizationRequest.builder()
+            val builder = AuthorizationRequest.builder()
                 .setRequestedScopes(listOf(Scope(GOOGLE_CALENDAR_EVENTS_SCOPE)))
-                .build()
+            if (preferredEmail.isNotBlank()) {
+                builder.setAccount(Account(preferredEmail.trim(), "com.google"))
+            }
             val result = Identity.getAuthorizationClient(context)
-                .authorize(authRequest)
+                .authorize(builder.build())
                 .await()
             val pending = result.pendingIntent
             if (result.hasResolution() && pending != null) {
@@ -283,7 +290,7 @@ class GoogleCalendarRepository(
         } catch (e: Exception) {
             val raw = e.localizedMessage.orEmpty()
             val friendly = if (raw.contains("UNREGISTERED_ON_API_CONSOLE", ignoreCase = true)) {
-                "La firma de este APK no coincide con el certificado SHA-1 registrado en Google. Descarga el APK desde AI Studio o configura DEBUG_KEYSTORE_BASE64 en GitHub Secrets."
+                "La firma de este APK no coincide con el certificado SHA-1 de Google Cloud. Usa la opción \"Conectar calendario del teléfono\" arriba, que funciona directo con la cuenta del dispositivo sin necesidad de SHA-1."
             } else {
                 raw.ifBlank { "No se pudo autorizar el acceso a Google Calendar." }
             }

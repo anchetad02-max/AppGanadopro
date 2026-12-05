@@ -12,6 +12,11 @@
           "type": "string",
           "enum": ["VACA", "NOVILLA", "TERNERO", "TORO", "TORETE", "ENGORDE"]
         },
+        "clasificacionEngorde": {
+          "type": "string",
+          "enum": ["", "PROPIOS", "NEGOCIO"],
+          "description": "Fattening classification (Propios or Negocio)"
+        },
         "raza": { "type": "string", "description": "Cattle breed" },
         "sexo": {
           "type": "string",

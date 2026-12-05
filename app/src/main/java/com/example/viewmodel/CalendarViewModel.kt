@@ -7,9 +7,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.calendar.CalendarAuthOutcome
 import com.example.calendar.CalendarEventUi
+import com.example.calendar.DeviceCalendarAccount
+import com.example.calendar.DeviceCalendarRepository
 import com.example.calendar.GoogleCalendarRepository
 import com.example.calendar.HerdAgendaEvent
 import com.example.calendar.openDeviceCalendarInsertIntent
+import com.example.calendar.resolvePreferredDeviceCalendar
+import com.example.data.FarmProfilePrefs
 import com.google.android.gms.auth.api.identity.Identity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,6 +22,10 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class CalendarUiState(
+    val hasCalendarPermission: Boolean = false,
+    val deviceCalendars: List<DeviceCalendarAccount> = emptyList(),
+    val selectedCalendarId: Long = -1L,
+    val autoSyncDeviceCalendar: Boolean = true,
     val isAuthorized: Boolean = false,
     val isSyncing: Boolean = false,
     val isLoadingEvents: Boolean = false,
@@ -26,7 +34,13 @@ data class CalendarUiState(
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val pendingResolution: PendingIntent? = null
-)
+) {
+    val selectedCalendar: DeviceCalendarAccount?
+        get() = deviceCalendars.firstOrNull { it.id == selectedCalendarId }
+
+    val isIntegrated: Boolean
+        get() = (hasCalendarPermission && selectedCalendarId > 0L) || isAuthorized
+}
 
 private sealed interface PendingCalendarOp {
     data class SyncAll(val events: List<HerdAgendaEvent>) : PendingCalendarOp
@@ -35,7 +49,8 @@ private sealed interface PendingCalendarOp {
 }
 
 class CalendarViewModel(
-    private val repository: GoogleCalendarRepository = GoogleCalendarRepository()
+    private val repository: GoogleCalendarRepository = GoogleCalendarRepository(),
+    private val deviceRepository: DeviceCalendarRepository = DeviceCalendarRepository()
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(CalendarUiState())
@@ -43,6 +58,7 @@ class CalendarViewModel(
 
     private var cachedToken: String? = null
     private var pendingOp: PendingCalendarOp? = null
+    private var lastAutoSyncedSignature: String? = null
 
     fun clearPendingResolution() {
         _uiState.update { it.copy(pendingResolution = null) }
@@ -52,15 +68,270 @@ class CalendarViewModel(
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
     }
 
+    fun refreshDeviceCalendarState(
+        context: Context,
+        herdEvents: List<HerdAgendaEvent> = emptyList()
+    ) {
+        val granted = deviceRepository.hasCalendarPermissions(context)
+        val profile = FarmProfilePrefs.read(context)
+        _uiState.update {
+            it.copy(
+                hasCalendarPermission = granted,
+                autoSyncDeviceCalendar = profile.autoSyncDeviceCalendar
+            )
+        }
+        if (!granted) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingEvents = true) }
+            val calendars = deviceRepository.loadWritableCalendars(context).getOrElse { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingEvents = false,
+                        errorMessage = err.localizedMessage ?: "No se pudieron leer los calendarios del teléfono."
+                    )
+                }
+                return@launch
+            }
+            val chosen = resolvePreferredDeviceCalendar(
+                calendars = calendars,
+                preferredEmail = profile.preferredGoogleEmail,
+                savedCalendarId = profile.selectedDeviceCalendarId
+            )
+            val chosenId = chosen?.id ?: -1L
+            if (chosenId > 0L && chosenId != profile.selectedDeviceCalendarId) {
+                FarmProfilePrefs.saveSelectedDeviceCalendarId(context, chosenId)
+            }
+
+            val upcoming = if (chosenId > 0L) {
+                deviceRepository.loadUpcomingEvents(context, chosenId).getOrDefault(emptyList())
+            } else {
+                deviceRepository.loadUpcomingEvents(context, null).getOrDefault(emptyList())
+            }
+            val keysFromEvents = upcoming.mapNotNull { it.ganadoProKey }.toSet()
+
+            _uiState.update { current ->
+                current.copy(
+                    hasCalendarPermission = true,
+                    deviceCalendars = calendars,
+                    selectedCalendarId = chosenId,
+                    isLoadingEvents = false,
+                    upcomingEvents = upcoming,
+                    syncedKeys = current.syncedKeys + keysFromEvents
+                )
+            }
+
+            if (profile.autoSyncDeviceCalendar && chosenId > 0L && herdEvents.isNotEmpty()) {
+                autoSyncDeviceIfNeeded(context, chosenId, herdEvents)
+            }
+        }
+    }
+
+    fun selectDeviceCalendar(
+        context: Context,
+        calendarId: Long,
+        herdEvents: List<HerdAgendaEvent>
+    ) {
+        FarmProfilePrefs.saveSelectedDeviceCalendarId(context, calendarId)
+        lastAutoSyncedSignature = null
+        _uiState.update { it.copy(selectedCalendarId = calendarId, errorMessage = null) }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingEvents = true) }
+            val upcoming = deviceRepository.loadUpcomingEvents(context, calendarId).getOrDefault(emptyList())
+            val keys = upcoming.mapNotNull { it.ganadoProKey }.toSet()
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingEvents = false,
+                    upcomingEvents = upcoming,
+                    syncedKeys = keys
+                )
+            }
+            if (_uiState.value.autoSyncDeviceCalendar && herdEvents.isNotEmpty()) {
+                autoSyncDeviceIfNeeded(context, calendarId, herdEvents)
+            }
+        }
+    }
+
+    fun setAutoSyncDeviceCalendar(
+        context: Context,
+        enabled: Boolean,
+        herdEvents: List<HerdAgendaEvent>
+    ) {
+        FarmProfilePrefs.saveAutoSyncDeviceCalendar(context, enabled)
+        _uiState.update { it.copy(autoSyncDeviceCalendar = enabled) }
+        val calId = _uiState.value.selectedCalendarId
+        if (enabled && _uiState.value.hasCalendarPermission && calId > 0L && herdEvents.isNotEmpty()) {
+            viewModelScope.launch {
+                autoSyncDeviceIfNeeded(context, calId, herdEvents)
+            }
+        }
+    }
+
+    fun onHerdDataUpdated(context: Context, herdEvents: List<HerdAgendaEvent>) {
+        if (!deviceRepository.hasCalendarPermissions(context)) return
+        val profile = FarmProfilePrefs.read(context)
+        if (!profile.autoSyncDeviceCalendar) return
+        viewModelScope.launch {
+            var calId = _uiState.value.selectedCalendarId
+            if (calId <= 0L) {
+                val calendars = deviceRepository.loadWritableCalendars(context).getOrDefault(emptyList())
+                val chosen = resolvePreferredDeviceCalendar(
+                    calendars = calendars,
+                    preferredEmail = profile.preferredGoogleEmail,
+                    savedCalendarId = profile.selectedDeviceCalendarId
+                )
+                calId = chosen?.id ?: -1L
+                if (calId > 0L) {
+                    FarmProfilePrefs.saveSelectedDeviceCalendarId(context, calId)
+                }
+                _uiState.update {
+                    it.copy(
+                        hasCalendarPermission = true,
+                        deviceCalendars = calendars,
+                        selectedCalendarId = calId
+                    )
+                }
+            }
+            if (calId > 0L) {
+                autoSyncDeviceIfNeeded(context, calId, herdEvents)
+            }
+        }
+    }
+
+    private suspend fun autoSyncDeviceIfNeeded(
+        context: Context,
+        calendarId: Long,
+        herdEvents: List<HerdAgendaEvent>
+    ) {
+        val signature = "$calendarId|" + herdEvents.joinToString(";") { "${it.syncKey}:${it.isoDate}:${it.title}" }
+        if (signature == lastAutoSyncedSignature) return
+        deviceRepository.syncHerdEvents(context, calendarId, herdEvents).onSuccess { summary ->
+            lastAutoSyncedSignature = signature
+            _uiState.update { current ->
+                current.copy(
+                    upcomingEvents = summary.upcomingEvents,
+                    syncedKeys = current.syncedKeys + summary.syncedKeys
+                )
+            }
+        }
+    }
+
+    fun syncAllToDeviceCalendar(
+        context: Context,
+        herdEvents: List<HerdAgendaEvent>
+    ) {
+        if (!deviceRepository.hasCalendarPermissions(context)) {
+            _uiState.update {
+                it.copy(errorMessage = "Concede el permiso de Calendario para sincronizar con la agenda del teléfono.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncing = true, errorMessage = null, statusMessage = null) }
+            val profile = FarmProfilePrefs.read(context)
+            var calId = _uiState.value.selectedCalendarId
+            var calendars = _uiState.value.deviceCalendars
+            if (calId <= 0L || calendars.isEmpty()) {
+                calendars = deviceRepository.loadWritableCalendars(context).getOrDefault(emptyList())
+                calId = resolvePreferredDeviceCalendar(
+                    calendars = calendars,
+                    preferredEmail = profile.preferredGoogleEmail,
+                    savedCalendarId = profile.selectedDeviceCalendarId
+                )?.id ?: -1L
+                _uiState.update { it.copy(deviceCalendars = calendars, selectedCalendarId = calId) }
+            }
+            if (calId <= 0L) {
+                _uiState.update {
+                    it.copy(
+                        isSyncing = false,
+                        errorMessage = "No se encontró un calendario editable en este dispositivo. Agrega una cuenta en Ajustes del teléfono."
+                    )
+                }
+                return@launch
+            }
+            deviceRepository.syncHerdEvents(context, calId, herdEvents)
+                .onSuccess { summary ->
+                    val signature = "$calId|" + herdEvents.joinToString(";") { "${it.syncKey}:${it.isoDate}:${it.title}" }
+                    lastAutoSyncedSignature = signature
+                    val calLabel = calendars.firstOrNull { it.id == calId }?.label ?: "Calendario"
+                    val msg = if (summary.totalHerdEvents == 0) {
+                        "Agenda conectada a $calLabel (${summary.upcomingEvents.size} eventos próximos)."
+                    } else {
+                        "Sincronizado en $calLabel: ${summary.created} nuevo(s), ${summary.updated} actualizado(s)."
+                    }
+                    _uiState.update { current ->
+                        current.copy(
+                            isSyncing = false,
+                            upcomingEvents = summary.upcomingEvents,
+                            syncedKeys = current.syncedKeys + summary.syncedKeys,
+                            statusMessage = msg,
+                            errorMessage = null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSyncing = false,
+                            errorMessage = err.localizedMessage ?: "No se pudo sincronizar con la agenda del teléfono."
+                        )
+                    }
+                }
+        }
+    }
+
+    fun syncSingleToDeviceCalendar(
+        context: Context,
+        event: HerdAgendaEvent
+    ) {
+        val calId = _uiState.value.selectedCalendarId
+        if (!deviceRepository.hasCalendarPermissions(context) || calId <= 0L) {
+            val opened = openDeviceCalendarInsertIntent(context, event)
+            if (!opened) {
+                _uiState.update {
+                    it.copy(errorMessage = "No se encontró una aplicación de calendario en el dispositivo.")
+                }
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSyncing = true, errorMessage = null, statusMessage = null) }
+            deviceRepository.syncSingleEvent(context, calId, event)
+                .onSuccess { summary ->
+                    _uiState.update { current ->
+                        current.copy(
+                            isSyncing = false,
+                            upcomingEvents = summary.upcomingEvents,
+                            syncedKeys = current.syncedKeys + event.syncKey,
+                            statusMessage = "Guardado en la agenda del teléfono: ${event.title}",
+                            errorMessage = null
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update {
+                        it.copy(
+                            isSyncing = false,
+                            errorMessage = err.localizedMessage ?: "No se pudo guardar en el calendario."
+                        )
+                    }
+                }
+        }
+    }
+
     fun syncAllHerdEvents(
         context: Context,
         herdEvents: List<HerdAgendaEvent>,
         isOnline: Boolean
     ) {
+        if (deviceRepository.hasCalendarPermissions(context) && _uiState.value.selectedCalendarId > 0L) {
+            syncAllToDeviceCalendar(context, herdEvents)
+            return
+        }
         if (!isOnline) {
             _uiState.update {
                 it.copy(
-                    errorMessage = "Necesitas conexión a internet para sincronizar con Google Calendar. Puedes guardar fechas individuales en el calendario del teléfono.",
+                    errorMessage = "Sin internet: autoriza el calendario del teléfono para sincronizar sin conexión.",
                     statusMessage = null
                 )
             }
@@ -79,6 +350,10 @@ class CalendarViewModel(
         event: HerdAgendaEvent,
         isOnline: Boolean
     ) {
+        if (deviceRepository.hasCalendarPermissions(context) && _uiState.value.selectedCalendarId > 0L) {
+            syncSingleToDeviceCalendar(context, event)
+            return
+        }
         if (!isOnline) {
             val opened = openDeviceCalendarInsertIntent(context, event)
             if (!opened) {
@@ -100,9 +375,13 @@ class CalendarViewModel(
         context: Context,
         isOnline: Boolean
     ) {
+        if (deviceRepository.hasCalendarPermissions(context)) {
+            refreshDeviceCalendarState(context)
+            return
+        }
         if (!isOnline) {
             _uiState.update {
-                it.copy(errorMessage = "Sin conexión para consultar eventos de Google Calendar.")
+                it.copy(errorMessage = "Sin conexión. Concede permiso de calendario para leer eventos locales.")
             }
             return
         }
@@ -168,7 +447,8 @@ class CalendarViewModel(
         op: PendingCalendarOp
     ): String? {
         cachedToken?.let { return it }
-        return when (val outcome = repository.requestCalendarToken(context)) {
+        val preferredEmail = FarmProfilePrefs.read(context).preferredGoogleEmail
+        return when (val outcome = repository.requestCalendarToken(context, preferredEmail)) {
             is CalendarAuthOutcome.Authorized -> {
                 cachedToken = outcome.accessToken
                 _uiState.update { it.copy(isAuthorized = true) }

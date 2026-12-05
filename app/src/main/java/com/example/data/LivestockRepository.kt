@@ -9,6 +9,7 @@ import com.example.model.CalvingRecord
 import com.example.model.CalvingStatus
 import com.example.model.CalvingType
 import com.example.model.CalfSex
+import com.example.model.EngordeClassification
 import com.example.model.HealthStatus
 import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
@@ -167,8 +168,11 @@ class LivestockRepository(
             docPath = docRef.path
 
             val category = AnimalCategory.fromRaw(animal.categoria).name
+            val clasificacionEngorde = if (category == AnimalCategory.ENGORDE.name) {
+                EngordeClassification.fromRaw(animal.clasificacionEngorde).name
+            } else ""
             val sex = AnimalSex.fromRaw(animal.sexo).name
-            val health = HealthStatus.fromRaw(animal.estadoSalud).name
+            val health = HealthStatus.SANO.name
             val repro = ReproductiveStatus.fromRaw(animal.estadoReproductivo).name
             val fechaRegistro = animal.fechaRegistro.trim().take(20)
             if (category == AnimalCategory.ENGORDE.name) {
@@ -181,11 +185,11 @@ class LivestockRepository(
                     "arete" to arete,
                     "nombre" to nombre,
                     "categoria" to category,
+                    "clasificacionEngorde" to clasificacionEngorde.takeIf { it.isNotEmpty() },
                     "raza" to raza,
                     "sexo" to sex,
                     "fechaRegistro" to fechaRegistro.takeIf { it.isNotEmpty() },
                     "fechaNacimiento" to animal.fechaNacimiento.trim().take(20).takeIf { it.isNotEmpty() },
-                    "lote" to animal.lote.trim().take(60).takeIf { it.isNotEmpty() },
                     "estadoSalud" to health,
                     "estadoReproductivo" to repro,
                     "pesoActualKg" to animal.pesoActualKg,
@@ -201,11 +205,12 @@ class LivestockRepository(
                     "arete" to arete,
                     "nombre" to nombre,
                     "categoria" to category,
+                    "clasificacionEngorde" to clasificacionEngorde,
                     "raza" to raza,
                     "sexo" to sex,
                     "fechaRegistro" to fechaRegistro,
                     "fechaNacimiento" to animal.fechaNacimiento.trim().take(20),
-                    "lote" to animal.lote.trim().take(60),
+                    "lote" to "",
                     "estadoSalud" to health,
                     "estadoReproductivo" to repro,
                     "pesoActualKg" to animal.pesoActualKg,
@@ -782,12 +787,14 @@ class LivestockRepository(
                     "arete" to animal.arete.trim().take(30),
                     "nombre" to animal.nombre.trim().take(60),
                     "categoria" to AnimalCategory.fromRaw(animal.categoria).name,
+                    "clasificacionEngorde" to if (AnimalCategory.fromRaw(animal.categoria) == AnimalCategory.ENGORDE) {
+                        EngordeClassification.fromRaw(animal.clasificacionEngorde).name
+                    } else null,
                     "raza" to animal.raza.trim().take(50),
                     "sexo" to AnimalSex.fromRaw(animal.sexo).name,
                     "fechaRegistro" to animal.fechaRegistro.trim().take(20).takeIf { it.isNotEmpty() },
                     "fechaNacimiento" to animal.fechaNacimiento.trim().take(20).takeIf { it.isNotEmpty() },
-                    "lote" to animal.lote.trim().take(60).takeIf { it.isNotEmpty() },
-                    "estadoSalud" to HealthStatus.fromRaw(animal.estadoSalud).name,
+                    "estadoSalud" to HealthStatus.SANO.name,
                     "estadoReproductivo" to ReproductiveStatus.fromRaw(animal.estadoReproductivo).name,
                     "pesoActualKg" to animal.pesoActualKg.coerceIn(0.0, 2500.0),
                     "fechaUltimoPeso" to animal.fechaUltimoPeso.trim().take(20).takeIf { it.isNotEmpty() },

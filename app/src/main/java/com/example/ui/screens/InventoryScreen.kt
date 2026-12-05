@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -55,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,21 +68,30 @@ import com.example.model.Animal
 import com.example.model.AnimalCategory
 import com.example.model.AnimalSex
 import com.example.model.CalvingRecord
+import com.example.model.EngordeClassification
 import com.example.model.HealthStatus
 import com.example.model.InseminationRecord
 import com.example.model.PregnancyRecord
 import com.example.model.ReproductiveStatus
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
+import com.example.model.buildAnimalDetailedReport
 import com.example.model.formatAnimalLabel
+import com.example.ui.components.AnimalDetailedReportSection
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EnumChipsRow
-import com.example.ui.components.HealthBadge
+import com.example.ui.components.RecordDisplayModeToggle
 import com.example.ui.components.ReproductiveBadge
+import com.example.ui.components.StatusBadge
 import com.example.ui.components.WeightSparklineCanvas
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.todayIsoDate
+import com.example.ui.theme.StatusHealthy
+import com.example.ui.theme.StatusHealthyBg
+import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.StatusWarningBg
+import com.example.viewmodel.RecordDisplayMode
 import com.example.viewmodel.UiState
 import java.util.Locale
 
@@ -93,9 +105,11 @@ fun InventoryScreen(
     calvings: List<CalvingRecord>,
     searchQuery: String,
     selectedCategory: AnimalCategory?,
+    displayMode: RecordDisplayMode,
     isSaving: Boolean,
     onSearchChange: (String) -> Unit,
     onCategoryChange: (AnimalCategory?) -> Unit,
+    onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onOpenAddAnimal: () -> Unit,
     onEditAnimal: (Animal) -> Unit,
     onDeleteAnimal: (String) -> Unit,
@@ -126,7 +140,7 @@ fun InventoryScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
-                placeholder = { Text("Buscar por nombre, código, arete, raza o potrero...") },
+                placeholder = { Text("Buscar por nombre, código, arete o raza...") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
@@ -177,8 +191,7 @@ fun InventoryScreen(
                             val matchesQ = q.isEmpty() ||
                                 animal.arete.lowercase().contains(q) ||
                                 animal.nombre.lowercase().contains(q) ||
-                                animal.raza.lowercase().contains(q) ||
-                                animal.lote.lowercase().contains(q)
+                                animal.raza.lowercase().contains(q)
                             matchesCat && matchesQ
                         }
                     }
@@ -195,15 +208,59 @@ fun InventoryScreen(
                             onAction = if (animalsState.data.isEmpty()) onOpenAddAnimal else null
                         )
                     } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(bottom = 88.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            items(filtered, key = { it.id }) { animal ->
-                                AnimalInventoryCard(
-                                    animal = animal,
-                                    onClick = { selectedAnimal = animal }
-                                )
+                            Text(
+                                text = "${filtered.size} animal(es)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            RecordDisplayModeToggle(
+                                mode = displayMode,
+                                onModeChange = onDisplayModeChange
+                            )
+                        }
+
+                        if (displayMode == RecordDisplayMode.TARJETAS) {
+                            LazyColumn(
+                                contentPadding = PaddingValues(bottom = 88.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(filtered, key = { it.id }) { animal ->
+                                    AnimalInventoryCard(
+                                        animal = animal,
+                                        onClick = { selectedAnimal = animal }
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(bottom = 88.dp)
+                            ) {
+                                items(filtered.size, key = { idx -> filtered[idx].id }) { idx ->
+                                    val animal = filtered[idx]
+                                    val isFirst = idx == 0
+                                    val isLast = idx == filtered.lastIndex
+                                    val shape = when {
+                                        isFirst && isLast -> RoundedCornerShape(16.dp)
+                                        isFirst -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                                        isLast -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                                        else -> RoundedCornerShape(0.dp)
+                                    }
+                                    AnimalInventoryListRow(
+                                        animal = animal,
+                                        shape = shape,
+                                        onClick = { selectedAnimal = animal }
+                                    )
+                                    if (!isLast) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                }
                             }
                         }
                     }
@@ -298,8 +355,7 @@ private fun AnimalInventoryCard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "${category.label} • ${animal.raza}" +
-                                if (animal.lote.isNotBlank()) " • ${animal.lote}" else "",
+                            text = "${category.label} • ${animal.raza}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -323,14 +379,94 @@ private fun AnimalInventoryCard(
                     }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HealthBadge(animal.estadoSalud)
-                if (animal.sexo == AnimalSex.HEMBRA.name &&
-                    animal.estadoReproductivo != ReproductiveStatus.NO_APLICA.name
-                ) {
-                    ReproductiveBadge(animal.estadoReproductivo)
+            val showEngordeBadge = category == AnimalCategory.ENGORDE
+            val showReproBadge = animal.sexo == AnimalSex.HEMBRA.name &&
+                animal.estadoReproductivo != ReproductiveStatus.NO_APLICA.name
+            if (showEngordeBadge || showReproBadge) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (showEngordeBadge) {
+                        val cls = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+                        StatusBadge(
+                            label = cls.label,
+                            textColor = if (cls == EngordeClassification.NEGOCIO) StatusWarning else StatusHealthy,
+                            backgroundColor = if (cls == EngordeClassification.NEGOCIO) StatusWarningBg else StatusHealthyBg
+                        )
+                    }
+                    if (showReproBadge) {
+                        ReproductiveBadge(animal.estadoReproductivo)
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AnimalInventoryListRow(
+    animal: Animal,
+    shape: RoundedCornerShape,
+    onClick: () -> Unit
+) {
+    val category = AnimalCategory.fromRaw(animal.categoria)
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = shape,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .testTag("animal_list_row_${animal.arete}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = formatAnimalLabel(animal.arete, animal.nombre),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                val subtitle = buildList {
+                    add(category.label)
+                    if (category == AnimalCategory.ENGORDE) {
+                        add(EngordeClassification.fromRaw(animal.clasificacionEngorde).label)
+                    }
+                    if (animal.raza.isNotBlank()) add(animal.raza)
+                    if (animal.sexo == AnimalSex.HEMBRA.name &&
+                        animal.estadoReproductivo != ReproductiveStatus.NO_APLICA.name
+                    ) {
+                        add(ReproductiveStatus.fromRaw(animal.estadoReproductivo).label)
+                    }
+                }.joinToString(" • ")
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = if (animal.pesoActualKg > 0.0) {
+                    String.format(Locale.US, "%.1f kg", animal.pesoActualKg)
+                } else "—",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = "Ver detalle",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
@@ -400,10 +536,21 @@ private fun AnimalDetailSheet(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HealthBadge(animal.estadoSalud)
-                if (animal.sexo == AnimalSex.HEMBRA.name) {
-                    ReproductiveBadge(animal.estadoReproductivo)
+            if (animal.sexo == AnimalSex.HEMBRA.name || animal.categoria == AnimalCategory.ENGORDE.name) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (animal.categoria == AnimalCategory.ENGORDE.name) {
+                        val cls = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+                        StatusBadge(
+                            label = cls.label,
+                            textColor = if (cls == EngordeClassification.NEGOCIO) StatusWarning else StatusHealthy,
+                            backgroundColor = if (cls == EngordeClassification.NEGOCIO) StatusWarningBg else StatusHealthyBg
+                        )
+                    }
+                    if (animal.sexo == AnimalSex.HEMBRA.name &&
+                        animal.estadoReproductivo != ReproductiveStatus.NO_APLICA.name
+                    ) {
+                        ReproductiveBadge(animal.estadoReproductivo)
+                    }
                 }
             }
 
@@ -416,11 +563,14 @@ private fun AnimalDetailSheet(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     DetailLine("Peso actual", if (animal.pesoActualKg > 0.0) "${animal.pesoActualKg} kg" else "Sin registro")
+                    if (animal.categoria == AnimalCategory.ENGORDE.name) {
+                        DetailLine(
+                            "Clasificación engorde",
+                            EngordeClassification.fromRaw(animal.clasificacionEngorde).label
+                        )
+                    }
                     if (animal.fechaUltimoPeso.isNotBlank()) {
                         DetailLine("Último pesaje", formatDisplayDate(animal.fechaUltimoPeso))
-                    }
-                    if (animal.lote.isNotBlank()) {
-                        DetailLine("Potrero / Lote", animal.lote)
                     }
                     if (animal.fechaRegistro.isNotBlank()) {
                         DetailLine("Fecha de registro", formatDisplayDate(animal.fechaRegistro))
@@ -467,23 +617,16 @@ private fun AnimalDetailSheet(
 
             HorizontalDivider()
 
-            Text("Resumen histórico", style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = "• ${vaccinations.size} vacunas aplicadas  • ${weights.size} pesajes\n" +
-                    "• ${inseminations.size} inseminaciones  • ${pregnancies.size} preñeces  • ${calvings.size} partos",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (vaccinations.isNotEmpty()) {
-                Text("Últimas vacunas", style = MaterialTheme.typography.labelLarge)
-                vaccinations.take(3).forEach { v ->
-                    Text(
-                        text = "• ${v.vacuna} (${v.dosis}) — ${formatDisplayDate(v.fechaAplicacion)}",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
+            val detailedReport = remember(animal, vaccinations, inseminations, pregnancies, calvings) {
+                buildAnimalDetailedReport(
+                    animal = animal,
+                    vaccinations = vaccinations,
+                    inseminations = inseminations,
+                    pregnancies = pregnancies,
+                    calvings = calvings
+                )
             }
+            AnimalDetailedReportSection(report = detailedReport)
         }
     }
 
@@ -543,9 +686,11 @@ fun AnimalFormSheet(
     var categoria by remember(initialAnimal, defaultCategory) {
         mutableStateOf(AnimalCategory.fromRaw(initialAnimal?.categoria ?: defaultCategory.name))
     }
+    var clasificacionEngorde by remember(initialAnimal) {
+        mutableStateOf(EngordeClassification.fromRaw(initialAnimal?.clasificacionEngorde ?: ""))
+    }
     var raza by remember { mutableStateOf(initialAnimal?.raza ?: "Holstein") }
     var sexo by remember { mutableStateOf(AnimalSex.fromRaw(initialAnimal?.sexo ?: AnimalSex.HEMBRA.name)) }
-    var lote by remember { mutableStateOf(initialAnimal?.lote ?: "") }
     var pesoText by remember {
         mutableStateOf(
             if (initialAnimal != null && initialAnimal.pesoActualKg > 0.0) {
@@ -562,7 +707,6 @@ fun AnimalFormSheet(
         )
     }
     var fechaNacimiento by remember(initialAnimal) { mutableStateOf(initialAnimal?.fechaNacimiento ?: "") }
-    var estadoSalud by remember { mutableStateOf(HealthStatus.fromRaw(initialAnimal?.estadoSalud ?: HealthStatus.SANO.name)) }
     var estadoRepro by remember { mutableStateOf(ReproductiveStatus.fromRaw(initialAnimal?.estadoReproductivo ?: ReproductiveStatus.VACIA.name)) }
     var notas by remember { mutableStateOf(initialAnimal?.notas ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
@@ -633,15 +777,6 @@ fun AnimalFormSheet(
             )
 
             if (categoria == AnimalCategory.ENGORDE) {
-                OutlinedTextField(
-                    value = lote,
-                    onValueChange = { if (it.length <= 60) lote = it },
-                    label = { Text("Potrero / Lote") },
-                    placeholder = { Text("Potrero 1") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = MaterialTheme.shapes.medium,
@@ -655,6 +790,17 @@ fun AnimalFormSheet(
                             text = "Datos de engorde",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Clasificación *",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        EnumChipsRow(
+                            items = EngordeClassification.entries,
+                            selected = clasificacionEngorde,
+                            labelOf = { it.label },
+                            onSelect = { clasificacionEngorde = it }
                         )
                         DateFieldWithPicker(
                             label = "Fecha de registro *",
@@ -680,25 +826,15 @@ fun AnimalFormSheet(
                     }
                 }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = pesoText,
-                        onValueChange = { pesoText = it },
-                        label = { Text("Peso actual (kg)") },
-                        placeholder = { Text("420") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("animal_peso_input")
-                    )
-                    OutlinedTextField(
-                        value = lote,
-                        onValueChange = { if (it.length <= 60) lote = it },
-                        label = { Text("Potrero / Lote") },
-                        placeholder = { Text("Potrero 1") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+                OutlinedTextField(
+                    value = pesoText,
+                    onValueChange = { pesoText = it },
+                    label = { Text("Peso actual (kg)") },
+                    placeholder = { Text("420") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("animal_peso_input")
+                )
 
                 DateFieldWithPicker(
                     label = "Fecha de nacimiento (opcional)",
@@ -707,14 +843,6 @@ fun AnimalFormSheet(
                     modifier = Modifier.testTag("animal_fecha_nacimiento_input")
                 )
             }
-
-            Text("Estado de salud", style = MaterialTheme.typography.labelLarge)
-            EnumChipsRow(
-                items = HealthStatus.entries,
-                selected = estadoSalud,
-                labelOf = { it.label },
-                onSelect = { estadoSalud = it }
-            )
 
             if (sexo == AnimalSex.HEMBRA) {
                 Text("Estado reproductivo", style = MaterialTheme.typography.labelLarge)
@@ -760,12 +888,15 @@ fun AnimalFormSheet(
                                 arete = cleanIdentificador.take(30),
                                 nombre = cleanIdentificador.take(60),
                                 categoria = categoria.name,
+                                clasificacionEngorde = if (categoria == AnimalCategory.ENGORDE) {
+                                    clasificacionEngorde.name
+                                } else "",
                                 raza = raza.trim(),
                                 sexo = sexo.name,
                                 fechaRegistro = if (categoria == AnimalCategory.ENGORDE) fechaRegistro.trim().take(20) else "",
                                 fechaNacimiento = fechaNacimiento.trim().take(20),
-                                lote = lote.trim(),
-                                estadoSalud = estadoSalud.name,
+                                lote = "",
+                                estadoSalud = HealthStatus.SANO.name,
                                 estadoReproductivo = if (sexo == AnimalSex.MACHO) ReproductiveStatus.NO_APLICA.name else estadoRepro.name,
                                 pesoActualKg = weightVal,
                                 fechaUltimoPeso = if (weightVal > 0.0 && (initialAnimal == null || initialAnimal.pesoActualKg != weightVal)) {

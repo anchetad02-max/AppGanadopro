@@ -3,16 +3,24 @@ package com.example.viewmodel
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.example.drive.DRIVE_BACKUP_FILE_NAME
+import com.example.data.FarmProfilePrefs
 import com.example.drive.DriveAuthOutcome
 import com.example.drive.DriveBackupFileInfo
+import com.example.drive.DriveBackupScheduler
+import com.example.drive.DriveBackupStore
 import com.example.drive.GanadoDriveBackupPayload
 import com.example.drive.GoogleDriveBackupRepository
+import com.example.drive.buildGanadoExcelWorkbook
 import com.example.drive.computeBackupHash
+import com.example.drive.parseBackupPayload
+import com.example.drive.serializeBackupPayload
+import com.example.drive.shouldRunAutoBackupOnChangeOrConnect
+import com.example.drive.todayLocalIsoDate
 import com.google.android.gms.auth.api.identity.Identity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class DriveBackupUiState(
     val isConnected: Boolean = false,
@@ -30,13 +39,25 @@ data class DriveBackupUiState(
     val isCheckingRemote: Boolean = false,
     val pendingBackup: Boolean = false,
     val needsReauth: Boolean = false,
+    val isApiConsoleUnregistered: Boolean = false,
+    val preferredGoogleEmail: String = "",
+    val linkedExcelDocUri: String = "",
+    val linkedJsonDocUri: String = "",
     val lastBackupMillis: Long = 0L,
+    val lastBackupDate: String = "",
     val lastBackupRecordCount: Int = 0,
     val remoteFileInfo: DriveBackupFileInfo? = null,
+    val excelFileInfo: DriveBackupFileInfo? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
     val pendingResolution: PendingIntent? = null
-)
+) {
+    val isBackedUpToday: Boolean
+        get() = lastBackupDate.isNotBlank() && lastBackupDate == todayLocalIsoDate()
+
+    val hasLinkedDeviceFile: Boolean
+        get() = linkedExcelDocUri.isNotBlank() || linkedJsonDocUri.isNotBlank()
+}
 
 private sealed interface PendingDriveOp {
     data class UploadBackup(val payload: GanadoDriveBackupPayload, val isAutomatic: Boolean) : PendingDriveOp
@@ -52,33 +73,62 @@ class DriveBackupViewModel(
     private val repository: GoogleDriveBackupRepository = GoogleDriveBackupRepository()
 ) : ViewModel() {
 
-    private val prefs: SharedPreferences = appContext.applicationContext
-        .getSharedPreferences(PREFS_DRIVE, Context.MODE_PRIVATE)
+    private val appCtx = appContext.applicationContext
 
-    private val _uiState = MutableStateFlow(
-        DriveBackupUiState(
-            isConnected = prefs.getBoolean(KEY_CONNECTED, false),
-            autoBackupEnabled = prefs.getBoolean(KEY_AUTO_ENABLED, true),
-            pendingBackup = prefs.getBoolean(KEY_PENDING_BACKUP, false),
-            lastBackupMillis = prefs.getLong(KEY_LAST_BACKUP_MILLIS, 0L),
-            lastBackupRecordCount = prefs.getInt(KEY_LAST_BACKUP_COUNT, 0),
-            remoteFileInfo = prefs.getString(KEY_REMOTE_FILE_ID, null)?.takeIf { it.isNotBlank() }?.let { id ->
-                DriveBackupFileInfo(
-                    id = id,
-                    name = prefs.getString(KEY_REMOTE_FILE_NAME, DRIVE_BACKUP_FILE_NAME) ?: DRIVE_BACKUP_FILE_NAME,
-                    modifiedTime = prefs.getString(KEY_REMOTE_MODIFIED, "") ?: "",
-                    sizeBytes = prefs.getLong(KEY_REMOTE_SIZE, 0L),
-                    recordCount = prefs.getInt(KEY_LAST_BACKUP_COUNT, 0)
-                )
-            }
-        )
-    )
+    private val _uiState = MutableStateFlow(buildInitialState(appCtx))
     val uiState: StateFlow<DriveBackupUiState> = _uiState.asStateFlow()
 
-    private var lastPayloadHash: String = prefs.getString(KEY_LAST_PAYLOAD_HASH, "").orEmpty()
+    private var lastPayloadHash: String = DriveBackupStore.readState(appCtx).lastPayloadHash
     private var cachedToken: String? = null
     private var pendingOp: PendingDriveOp? = null
     private var autoBackupJob: Job? = null
+
+    init {
+        val stored = DriveBackupStore.readState(appCtx)
+        DriveBackupScheduler.syncDailySchedule(
+            context = appCtx,
+            isConnected = stored.isConnected,
+            autoBackupEnabled = stored.autoBackupEnabled
+        )
+    }
+
+    fun refreshFromStore() {
+        val stored = DriveBackupStore.readState(appCtx)
+        val profile = FarmProfilePrefs.read(appCtx)
+        lastPayloadHash = stored.lastPayloadHash
+        _uiState.update { current ->
+            current.copy(
+                isConnected = stored.isConnected,
+                autoBackupEnabled = stored.autoBackupEnabled,
+                pendingBackup = stored.pendingBackup,
+                needsReauth = stored.needsReauth,
+                preferredGoogleEmail = profile.preferredGoogleEmail,
+                linkedExcelDocUri = stored.linkedExcelDocUri,
+                linkedJsonDocUri = stored.linkedJsonDocUri,
+                lastBackupMillis = stored.lastBackupMillis,
+                lastBackupDate = stored.lastBackupDate,
+                lastBackupRecordCount = stored.lastBackupRecordCount,
+                remoteFileInfo = stored.remoteJsonFile,
+                excelFileInfo = stored.remoteExcelFile
+            )
+        }
+    }
+
+    fun setPreferredGoogleEmail(context: Context, email: String) {
+        FarmProfilePrefs.savePreferredGoogleEmail(context, email)
+        cachedToken = null
+        _uiState.update {
+            it.copy(
+                preferredGoogleEmail = email.trim(),
+                isAuthorizedSession = false,
+                isApiConsoleUnregistered = false,
+                errorMessage = null,
+                statusMessage = if (email.isNotBlank()) {
+                    "Cuenta seleccionada para respaldo: ${email.trim()}"
+                } else null
+            )
+        }
+    }
 
     fun clearPendingResolution() {
         _uiState.update { it.copy(pendingResolution = null) }
@@ -94,8 +144,13 @@ class DriveBackupViewModel(
         currentPayload: GanadoDriveBackupPayload,
         isOnline: Boolean
     ) {
-        prefs.edit().putBoolean(KEY_AUTO_ENABLED, enabled).apply()
+        DriveBackupStore.setAutoBackupEnabled(context, enabled)
         _uiState.update { it.copy(autoBackupEnabled = enabled, errorMessage = null) }
+        DriveBackupScheduler.syncDailySchedule(
+            context = context,
+            isConnected = _uiState.value.isConnected,
+            autoBackupEnabled = enabled
+        )
         if (enabled) {
             onHerdDataUpdated(context, currentPayload, isOnline)
         }
@@ -106,38 +161,72 @@ class DriveBackupViewModel(
         payload: GanadoDriveBackupPayload,
         isOnline: Boolean
     ) {
-        val state = _uiState.value
-        val currentHash = computeBackupHash(payload)
+        refreshFromStore()
+
         val hasRecords = payload.totalRecordCount() > 0
-        val hasUnsyncedChanges = (currentHash != lastPayloadHash) && (hasRecords || lastPayloadHash.isNotEmpty())
+        if (hasRecords) {
+            DriveBackupStore.saveLatestSnapshot(context, payload)
+        }
+
+        val state = _uiState.value
+        DriveBackupScheduler.syncDailySchedule(
+            context = context,
+            isConnected = state.isConnected,
+            autoBackupEnabled = state.autoBackupEnabled
+        )
+
+        val today = todayLocalIsoDate()
+        val hasRecordsOrHistory = hasRecords || lastPayloadHash.isNotEmpty()
+        val currentHash = if (hasRecordsOrHistory) computeBackupHash(payload) else ""
+        val dataChanged = currentHash.isNotBlank() && currentHash != lastPayloadHash
 
         if (!state.isConnected || !state.autoBackupEnabled) {
-            if (hasUnsyncedChanges && state.isConnected) {
-                markPendingBackup(true)
-            }
             return
         }
+
+        val needsSync = state.pendingBackup || dataChanged || (hasRecordsOrHistory && state.lastBackupDate != today)
 
         if (!isOnline) {
-            if (hasUnsyncedChanges) {
-                markPendingBackup(true)
-            }
             autoBackupJob?.cancel()
+            if (needsSync) {
+                if (state.hasLinkedDeviceFile) {
+                    viewModelScope.launch {
+                        syncLinkedDeviceDocuments(context, payload, silent = true)
+                    }
+                } else {
+                    markPendingBackup(context, true)
+                    DriveBackupScheduler.scheduleWhenOnlineBackup(context)
+                }
+            }
             return
         }
 
-        val needsUpload = state.pendingBackup || hasUnsyncedChanges
-        if (!needsUpload || state.isBackingUp) return
+        val shouldRun = shouldRunAutoBackupOnChangeOrConnect(
+            todayIso = today,
+            lastBackupDate = state.lastBackupDate,
+            pendingBackup = state.pendingBackup,
+            currentPayloadHash = currentHash,
+            lastPayloadHash = lastPayloadHash,
+            hasRecordsOrHistory = hasRecordsOrHistory,
+            isConnected = state.isConnected,
+            autoBackupEnabled = state.autoBackupEnabled,
+            isOnline = true
+        )
+        if (!shouldRun || state.isBackingUp) return
 
         autoBackupJob?.cancel()
         autoBackupJob = viewModelScope.launch {
             delay(AUTO_SYNC_DEBOUNCE_MS)
-            performUpload(
-                context = context,
-                payload = payload,
-                isAutomatic = true,
-                allowResolutionPrompt = false
-            )
+            if (state.isApiConsoleUnregistered && state.hasLinkedDeviceFile) {
+                syncLinkedDeviceDocuments(context, payload, silent = true)
+            } else {
+                performUpload(
+                    context = context,
+                    payload = payload,
+                    isAutomatic = true,
+                    allowResolutionPrompt = false
+                )
+            }
         }
     }
 
@@ -146,11 +235,21 @@ class DriveBackupViewModel(
         payload: GanadoDriveBackupPayload,
         isOnline: Boolean
     ) {
+        if (payload.totalRecordCount() > 0) {
+            DriveBackupStore.saveLatestSnapshot(context, payload)
+        }
         if (!isOnline) {
-            markPendingBackup(true)
+            if (_uiState.value.hasLinkedDeviceFile) {
+                viewModelScope.launch {
+                    syncLinkedDeviceDocuments(context, payload, silent = false)
+                }
+                return
+            }
+            markPendingBackup(context, true)
+            DriveBackupScheduler.scheduleWhenOnlineBackup(context)
             _uiState.update {
                 it.copy(
-                    errorMessage = "Sin conexión a internet. Tu respaldo quedó pendiente y se guardará en Google Drive automáticamente al reconectar.",
+                    errorMessage = "Sin conexión a internet. Tu libro de Excel y copia de respaldo quedaron pendientes y se subirán a Google Drive automáticamente al conectarte.",
                     statusMessage = null
                 )
             }
@@ -164,6 +263,231 @@ class DriveBackupViewModel(
                 isAutomatic = false,
                 allowResolutionPrompt = true
             )
+        }
+    }
+
+    fun saveLinkedExcelToUri(
+        context: Context,
+        uri: Uri,
+        payload: GanadoDriveBackupPayload
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBackingUp = true, errorMessage = null, statusMessage = null) }
+            runCatching {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                }
+                val bytes = withContext(Dispatchers.IO) { buildGanadoExcelWorkbook(payload) }
+                writeBytesToUri(context, uri, bytes)
+            }.onSuccess {
+                DriveBackupStore.setLinkedExcelDocUri(context, uri.toString())
+                val now = System.currentTimeMillis()
+                DriveBackupStore.recordLinkedDocumentBackupSuccess(context, payload, now)
+                DriveBackupStore.saveLatestSnapshot(context, payload)
+                lastPayloadHash = computeBackupHash(payload)
+                _uiState.update {
+                    it.copy(
+                        isConnected = true,
+                        isBackingUp = false,
+                        pendingBackup = false,
+                        linkedExcelDocUri = uri.toString(),
+                        lastBackupMillis = now,
+                        lastBackupDate = todayLocalIsoDate(now),
+                        lastBackupRecordCount = payload.totalRecordCount(),
+                        statusMessage = "Libro Excel vinculado y actualizado (${payload.totalRecordCount()} registros).",
+                        errorMessage = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isBackingUp = false,
+                        errorMessage = err.localizedMessage ?: "No se pudo guardar el libro Excel en el destino seleccionado."
+                    )
+                }
+            }
+        }
+    }
+
+    fun saveLinkedJsonToUri(
+        context: Context,
+        uri: Uri,
+        payload: GanadoDriveBackupPayload
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBackingUp = true, errorMessage = null, statusMessage = null) }
+            runCatching {
+                runCatching {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                }
+                val jsonBytes = serializeBackupPayload(payload).toByteArray(Charsets.UTF_8)
+                writeBytesToUri(context, uri, jsonBytes)
+            }.onSuccess {
+                DriveBackupStore.setLinkedJsonDocUri(context, uri.toString())
+                val now = System.currentTimeMillis()
+                DriveBackupStore.recordLinkedDocumentBackupSuccess(context, payload, now)
+                DriveBackupStore.saveLatestSnapshot(context, payload)
+                lastPayloadHash = computeBackupHash(payload)
+                _uiState.update {
+                    it.copy(
+                        isConnected = true,
+                        isBackingUp = false,
+                        pendingBackup = false,
+                        linkedJsonDocUri = uri.toString(),
+                        lastBackupMillis = now,
+                        lastBackupDate = todayLocalIsoDate(now),
+                        lastBackupRecordCount = payload.totalRecordCount(),
+                        statusMessage = "Copia de respaldo .json guardada y vinculada (${payload.totalRecordCount()} registros).",
+                        errorMessage = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isBackingUp = false,
+                        errorMessage = err.localizedMessage ?: "No se pudo guardar el respaldo en el destino seleccionado."
+                    )
+                }
+            }
+        }
+    }
+
+    fun restoreFromDocumentUri(
+        context: Context,
+        uri: Uri,
+        onApplyBackup: suspend (GanadoDriveBackupPayload) -> Result<Int>
+    ) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRestoring = true, errorMessage = null, statusMessage = null) }
+            val payload = runCatching {
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        parseBackupPayload(it.readText())
+                    } ?: throw IllegalStateException("No se pudo leer el archivo seleccionado.")
+                }
+            }.getOrElse { err ->
+                _uiState.update {
+                    it.copy(
+                        isRestoring = false,
+                        errorMessage = err.localizedMessage ?: "El archivo seleccionado no es un respaldo válido de GanadoPro."
+                    )
+                }
+                return@launch
+            }
+
+            applyRestoredFarmProfileIfNeeded(context, payload)
+            onApplyBackup(payload).onSuccess { restoredCount ->
+                lastPayloadHash = computeBackupHash(payload)
+                DriveBackupStore.saveLatestSnapshot(context, payload)
+                _uiState.update {
+                    it.copy(
+                        isRestoring = false,
+                        pendingBackup = false,
+                        statusMessage = "Respaldo restaurado desde archivo/Drive ($restoredCount registros)",
+                        errorMessage = null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isRestoring = false,
+                        errorMessage = err.localizedMessage ?: "No se pudieron importar los registros."
+                    )
+                }
+            }
+        }
+    }
+
+    fun updateLinkedDeviceFilesNow(
+        context: Context,
+        payload: GanadoDriveBackupPayload
+    ) {
+        viewModelScope.launch {
+            syncLinkedDeviceDocuments(context, payload, silent = false)
+        }
+    }
+
+    private suspend fun syncLinkedDeviceDocuments(
+        context: Context,
+        payload: GanadoDriveBackupPayload,
+        silent: Boolean
+    ): Boolean {
+        val stored = DriveBackupStore.readState(context)
+        val excelUriStr = stored.linkedExcelDocUri
+        val jsonUriStr = stored.linkedJsonDocUri
+        if (excelUriStr.isBlank() && jsonUriStr.isBlank()) return false
+
+        if (!silent) {
+            _uiState.update { it.copy(isBackingUp = true, errorMessage = null) }
+        }
+        var updatedCount = 0
+        var lastError: Throwable? = null
+
+        if (excelUriStr.isNotBlank()) {
+            runCatching {
+                val excelBytes = withContext(Dispatchers.IO) { buildGanadoExcelWorkbook(payload) }
+                writeBytesToUri(context, Uri.parse(excelUriStr), excelBytes)
+            }.onSuccess { updatedCount++ }
+                .onFailure { lastError = it }
+        }
+        if (jsonUriStr.isNotBlank()) {
+            runCatching {
+                val jsonBytes = serializeBackupPayload(payload).toByteArray(Charsets.UTF_8)
+                writeBytesToUri(context, Uri.parse(jsonUriStr), jsonBytes)
+            }.onSuccess { updatedCount++ }
+                .onFailure { lastError = it }
+        }
+
+        return if (updatedCount > 0) {
+            val now = System.currentTimeMillis()
+            DriveBackupStore.recordLinkedDocumentBackupSuccess(context, payload, now)
+            DriveBackupStore.saveLatestSnapshot(context, payload)
+            lastPayloadHash = computeBackupHash(payload)
+            _uiState.update {
+                it.copy(
+                    isConnected = true,
+                    isBackingUp = false,
+                    pendingBackup = false,
+                    lastBackupMillis = now,
+                    lastBackupDate = todayLocalIsoDate(now),
+                    lastBackupRecordCount = payload.totalRecordCount(),
+                    statusMessage = if (silent) {
+                        "Archivo vinculado actualizado (${payload.totalRecordCount()} registros)"
+                    } else {
+                        "Libro/respaldo vinculado actualizado sobre el mismo archivo (${payload.totalRecordCount()} registros)"
+                    },
+                    errorMessage = null
+                )
+            }
+            true
+        } else {
+            _uiState.update {
+                it.copy(
+                    isBackingUp = false,
+                    errorMessage = if (silent) null else (lastError?.localizedMessage
+                        ?: "No se pudo actualizar el archivo vinculado. Vuelve a vincularlo en Drive o almacenamiento del teléfono.")
+                )
+            }
+            false
+        }
+    }
+
+    private suspend fun writeBytesToUri(context: Context, uri: Uri, bytes: ByteArray) {
+        withContext(Dispatchers.IO) {
+            val stream = runCatching {
+                context.contentResolver.openOutputStream(uri, "wt")
+            }.getOrNull() ?: context.contentResolver.openOutputStream(uri, "w")
+                ?: throw IllegalStateException("No se tiene permiso de escritura sobre el archivo vinculado.")
+            stream.use { out ->
+                out.write(bytes)
+                out.flush()
+            }
         }
     }
 
@@ -181,7 +505,7 @@ class DriveBackupViewModel(
                 op = PendingDriveOp.CheckRemote,
                 allowResolutionPrompt = true
             ) ?: return@launch
-            executeCheckRemote(token)
+            executeCheckRemote(context, token)
         }
     }
 
@@ -204,7 +528,7 @@ class DriveBackupViewModel(
                 op = PendingDriveOp.RestoreBackup(fileId, onApplyBackup),
                 allowResolutionPrompt = true
             ) ?: return@launch
-            executeRestoreBackup(token, fileId, onApplyBackup)
+            executeRestoreBackup(context, token, fileId, onApplyBackup)
         }
     }
 
@@ -240,18 +564,25 @@ class DriveBackupViewModel(
                     return@launch
                 }
                 cachedToken = token
-                prefs.edit().putBoolean(KEY_CONNECTED, true).apply()
+                DriveBackupStore.setConnected(context, true)
+                DriveBackupStore.setNeedsReauth(context, false)
                 _uiState.update {
                     it.copy(
                         isConnected = true,
                         isAuthorizedSession = true,
-                        needsReauth = false
+                        needsReauth = false,
+                        isApiConsoleUnregistered = false
                     )
                 }
+                DriveBackupScheduler.syncDailySchedule(
+                    context = context,
+                    isConnected = true,
+                    autoBackupEnabled = _uiState.value.autoBackupEnabled
+                )
                 when (op) {
-                    is PendingDriveOp.UploadBackup -> executeUpload(token, op.payload, op.isAutomatic)
-                    is PendingDriveOp.CheckRemote -> executeCheckRemote(token)
-                    is PendingDriveOp.RestoreBackup -> executeRestoreBackup(token, op.fileId, op.onApply)
+                    is PendingDriveOp.UploadBackup -> executeUpload(context, token, op.payload, op.isAutomatic)
+                    is PendingDriveOp.CheckRemote -> executeCheckRemote(context, token)
+                    is PendingDriveOp.RestoreBackup -> executeRestoreBackup(context, token, op.fileId, op.onApply)
                     null -> _uiState.update {
                         it.copy(isBackingUp = false, isRestoring = false, isCheckingRemote = false)
                     }
@@ -281,7 +612,7 @@ class DriveBackupViewModel(
             op = PendingDriveOp.UploadBackup(payload, isAutomatic),
             allowResolutionPrompt = allowResolutionPrompt
         ) ?: return
-        executeUpload(token, payload, isAutomatic)
+        executeUpload(context, token, payload, isAutomatic)
     }
 
     private suspend fun obtainTokenOrPrompt(
@@ -290,15 +621,18 @@ class DriveBackupViewModel(
         allowResolutionPrompt: Boolean
     ): String? {
         cachedToken?.let { return it }
-        return when (val outcome = repository.requestDriveToken(context)) {
+        val preferredEmail = FarmProfilePrefs.read(context).preferredGoogleEmail
+        return when (val outcome = repository.requestDriveToken(context, preferredEmail)) {
             is DriveAuthOutcome.Authorized -> {
                 cachedToken = outcome.accessToken
-                prefs.edit().putBoolean(KEY_CONNECTED, true).apply()
+                DriveBackupStore.setConnected(context, true)
+                DriveBackupStore.setNeedsReauth(context, false)
                 _uiState.update {
                     it.copy(
                         isConnected = true,
                         isAuthorizedSession = true,
-                        needsReauth = false
+                        needsReauth = false,
+                        isApiConsoleUnregistered = false
                     )
                 }
                 outcome.accessToken
@@ -315,7 +649,8 @@ class DriveBackupViewModel(
                         )
                     }
                 } else {
-                    markPendingBackup(true)
+                    markPendingBackup(context, true)
+                    DriveBackupStore.setNeedsReauth(context, true)
                     _uiState.update {
                         it.copy(
                             isBackingUp = false,
@@ -328,11 +663,26 @@ class DriveBackupViewModel(
                 null
             }
             is DriveAuthOutcome.Failed -> {
+                if (outcome.isApiConsoleUnregistered &&
+                    op is PendingDriveOp.UploadBackup &&
+                    _uiState.value.hasLinkedDeviceFile
+                ) {
+                    val linkedSuccess = syncLinkedDeviceDocuments(
+                        context = context,
+                        payload = op.payload,
+                        silent = op.isAutomatic
+                    )
+                    if (linkedSuccess) {
+                        _uiState.update { it.copy(isApiConsoleUnregistered = true) }
+                        return null
+                    }
+                }
                 _uiState.update {
                     it.copy(
                         isBackingUp = false,
                         isRestoring = false,
                         isCheckingRemote = false,
+                        isApiConsoleUnregistered = outcome.isApiConsoleUnregistered,
                         errorMessage = if (op is PendingDriveOp.UploadBackup && op.isAutomatic) {
                             null
                         } else {
@@ -346,27 +696,31 @@ class DriveBackupViewModel(
     }
 
     private suspend fun executeUpload(
+        context: Context,
         token: String,
         payload: GanadoDriveBackupPayload,
         isAutomatic: Boolean
     ) {
-        val result = repository.uploadBackup(token, payload)
-        result.onSuccess { fileInfo ->
+        val stored = DriveBackupStore.readState(context)
+        val result = repository.uploadFullBackup(
+            accessToken = token,
+            payload = payload,
+            knownFolderId = stored.folderId,
+            knownJsonFileId = stored.remoteJsonFile?.id.orEmpty(),
+            knownExcelFileId = stored.remoteExcelFile?.id.orEmpty()
+        )
+        result.onSuccess { fullResult ->
             val now = System.currentTimeMillis()
-            val hash = computeBackupHash(payload)
+            val today = todayLocalIsoDate(now)
             val count = payload.totalRecordCount()
-            lastPayloadHash = hash
-            prefs.edit()
-                .putBoolean(KEY_CONNECTED, true)
-                .putBoolean(KEY_PENDING_BACKUP, false)
-                .putLong(KEY_LAST_BACKUP_MILLIS, now)
-                .putInt(KEY_LAST_BACKUP_COUNT, count)
-                .putString(KEY_LAST_PAYLOAD_HASH, hash)
-                .putString(KEY_REMOTE_FILE_ID, fileInfo.id)
-                .putString(KEY_REMOTE_FILE_NAME, fileInfo.name)
-                .putString(KEY_REMOTE_MODIFIED, fileInfo.modifiedTime)
-                .putLong(KEY_REMOTE_SIZE, fileInfo.sizeBytes)
-                .apply()
+            lastPayloadHash = computeBackupHash(payload)
+            DriveBackupStore.recordBackupSuccess(context, payload, fullResult, now)
+            DriveBackupStore.saveLatestSnapshot(context, payload)
+            DriveBackupScheduler.syncDailySchedule(
+                context = context,
+                isConnected = true,
+                autoBackupEnabled = _uiState.value.autoBackupEnabled
+            )
 
             _uiState.update {
                 it.copy(
@@ -376,19 +730,22 @@ class DriveBackupViewModel(
                     pendingBackup = false,
                     needsReauth = false,
                     lastBackupMillis = now,
+                    lastBackupDate = today,
                     lastBackupRecordCount = count,
-                    remoteFileInfo = fileInfo,
+                    remoteFileInfo = fullResult.jsonFile,
+                    excelFileInfo = fullResult.excelFile,
                     statusMessage = if (isAutomatic) {
-                        "Respaldo automático guardado en Google Drive ($count registros)"
+                        "Respaldo y libro único de Excel actualizados al conectar ($count registros)"
                     } else {
-                        "Respaldo guardado en Google Drive ($count registros)"
+                        "Libro único de Excel actualizado en Google Drive ($count registros)"
                     },
                     errorMessage = null
                 )
             }
         }.onFailure { err ->
             cachedToken = null
-            markPendingBackup(true)
+            markPendingBackup(context, true)
+            DriveBackupScheduler.scheduleWhenOnlineBackup(context)
             _uiState.update {
                 it.copy(
                     isBackingUp = false,
@@ -398,27 +755,31 @@ class DriveBackupViewModel(
         }
     }
 
-    private suspend fun executeCheckRemote(token: String) {
-        repository.findLatestBackup(token).onSuccess { info ->
-            if (info != null) {
-                prefs.edit()
-                    .putString(KEY_REMOTE_FILE_ID, info.id)
-                    .putString(KEY_REMOTE_FILE_NAME, info.name)
-                    .putString(KEY_REMOTE_MODIFIED, info.modifiedTime)
-                    .putLong(KEY_REMOTE_SIZE, info.sizeBytes)
-                    .apply()
+    private suspend fun executeCheckRemote(context: Context, token: String) {
+        repository.findRemoteBackupStatus(token).onSuccess { status ->
+            DriveBackupStore.updateRemoteFiles(context, status.jsonFile, status.excelFile)
+            val foundAny = status.jsonFile != null || status.excelFile != null
+            val msg = when {
+                status.excelFile != null && status.jsonFile != null ->
+                    "Libro Excel (${status.excelFile.name}) y respaldo detectados en Drive."
+                status.excelFile != null ->
+                    "Libro Excel detectado en Drive: ${status.excelFile.name}"
+                status.jsonFile != null ->
+                    "Respaldo detectado en Drive: ${status.jsonFile.name}"
+                else ->
+                    "Aún no hay respaldo ni libro Excel guardado en tu Google Drive."
             }
             _uiState.update {
                 it.copy(
                     isCheckingRemote = false,
-                    remoteFileInfo = info,
-                    statusMessage = if (info == null) {
-                        "Aún no hay respaldo guardado en tu Google Drive."
-                    } else {
-                        "Respaldo encontrado en Drive: ${info.name}"
-                    },
+                    remoteFileInfo = status.jsonFile,
+                    excelFileInfo = status.excelFile,
+                    statusMessage = msg,
                     errorMessage = null
                 )
+            }
+            if (foundAny) {
+                DriveBackupStore.setConnected(context, true)
             }
         }.onFailure { err ->
             cachedToken = null
@@ -432,6 +793,7 @@ class DriveBackupViewModel(
     }
 
     private suspend fun executeRestoreBackup(
+        context: Context,
         token: String,
         knownFileId: String?,
         onApplyBackup: suspend (GanadoDriveBackupPayload) -> Result<Int>
@@ -473,17 +835,11 @@ class DriveBackupViewModel(
             return
         }
 
+        applyRestoredFarmProfileIfNeeded(context, payload)
         onApplyBackup(payload).onSuccess { restoredCount ->
-            val hash = computeBackupHash(payload)
-            lastPayloadHash = hash
-            prefs.edit()
-                .putString(KEY_LAST_PAYLOAD_HASH, hash)
-                .putBoolean(KEY_PENDING_BACKUP, false)
-                .putString(KEY_REMOTE_FILE_ID, fileInfo.id)
-                .putString(KEY_REMOTE_FILE_NAME, fileInfo.name)
-                .putString(KEY_REMOTE_MODIFIED, fileInfo.modifiedTime)
-                .putLong(KEY_REMOTE_SIZE, fileInfo.sizeBytes)
-                .apply()
+            lastPayloadHash = computeBackupHash(payload)
+            DriveBackupStore.recordRestoreSuccess(context, payload, fileInfo)
+            DriveBackupStore.saveLatestSnapshot(context, payload)
 
             _uiState.update {
                 it.copy(
@@ -504,23 +860,44 @@ class DriveBackupViewModel(
         }
     }
 
-    private fun markPendingBackup(pending: Boolean) {
-        prefs.edit().putBoolean(KEY_PENDING_BACKUP, pending).apply()
+    private fun applyRestoredFarmProfileIfNeeded(context: Context, payload: GanadoDriveBackupPayload) {
+        if (payload.farmName.isBlank() && payload.ownerName.isBlank()) return
+        val current = FarmProfilePrefs.read(context)
+        val mergedFarm = current.farmName.ifBlank { payload.farmName }
+        val mergedOwner = current.ownerName.ifBlank { payload.ownerName }
+        FarmProfilePrefs.saveFarmAndOwner(
+            context = context,
+            farmName = mergedFarm,
+            ownerName = mergedOwner,
+            markConfigured = mergedFarm.isNotBlank() || mergedOwner.isNotBlank()
+        )
+    }
+
+    private fun markPendingBackup(context: Context, pending: Boolean) {
+        DriveBackupStore.setPendingBackup(context, pending)
         _uiState.update { it.copy(pendingBackup = pending) }
     }
 
     private companion object {
-        const val PREFS_DRIVE = "ganadopro_drive_prefs"
-        const val KEY_CONNECTED = "drive_connected"
-        const val KEY_AUTO_ENABLED = "drive_auto_backup_enabled"
-        const val KEY_PENDING_BACKUP = "drive_pending_backup"
-        const val KEY_LAST_BACKUP_MILLIS = "drive_last_backup_millis"
-        const val KEY_LAST_BACKUP_COUNT = "drive_last_backup_count"
-        const val KEY_LAST_PAYLOAD_HASH = "drive_last_payload_hash"
-        const val KEY_REMOTE_FILE_ID = "drive_remote_file_id"
-        const val KEY_REMOTE_FILE_NAME = "drive_remote_file_name"
-        const val KEY_REMOTE_MODIFIED = "drive_remote_modified"
-        const val KEY_REMOTE_SIZE = "drive_remote_size"
         const val AUTO_SYNC_DEBOUNCE_MS = 1200L
+
+        fun buildInitialState(context: Context): DriveBackupUiState {
+            val stored = DriveBackupStore.readState(context)
+            val profile = FarmProfilePrefs.read(context)
+            return DriveBackupUiState(
+                isConnected = stored.isConnected,
+                autoBackupEnabled = stored.autoBackupEnabled,
+                pendingBackup = stored.pendingBackup,
+                needsReauth = stored.needsReauth,
+                preferredGoogleEmail = profile.preferredGoogleEmail,
+                linkedExcelDocUri = stored.linkedExcelDocUri,
+                linkedJsonDocUri = stored.linkedJsonDocUri,
+                lastBackupMillis = stored.lastBackupMillis,
+                lastBackupDate = stored.lastBackupDate,
+                lastBackupRecordCount = stored.lastBackupRecordCount,
+                remoteFileInfo = stored.remoteJsonFile,
+                excelFileInfo = stored.remoteExcelFile
+            )
+        }
     }
 }

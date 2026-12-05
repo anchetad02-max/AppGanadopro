@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import android.accounts.AccountManager
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -8,7 +14,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,18 +21,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -44,6 +57,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -51,7 +65,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.drive.DRIVE_BACKUP_FILE_NAME
 import com.example.drive.DRIVE_BACKUP_FOLDER_NAME
+import com.example.drive.DRIVE_EXCEL_FILE_NAME
+import com.example.drive.DRIVE_EXCEL_MIME
 import com.example.drive.GanadoDriveBackupPayload
+import com.example.drive.createShareExcelIntent
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.StatusHealthy
 import com.example.ui.theme.StatusHealthyBg
@@ -71,16 +88,60 @@ import java.util.Locale
 fun DriveBackupSheet(
     payload: GanadoDriveBackupPayload,
     driveState: DriveBackupUiState,
+    signedInEmail: String,
     isOnline: Boolean,
+    onSelectGoogleAccount: (String) -> Unit,
     onToggleAutoBackup: (Boolean) -> Unit,
     onBackupNow: () -> Unit,
     onCheckRemoteBackup: () -> Unit,
     onRestoreFromDrive: () -> Unit,
+    onLinkAndSaveExcelUri: (Uri) -> Unit,
+    onLinkAndSaveJsonUri: (Uri) -> Unit,
+    onUpdateLinkedDeviceFilesNow: () -> Unit,
+    onRestoreFromDocumentUri: (Uri) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showRestoreConfirm by remember { mutableStateOf(false) }
+    var localShareError by remember { mutableStateOf<String?>(null) }
     val isBusy = driveState.isBackingUp || driveState.isRestoring || driveState.isCheckingRemote
+    val activeAccountLabel = driveState.preferredGoogleEmail.ifBlank { signedInEmail }
+
+    val accountChooserLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val email = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME).orEmpty()
+            if (email.isNotBlank()) {
+                onSelectGoogleAccount(email)
+            }
+        }
+    }
+
+    val createExcelDocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(DRIVE_EXCEL_MIME)
+    ) { uri ->
+        if (uri != null) {
+            onLinkAndSaveExcelUri(uri)
+        }
+    }
+
+    val createJsonDocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            onLinkAndSaveJsonUri(uri)
+        }
+    }
+
+    val openJsonDocLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onRestoreFromDocumentUri(uri)
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -101,7 +162,7 @@ fun DriveBackupSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Respaldo en Google Drive",
+                        text = "Libro Excel y Respaldo Drive",
                         style = MaterialTheme.typography.headlineSmall
                     )
                     Text(
@@ -116,6 +177,11 @@ fun DriveBackupSheet(
                         textColor = StatusWarning,
                         backgroundColor = StatusWarningBg
                     )
+                    driveState.isBackedUpToday -> StatusBadge(
+                        label = "Respaldado hoy",
+                        textColor = StatusHealthy,
+                        backgroundColor = StatusHealthyBg
+                    )
                     driveState.isConnected -> StatusBadge(
                         label = "Conectado",
                         textColor = StatusHealthy,
@@ -126,6 +192,72 @@ fun DriveBackupSheet(
                         textColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         backgroundColor = MaterialTheme.colorScheme.surfaceVariant
                     )
+                }
+            }
+
+            // Registered Google Account on This Device Card
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                ),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AccountCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Cuenta Google del dispositivo",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = activeAccountLabel.ifBlank { "Selecciona una cuenta Google registrada en este teléfono" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                val intent = AccountManager.newChooseAccountIntent(
+                                    null,
+                                    null,
+                                    arrayOf("com.google"),
+                                    null,
+                                    null,
+                                    null,
+                                    null
+                                )
+                                accountChooserLauncher.launch(intent)
+                            }.onFailure {
+                                localShareError = "No hay cuentas Google disponibles en Ajustes de este dispositivo."
+                            }
+                        },
+                        enabled = !isBusy,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .testTag("drive_choose_account_button")
+                    ) {
+                        Text(
+                            text = if (activeAccountLabel.isBlank()) "Elegir" else "Cambiar",
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 
@@ -147,7 +279,7 @@ fun DriveBackupSheet(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Sin conexión a internet. Si activas el respaldo automático, toda tu información se subirá a Drive en cuanto te conectes.",
+                            text = "Sin conexión a internet. Tu libro de Excel y copia de respaldo se actualizarán automáticamente en el mismo archivo al conectarte.",
                             style = MaterialTheme.typography.bodySmall,
                             color = StatusWarning
                         )
@@ -174,12 +306,12 @@ fun DriveBackupSheet(
                         verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "Respaldo automático al conectar",
+                            text = "Actualización automática al conectar",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "Guarda automáticamente una copia completa en tu Drive cada vez que haya cambios y conexión a internet.",
+                            text = "Cada vez que te conectas a internet con cambios (o manualmente), actualiza el mismo archivo de respaldo y libro Excel (.xlsx) sin crear copias nuevas.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -203,7 +335,7 @@ fun DriveBackupSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -214,27 +346,104 @@ fun DriveBackupSheet(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "$DRIVE_BACKUP_FOLDER_NAME / $DRIVE_BACKUP_FILE_NAME",
+                            text = "Carpeta en Drive: $DRIVE_BACKUP_FOLDER_NAME",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
 
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.TableChart,
+                            contentDescription = null,
+                            tint = StatusHealthy,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "$DRIVE_EXCEL_FILE_NAME (libro único)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "7 hojas: Resumen, Inventario, Engorde y Pesajes, Vacunas, Inseminaciones, Preñez y Partos",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        val excelLink = driveState.excelFileInfo?.webViewLink.orEmpty()
+                        if (excelLink.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    runCatching {
+                                        val intent = Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse(excelLink)
+                                        )
+                                        context.startActivity(intent)
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = "Abrir Excel en Drive",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Abrir", maxLines = 1)
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudDone,
+                            contentDescription = null,
+                            tint = StatusInseminated,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = DRIVE_BACKUP_FILE_NAME,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Copia de seguridad completa para restaurar en cualquier teléfono",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
                     if (driveState.lastBackupMillis > 0L) {
                         Text(
-                            text = "Último respaldo: ${formatTimestampMillis(driveState.lastBackupMillis)} (${driveState.lastBackupRecordCount} registros)",
+                            text = "Último respaldo: ${formatTimestampMillis(driveState.lastBackupMillis)} (${driveState.lastBackupRecordCount} registros)" +
+                                if (driveState.isBackedUpToday) " • Al día hoy" else " • Pendiente hoy",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = StatusHealthy
+                            color = if (driveState.isBackedUpToday) StatusHealthy else StatusWarning
                         )
-                    } else if (driveState.remoteFileInfo != null) {
+                    } else if (driveState.excelFileInfo != null || driveState.remoteFileInfo != null) {
                         Text(
-                            text = "Archivo en Drive detectado: ${driveState.remoteFileInfo.name}",
+                            text = "Archivos detectados en tu Google Drive listos para actualizar o restaurar.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = StatusInseminated
                         )
                     } else {
                         Text(
-                            text = "Aún no se ha guardado ningún respaldo en tu cuenta de Drive.",
+                            text = "Aún no se ha guardado ningún libro Excel ni respaldo.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -261,7 +470,7 @@ fun DriveBackupSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Toca \"Respaldar ahora en Drive\" para confirmar el permiso de Google Drive y subir los cambios pendientes.",
+                        text = "Toca \"Actualizar libro único y respaldo\" para confirmar el permiso de Google Drive y activar la actualización automática al conectar.",
                         style = MaterialTheme.typography.bodySmall,
                         color = StatusInseminated,
                         modifier = Modifier.padding(12.dp)
@@ -295,7 +504,7 @@ fun DriveBackupSheet(
                 }
             }
 
-            driveState.errorMessage?.let { err ->
+            (driveState.errorMessage ?: localShareError)?.let { err ->
                 Surface(
                     color = StatusUrgentBg,
                     shape = MaterialTheme.shapes.medium,
@@ -326,7 +535,7 @@ fun DriveBackupSheet(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Guardando respaldo en Drive...", textAlign = TextAlign.Center)
+                    Text("Subiendo Excel y respaldo a Drive...", textAlign = TextAlign.Center)
                 } else {
                     Icon(
                         imageVector = Icons.Default.CloudUpload,
@@ -335,11 +544,157 @@ fun DriveBackupSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (driveState.isConnected) "Respaldar ahora en Drive"
-                        else "Conectar y respaldar en Drive",
+                        text = if (driveState.isConnected) "Actualizar libro único y respaldo (Nube)"
+                        else "Conectar y subir a Google Drive",
                         textAlign = TextAlign.Center
                     )
                 }
+            }
+
+            // Universal Device Google Drive / Files Card (works on ANY device regardless of APK SHA-1)
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (driveState.isApiConsoleUnregistered) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerLow
+                    }
+                ),
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.DriveFileMove,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Guardar directo en Drive del dispositivo",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "Funciona en cualquier teléfono usando la app de Google Drive de tu cuenta registrada, sin depender de certificados SHA-1.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    if (driveState.hasLinkedDeviceFile) {
+                        FilledTonalButton(
+                            onClick = onUpdateLinkedDeviceFilesNow,
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("drive_update_linked_file_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Save,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Actualizar archivo vinculado ahora", maxLines = 1)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = { createExcelDocLauncher.launch(DRIVE_EXCEL_FILE_NAME) },
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("drive_saf_save_excel_button")
+                        ) {
+                            Text(
+                                text = "Guardar Excel en Drive",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { createJsonDocLauncher.launch(DRIVE_BACKUP_FILE_NAME) },
+                            enabled = !isBusy,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("drive_saf_save_json_button")
+                        ) {
+                            Text(
+                                text = "Guardar respaldo",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { openJsonDocLauncher.launch(arrayOf("application/json", "*/*")) },
+                        enabled = !isBusy,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("drive_saf_restore_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudDownload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Importar respaldo desde Drive / archivos", maxLines = 1)
+                    }
+                }
+            }
+
+            FilledTonalButton(
+                onClick = {
+                    localShareError = null
+                    createShareExcelIntent(context, payload)
+                        .onSuccess { chooser -> context.startActivity(chooser) }
+                        .onFailure { err ->
+                            localShareError = err.localizedMessage ?: "No se pudo generar el archivo Excel."
+                        }
+                },
+                enabled = !isBusy,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("drive_share_excel_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Compartir libro Excel (.xlsx)",
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             Row(
@@ -366,7 +721,7 @@ fun DriveBackupSheet(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Verificar Drive",
+                        text = "Verificar nube",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -392,7 +747,7 @@ fun DriveBackupSheet(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Restaurar",
+                        text = "Restaurar nube",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

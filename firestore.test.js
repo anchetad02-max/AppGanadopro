@@ -205,6 +205,7 @@ test("Owner can create, list, partial-update, and sync Animal with Kotlin-mirror
       arete: "Novillo 08",
       nombre: "Novillo 08",
       categoria: "ENGORDE",
+      clasificacionEngorde: "NEGOCIO",
       raza: "Brahman",
       sexo: "MACHO",
       fechaRegistro: "2026-12-05",
@@ -215,6 +216,20 @@ test("Owner can create, list, partial-update, and sync Animal with Kotlin-mirror
       fechaUltimoPeso: "2026-12-05",
       createdAt: created,
       updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("animals").doc("engorde_1").update({
+      clasificacionEngorde: "PROPIOS",
+      updatedAt: pastDate(400),
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("animals").doc("engorde_1").update({
+      clasificacionEngorde: "OTRO",
+      updatedAt: pastDate(300),
     })
   );
 

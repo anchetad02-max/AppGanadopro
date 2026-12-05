@@ -21,8 +21,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,13 +62,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.Animal
 import com.example.model.AnimalCategory
+import com.example.model.EngordeClassification
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.example.model.buildEngordeAnimalReport
+import com.example.model.filterEngordeAnimals
 import com.example.model.formatAnimalLabel
 import com.example.ui.components.AnimalPickerField
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.draw.clip
+import com.example.ui.components.RecordDisplayModeToggle
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.todayIsoDate
@@ -76,6 +85,7 @@ import com.example.ui.theme.StatusInseminated
 import com.example.ui.theme.StatusInseminatedBg
 import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.StatusWarningBg
+import com.example.viewmodel.RecordDisplayMode
 import com.example.viewmodel.UiState
 
 @Composable
@@ -84,16 +94,21 @@ fun SanidadPesoScreen(
     animals: List<Animal>,
     vaccinationsState: UiState<List<VaccinationRecord>>,
     weightsState: UiState<List<WeightRecord>>,
+    displayMode: RecordDisplayMode,
     isSaving: Boolean,
+    onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onOpenAddVaccination: () -> Unit,
     onOpenAddWeight: () -> Unit,
     onOpenAddEngordeAnimal: () -> Unit,
     onAddEngordeCheckup: (Animal, Int, WeightRecord?, VaccinationRecord?, () -> Unit) -> Unit,
+    onUpdateEngordeClassification: (Animal, EngordeClassification) -> Unit,
     onDeleteVaccination: (String) -> Unit,
     onDeleteWeight: (String) -> Unit
 ) {
     var selectedSubTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab) }
     var selectedEngordeAnimalId by remember { mutableStateOf<String?>(null) }
+    var selectedClassification by remember { mutableStateOf<EngordeClassification?>(null) }
+    var pesajeSearchQuery by remember { mutableStateOf("") }
 
     val engordeAnimals = remember(animals) {
         animals.filter { it.categoria == AnimalCategory.ENGORDE.name }
@@ -164,6 +179,8 @@ fun SanidadPesoScreen(
             if (selectedSubTab == 0) {
                 VaccinationsContent(
                     vaccinationsState = vaccinationsState,
+                    displayMode = displayMode,
+                    onDisplayModeChange = onDisplayModeChange,
                     onAdd = onOpenAddVaccination,
                     onDelete = onDeleteVaccination
                 )
@@ -172,6 +189,12 @@ fun SanidadPesoScreen(
                     engordeAnimals = engordeAnimals,
                     weightsState = weightsState,
                     vaccinations = vaccinationsList,
+                    displayMode = displayMode,
+                    selectedClassification = selectedClassification,
+                    searchQuery = pesajeSearchQuery,
+                    onDisplayModeChange = onDisplayModeChange,
+                    onClassificationChange = { selectedClassification = it },
+                    onSearchQueryChange = { pesajeSearchQuery = it },
                     onSelectEngordeAnimal = { animal -> selectedEngordeAnimalId = animal.id },
                     onAddEngordeAnimal = onOpenAddEngordeAnimal
                 )
@@ -195,6 +218,9 @@ fun SanidadPesoScreen(
                 report = report,
                 isSaving = isSaving,
                 onDismiss = { selectedEngordeAnimalId = null },
+                onUpdateClassification = { newClass ->
+                    onUpdateEngordeClassification(targetAnimal, newClass)
+                },
                 onSaveCheckup = onAddEngordeCheckup,
                 onDeleteWeight = onDeleteWeight,
                 onDeleteVaccination = onDeleteVaccination
@@ -206,6 +232,8 @@ fun SanidadPesoScreen(
 @Composable
 private fun VaccinationsContent(
     vaccinationsState: UiState<List<VaccinationRecord>>,
+    displayMode: RecordDisplayMode,
+    onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onAdd: () -> Unit,
     onDelete: (String) -> Unit
 ) {
@@ -226,79 +254,167 @@ private fun VaccinationsContent(
                     onAction = onAdd
                 )
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(list, key = { it.id }) { item ->
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-                            shape = MaterialTheme.shapes.large
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${list.size} vacunación(es)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        RecordDisplayModeToggle(
+                            mode = displayMode,
+                            onModeChange = onDisplayModeChange
+                        )
+                    }
+
+                    if (displayMode == RecordDisplayMode.TARJETAS) {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 88.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                            items(list, key = { it.id }) { item ->
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                                    shape = MaterialTheme.shapes.large
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.vacuna,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = formatAnimalLabel(item.animalArete, item.animalNombre),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = item.vacuna,
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    text = formatAnimalLabel(item.animalArete, item.animalNombre),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            IconButton(onClick = { onDelete(item.id) }) {
+                                                Icon(
+                                                    Icons.Default.Delete,
+                                                    contentDescription = "Eliminar registro",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            StatusBadge(
+                                                label = "Dosis: ${item.dosis}",
+                                                textColor = StatusHealthy,
+                                                backgroundColor = StatusHealthyBg
+                                            )
+                                            StatusBadge(
+                                                label = formatDisplayDate(item.fechaAplicacion),
+                                                textColor = StatusInseminated,
+                                                backgroundColor = StatusInseminatedBg
+                                            )
+                                        }
+                                        if (item.proximaDosis.isNotBlank()) {
+                                            StatusBadge(
+                                                label = "Próxima dosis: ${formatDisplayDate(item.proximaDosis)}",
+                                                textColor = StatusWarning,
+                                                backgroundColor = StatusWarningBg
+                                            )
+                                        }
+                                        val details = buildList {
+                                            if (item.loteVacuna.isNotBlank()) add("Lote: ${item.loteVacuna}")
+                                            if (item.veterinario.isNotBlank()) add("Vet: ${item.veterinario}")
+                                        }.joinToString(" • ")
+                                        if (details.isNotBlank()) {
+                                            Text(
+                                                text = details,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (item.observaciones.isNotBlank()) {
+                                            Text(
+                                                text = item.observaciones,
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
+                                        }
                                     }
-                                    IconButton(onClick = { onDelete(item.id) }) {
-                                        Icon(
-                                            Icons.Default.Delete,
-                                            contentDescription = "Eliminar registro",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 88.dp)
+                        ) {
+                            items(list.size, key = { idx -> list[idx].id }) { idx ->
+                                val item = list[idx]
+                                val isFirst = idx == 0
+                                val isLast = idx == list.lastIndex
+                                val shape = when {
+                                    isFirst && isLast -> RoundedCornerShape(16.dp)
+                                    isFirst -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                                    isLast -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                                    else -> RoundedCornerShape(0.dp)
+                                }
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    shape = shape,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(shape)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 58.dp)
+                                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "${item.vacuna} (${item.dosis})",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            val meta = buildList {
+                                                add(formatAnimalLabel(item.animalArete, item.animalNombre))
+                                                add(formatDisplayDate(item.fechaAplicacion))
+                                                if (item.proximaDosis.isNotBlank()) {
+                                                    add("Próx. ${formatDisplayDate(item.proximaDosis)}")
+                                                }
+                                            }.joinToString(" • ")
+                                            Text(
+                                                text = meta,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        IconButton(onClick = { onDelete(item.id) }) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = "Eliminar registro",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    StatusBadge(
-                                        label = "Dosis: ${item.dosis}",
-                                        textColor = StatusHealthy,
-                                        backgroundColor = StatusHealthyBg
-                                    )
-                                    StatusBadge(
-                                        label = formatDisplayDate(item.fechaAplicacion),
-                                        textColor = StatusInseminated,
-                                        backgroundColor = StatusInseminatedBg
-                                    )
-                                }
-                                if (item.proximaDosis.isNotBlank()) {
-                                    StatusBadge(
-                                        label = "Próxima dosis: ${formatDisplayDate(item.proximaDosis)}",
-                                        textColor = StatusWarning,
-                                        backgroundColor = StatusWarningBg
-                                    )
-                                }
-                                val details = buildList {
-                                    if (item.loteVacuna.isNotBlank()) add("Lote: ${item.loteVacuna}")
-                                    if (item.veterinario.isNotBlank()) add("Vet: ${item.veterinario}")
-                                }.joinToString(" • ")
-                                if (details.isNotBlank()) {
-                                    Text(
-                                        text = details,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                if (item.observaciones.isNotBlank()) {
-                                    Text(
-                                        text = item.observaciones,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
+                                if (!isLast) {
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                                 }
                             }
                         }
@@ -314,6 +430,12 @@ private fun WeightControlContent(
     engordeAnimals: List<Animal>,
     weightsState: UiState<List<WeightRecord>>,
     vaccinations: List<VaccinationRecord>,
+    displayMode: RecordDisplayMode,
+    selectedClassification: EngordeClassification?,
+    searchQuery: String,
+    onDisplayModeChange: (RecordDisplayMode) -> Unit,
+    onClassificationChange: (EngordeClassification?) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
     onSelectEngordeAnimal: (Animal) -> Unit,
     onAddEngordeAnimal: () -> Unit
 ) {
@@ -334,29 +456,156 @@ private fun WeightControlContent(
                     onAction = onAddEngordeAnimal
                 )
             } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = 88.dp),
+                val negocioCount = remember(engordeAnimals) {
+                    engordeAnimals.count {
+                        EngordeClassification.fromRaw(it.clasificacionEngorde) == EngordeClassification.NEGOCIO
+                    }
+                }
+                val propiosCount = remember(engordeAnimals) {
+                    engordeAnimals.count {
+                        EngordeClassification.fromRaw(it.clasificacionEngorde) == EngordeClassification.PROPIOS
+                    }
+                }
+                val filteredAnimals = remember(engordeAnimals, selectedClassification, searchQuery) {
+                    filterEngordeAnimals(
+                        animals = engordeAnimals,
+                        classification = selectedClassification,
+                        query = searchQuery
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    item {
-                        Text(
-                            text = "Animales de engorde (${engordeAnimals.size}) • Toca un registro para ver su reporte y pesar",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { onSearchQueryChange("") }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Limpiar búsqueda")
+                                }
+                            }
+                        },
+                        placeholder = {
+                            Text(
+                                text = "Buscar en pesaje (nombre, arete o Negocio/Propios)",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pesaje_search_input")
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedClassification == null,
+                            onClick = { onClassificationChange(null) },
+                            label = { Text("Todos (${engordeAnimals.size})") },
+                            modifier = Modifier.testTag("pesaje_filter_todos")
+                        )
+                        FilterChip(
+                            selected = selectedClassification == EngordeClassification.NEGOCIO,
+                            onClick = { onClassificationChange(EngordeClassification.NEGOCIO) },
+                            label = { Text("Negocio ($negocioCount)") },
+                            modifier = Modifier.testTag("pesaje_filter_negocio")
+                        )
+                        FilterChip(
+                            selected = selectedClassification == EngordeClassification.PROPIOS,
+                            onClick = { onClassificationChange(EngordeClassification.PROPIOS) },
+                            label = { Text("Propios ($propiosCount)") },
+                            modifier = Modifier.testTag("pesaje_filter_propios")
                         )
                     }
-                    items(engordeAnimals, key = { it.id }) { animal ->
-                        val report = remember(animal, allWeights, vaccinations) {
-                            buildEngordeAnimalReport(
-                                animal = animal,
-                                allWeights = allWeights,
-                                allVaccinations = vaccinations
+
+                    if (filteredAnimals.isEmpty()) {
+                        EmptyStateCard(
+                            title = "Sin coincidencias en Pesaje",
+                            subtitle = "No hay animales de engorde que coincidan con el filtro o búsqueda actual.",
+                            actionLabel = "Limpiar filtros",
+                            onAction = {
+                                onClassificationChange(null)
+                                onSearchQueryChange("")
+                            }
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${filteredAnimals.size} en engorde",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            RecordDisplayModeToggle(
+                                mode = displayMode,
+                                onModeChange = onDisplayModeChange
                             )
                         }
-                        EngordeAnimalCard(
-                            report = report,
-                            onClick = { onSelectEngordeAnimal(animal) }
-                        )
+
+                        if (displayMode == RecordDisplayMode.TARJETAS) {
+                            LazyColumn(
+                                contentPadding = PaddingValues(bottom = 88.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(filteredAnimals, key = { it.id }) { animal ->
+                                    val report = remember(animal, allWeights, vaccinations) {
+                                        buildEngordeAnimalReport(
+                                            animal = animal,
+                                            allWeights = allWeights,
+                                            allVaccinations = vaccinations
+                                        )
+                                    }
+                                    EngordeAnimalCard(
+                                        report = report,
+                                        onClick = { onSelectEngordeAnimal(animal) }
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(bottom = 88.dp)
+                            ) {
+                                items(filteredAnimals.size, key = { idx -> filteredAnimals[idx].id }) { idx ->
+                                    val animal = filteredAnimals[idx]
+                                    val report = remember(animal, allWeights, vaccinations) {
+                                        buildEngordeAnimalReport(
+                                            animal = animal,
+                                            allWeights = allWeights,
+                                            allVaccinations = vaccinations
+                                        )
+                                    }
+                                    val isFirst = idx == 0
+                                    val isLast = idx == filteredAnimals.lastIndex
+                                    val shape = when {
+                                        isFirst && isLast -> RoundedCornerShape(16.dp)
+                                        isFirst -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+                                        isLast -> RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)
+                                        else -> RoundedCornerShape(0.dp)
+                                    }
+                                    EngordeAnimalListRow(
+                                        report = report,
+                                        shape = shape,
+                                        onClick = { onSelectEngordeAnimal(animal) }
+                                    )
+                                    if (!isLast) {
+                                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

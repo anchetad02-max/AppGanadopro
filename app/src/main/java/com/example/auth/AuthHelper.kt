@@ -156,7 +156,13 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "No se pudo iniciar sesión con Google.")
+            val raw = e.localizedMessage.orEmpty()
+            val friendly = if (raw.contains("16:") || raw.contains("UNREGISTERED", ignoreCase = true) || raw.contains("Developer console", ignoreCase = true)) {
+                "Google Sign-In no está autorizado para la firma de este APK en este dispositivo. Puedes usar el Modo local y conectar tu agenda y copias de Excel directamente con las cuentas del teléfono."
+            } else {
+                raw.ifBlank { "No se pudo iniciar sesión con Google." }
+            }
+            onAuthError(friendly)
         }
     }
 }
@@ -165,7 +171,8 @@ fun onGoogleSignInClicked(
 fun GoogleSignInButton(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBeforeClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -174,6 +181,7 @@ fun GoogleSignInButton(
 
     Button(
         onClick = {
+            onBeforeClick()
             isLoading = true
             onGoogleSignInClicked(
                 context = context,

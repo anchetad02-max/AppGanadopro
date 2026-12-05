@@ -23,8 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Agriculture
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material3.Card
@@ -32,6 +34,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -54,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.data.FarmProfilePrefs
 
 @Composable
 fun AuthScreen(
@@ -63,15 +67,29 @@ fun AuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val initialProfile = remember(context) { FarmProfilePrefs.read(context) }
+    var farmName by remember { mutableStateOf(initialProfile.farmName) }
+    var ownerName by remember { mutableStateOf(initialProfile.ownerName) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
+        if (initialProfile.profileConfigured || initialProfile.farmName.isNotBlank()) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
+    }
+
+    val persistProfile: () -> Unit = {
+        FarmProfilePrefs.saveFarmAndOwner(
             context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope
+            farmName = farmName,
+            ownerName = ownerName,
+            markConfigured = true
         )
     }
 
@@ -121,16 +139,96 @@ fun AuthScreen(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column {
                             Text(
-                                text = stringResource(R.string.app_name),
+                                text = farmName.trim().ifBlank { stringResource(R.string.app_name) },
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                             Text(
-                                text = stringResource(R.string.app_tagline),
+                                text = if (ownerName.isNotBlank()) {
+                                    "Propietario: ${ownerName.trim()}"
+                                } else {
+                                    stringResource(R.string.app_tagline)
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
                             )
                         }
+                    }
+                }
+
+                // Farm & Owner Identification Card
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                    ),
+                    shape = MaterialTheme.shapes.large,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Identificación de la finca",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "El nombre de tu finca aparecerá en el encabezado principal de la aplicación.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = farmName,
+                            onValueChange = {
+                                farmName = it
+                                FarmProfilePrefs.saveFarmAndOwner(
+                                    context = context,
+                                    farmName = it,
+                                    ownerName = ownerName,
+                                    markConfigured = false
+                                )
+                            },
+                            label = { Text("Nombre de la finca") },
+                            placeholder = { Text("Ej. Hacienda El Porvenir") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Agriculture,
+                                    contentDescription = null
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("entry_farm_name_input")
+                        )
+                        OutlinedTextField(
+                            value = ownerName,
+                            onValueChange = {
+                                ownerName = it
+                                FarmProfilePrefs.saveFarmAndOwner(
+                                    context = context,
+                                    farmName = farmName,
+                                    ownerName = it,
+                                    markConfigured = false
+                                )
+                            },
+                            label = { Text("Nombre del propietario") },
+                            placeholder = { Text("Ej. Carlos Mendoza") },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Person,
+                                    contentDescription = null
+                                )
+                            },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("entry_owner_name_input")
+                        )
                     }
                 }
 
@@ -144,7 +242,7 @@ fun AuthScreen(
                     FeatureRow(
                         icon = Icons.Default.Pets,
                         title = "Inventario y trazabilidad por arete",
-                        subtitle = "Controla categorías, razas, potreros y estado de cada animal."
+                        subtitle = "Controla categorías, razas y evolución de cada animal."
                     )
                     FeatureRow(
                         icon = Icons.Default.Vaccines,
@@ -159,7 +257,7 @@ fun AuthScreen(
                     FeatureRow(
                         icon = Icons.Default.MonitorWeight,
                         title = "Funciona con o sin internet",
-                        subtitle = "Trabaja en potrero sin señal y sincroniza con la nube al reconectar."
+                        subtitle = "Trabaja en campo sin señal y sincroniza con la nube al reconectar."
                     )
                 }
 
@@ -180,7 +278,9 @@ fun AuthScreen(
                 }
 
                 GoogleSignInButton(
+                    onBeforeClick = persistProfile,
                     onAuthSuccess = {
+                        persistProfile()
                         errorMessage = null
                         onAuthSuccess()
                     },
@@ -188,7 +288,10 @@ fun AuthScreen(
                 )
 
                 OutlinedButton(
-                    onClick = onContinueOffline,
+                    onClick = {
+                        persistProfile()
+                        onContinueOffline()
+                    },
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
