@@ -182,6 +182,42 @@ test("Owner can create, list, partial-update, and sync Animal with Kotlin-mirror
     })
   );
 
+  // ENGORDE animal requires fechaRegistro
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("animals").doc("engorde_bad").set({
+      userId: ALICE_UID,
+      arete: "Toro Engorde",
+      nombre: "Toro Engorde",
+      categoria: "ENGORDE",
+      raza: "Brahman",
+      sexo: "MACHO",
+      estadoSalud: "SANO",
+      estadoReproductivo: "NO_APLICA",
+      pesoActualKg: 360.0,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("animals").doc("engorde_1").set({
+      userId: ALICE_UID,
+      arete: "Novillo 08",
+      nombre: "Novillo 08",
+      categoria: "ENGORDE",
+      raza: "Brahman",
+      sexo: "MACHO",
+      fechaRegistro: "2026-12-05",
+      fechaNacimiento: "2025-03-10",
+      estadoSalud: "SANO",
+      estadoReproductivo: "NO_APLICA",
+      pesoActualKg: 385.0,
+      fechaUltimoPeso: "2026-12-05",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
   // Owner list query aligned with LivestockRepository
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("animals").orderBy("updatedAt", "desc").get()

@@ -126,4 +126,26 @@ class LocalOfflineRepositoryTest {
         assertEquals(com.example.model.PregnancyStatus.FINALIZADA.name, repo.observePregnancies().first().first().estado)
         assertEquals(6, repo.observeLocalRecordCount().first())
     }
+
+    @Test
+    fun engordeAnimalPersistsRegistrationDateBirthDateAndWeight() = runTest {
+        repo.saveAnimal(
+            Animal(
+                arete = "Novillo 12",
+                nombre = "Novillo 12",
+                categoria = AnimalCategory.ENGORDE.name,
+                raza = "Brahman",
+                sexo = AnimalSex.MACHO.name,
+                fechaRegistro = "2026-12-05",
+                fechaNacimiento = "2025-05-01",
+                pesoActualKg = 375.0
+            )
+        ).getOrThrow()
+
+        val saved = repo.observeAnimals().first().first()
+        assertEquals(AnimalCategory.ENGORDE.name, saved.categoria)
+        assertEquals("2026-12-05", saved.fechaRegistro)
+        assertEquals("2025-05-01", saved.fechaNacimiento)
+        assertEquals(375.0, saved.pesoActualKg, 0.01)
+    }
 }

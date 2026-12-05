@@ -137,4 +137,35 @@ class DriveBackupPayloadTest {
         assertEquals("Angus", repo.observeInseminations().first().first().toroRaza)
         assertEquals(4, repo.observeLocalRecordCount().first())
     }
+
+    @Test
+    fun engordeAnimalFechaRegistroSurvivesDriveBackupRoundTrip() = runTest {
+        val payload = buildDriveBackupPayload(
+            animals = listOf(
+                Animal(
+                    id = "eng_1",
+                    arete = "Novillo 05",
+                    nombre = "Novillo 05",
+                    categoria = AnimalCategory.ENGORDE.name,
+                    raza = "Brahman",
+                    sexo = AnimalSex.MACHO.name,
+                    fechaRegistro = "2026-12-05",
+                    fechaNacimiento = "2025-04-01",
+                    pesoActualKg = 390.0
+                )
+            ),
+            vaccinations = emptyList(),
+            weights = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            sourceMode = "local"
+        )
+        val parsed = parseBackupPayload(serializeBackupPayload(payload))!!
+        val restored = parsed.toDomainLists().animals.first()
+        assertEquals(AnimalCategory.ENGORDE.name, restored.categoria)
+        assertEquals("2026-12-05", restored.fechaRegistro)
+        assertEquals("2025-04-01", restored.fechaNacimiento)
+        assertEquals(390.0, restored.pesoActualKg, 0.01)
+    }
 }

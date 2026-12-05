@@ -314,6 +314,13 @@ private fun AnimalInventoryCard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    if (animal.fechaRegistro.isNotBlank()) {
+                        Text(
+                            text = "Reg. ${formatDisplayDate(animal.fechaRegistro)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -414,6 +421,9 @@ private fun AnimalDetailSheet(
                     }
                     if (animal.lote.isNotBlank()) {
                         DetailLine("Potrero / Lote", animal.lote)
+                    }
+                    if (animal.fechaRegistro.isNotBlank()) {
+                        DetailLine("Fecha de registro", formatDisplayDate(animal.fechaRegistro))
                     }
                     if (animal.fechaNacimiento.isNotBlank()) {
                         DetailLine("Nacimiento", formatDisplayDate(animal.fechaNacimiento))
@@ -518,6 +528,7 @@ private fun DetailLine(label: String, value: String) {
 @Composable
 fun AnimalFormSheet(
     initialAnimal: Animal?,
+    defaultCategory: AnimalCategory = AnimalCategory.VACA,
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSave: (Animal) -> Unit
@@ -529,7 +540,9 @@ fun AnimalFormSheet(
             else formatAnimalLabel(initialAnimal.arete, initialAnimal.nombre)
         )
     }
-    var categoria by remember { mutableStateOf(AnimalCategory.fromRaw(initialAnimal?.categoria ?: AnimalCategory.VACA.name)) }
+    var categoria by remember(initialAnimal, defaultCategory) {
+        mutableStateOf(AnimalCategory.fromRaw(initialAnimal?.categoria ?: defaultCategory.name))
+    }
     var raza by remember { mutableStateOf(initialAnimal?.raza ?: "Holstein") }
     var sexo by remember { mutableStateOf(AnimalSex.fromRaw(initialAnimal?.sexo ?: AnimalSex.HEMBRA.name)) }
     var lote by remember { mutableStateOf(initialAnimal?.lote ?: "") }
@@ -540,7 +553,15 @@ fun AnimalFormSheet(
             } else ""
         )
     }
-    var fechaNacimiento by remember { mutableStateOf(initialAnimal?.fechaNacimiento ?: "") }
+    var fechaRegistro by remember(initialAnimal, defaultCategory) {
+        mutableStateOf(
+            initialAnimal?.fechaRegistro?.takeIf { it.isNotBlank() }
+                ?: if ((initialAnimal?.categoria ?: defaultCategory.name) == AnimalCategory.ENGORDE.name) {
+                    todayIsoDate()
+                } else ""
+        )
+    }
+    var fechaNacimiento by remember(initialAnimal) { mutableStateOf(initialAnimal?.fechaNacimiento ?: "") }
     var estadoSalud by remember { mutableStateOf(HealthStatus.fromRaw(initialAnimal?.estadoSalud ?: HealthStatus.SANO.name)) }
     var estadoRepro by remember { mutableStateOf(ReproductiveStatus.fromRaw(initialAnimal?.estadoReproductivo ?: ReproductiveStatus.VACIA.name)) }
     var notas by remember { mutableStateOf(initialAnimal?.notas ?: "") }
@@ -585,6 +606,8 @@ fun AnimalFormSheet(
                     } else if (cat == AnimalCategory.VACA || cat == AnimalCategory.NOVILLA) {
                         sexo = AnimalSex.HEMBRA
                         if (estadoRepro == ReproductiveStatus.NO_APLICA) estadoRepro = ReproductiveStatus.VACIA
+                    } else if (cat == AnimalCategory.ENGORDE && fechaRegistro.isBlank()) {
+                        fechaRegistro = todayIsoDate()
                     }
                 }
             )
@@ -609,31 +632,81 @@ fun AnimalFormSheet(
                 modifier = Modifier.fillMaxWidth().testTag("animal_raza_input")
             )
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = pesoText,
-                    onValueChange = { pesoText = it },
-                    label = { Text("Peso actual (kg)") },
-                    placeholder = { Text("420") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.weight(1f).testTag("animal_peso_input")
-                )
+            if (categoria == AnimalCategory.ENGORDE) {
                 OutlinedTextField(
                     value = lote,
                     onValueChange = { if (it.length <= 60) lote = it },
                     label = { Text("Potrero / Lote") },
                     placeholder = { Text("Potrero 1") },
                     singleLine = true,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Datos de engorde",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        DateFieldWithPicker(
+                            label = "Fecha de registro *",
+                            value = fechaRegistro,
+                            onValueChange = { if (it.length <= 20) fechaRegistro = it },
+                            modifier = Modifier.testTag("animal_fecha_registro_input")
+                        )
+                        DateFieldWithPicker(
+                            label = "Fecha de nacimiento (opcional)",
+                            value = fechaNacimiento,
+                            onValueChange = { if (it.length <= 20) fechaNacimiento = it },
+                            modifier = Modifier.testTag("animal_fecha_nacimiento_input")
+                        )
+                        OutlinedTextField(
+                            value = pesoText,
+                            onValueChange = { pesoText = it },
+                            label = { Text("Peso (kg)") },
+                            placeholder = { Text("380") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("animal_peso_input")
+                        )
+                    }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = pesoText,
+                        onValueChange = { pesoText = it },
+                        label = { Text("Peso actual (kg)") },
+                        placeholder = { Text("420") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f).testTag("animal_peso_input")
+                    )
+                    OutlinedTextField(
+                        value = lote,
+                        onValueChange = { if (it.length <= 60) lote = it },
+                        label = { Text("Potrero / Lote") },
+                        placeholder = { Text("Potrero 1") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                DateFieldWithPicker(
+                    label = "Fecha de nacimiento (opcional)",
+                    value = fechaNacimiento,
+                    onValueChange = { if (it.length <= 20) fechaNacimiento = it },
+                    modifier = Modifier.testTag("animal_fecha_nacimiento_input")
                 )
             }
-
-            DateFieldWithPicker(
-                label = "Fecha de nacimiento (opcional)",
-                value = fechaNacimiento,
-                onValueChange = { fechaNacimiento = it }
-            )
 
             Text("Estado de salud", style = MaterialTheme.typography.labelLarge)
             EnumChipsRow(
@@ -676,6 +749,8 @@ fun AnimalFormSheet(
                     when {
                         identificador.isBlank() -> validationError = "Ingresa el nombre, código o arete del animal."
                         raza.isBlank() -> validationError = "Ingresa la raza del animal."
+                        categoria == AnimalCategory.ENGORDE && fechaRegistro.isBlank() ->
+                            validationError = "Ingresa la fecha de registro."
                         weightVal == null || weightVal < 0.0 || weightVal > 2500.0 ->
                             validationError = "Ingresa un peso válido entre 0 y 2500 kg."
                         else -> {
@@ -687,7 +762,8 @@ fun AnimalFormSheet(
                                 categoria = categoria.name,
                                 raza = raza.trim(),
                                 sexo = sexo.name,
-                                fechaNacimiento = fechaNacimiento.trim(),
+                                fechaRegistro = if (categoria == AnimalCategory.ENGORDE) fechaRegistro.trim().take(20) else "",
+                                fechaNacimiento = fechaNacimiento.trim().take(20),
                                 lote = lote.trim(),
                                 estadoSalud = estadoSalud.name,
                                 estadoReproductivo = if (sexo == AnimalSex.MACHO) ReproductiveStatus.NO_APLICA.name else estadoRepro.name,

@@ -11,6 +11,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.model.Animal
 import com.example.model.AnimalCategory
 import com.example.model.AnimalSex
@@ -43,6 +45,7 @@ data class LocalAnimalEntity(
     val categoria: String,
     val raza: String,
     val sexo: String,
+    val fechaRegistro: String = "",
     val fechaNacimiento: String,
     val lote: String,
     val estadoSalud: String,
@@ -374,7 +377,7 @@ interface LocalGanadoDao {
         LocalPregnancyEntity::class,
         LocalCalvingEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class LocalLivestockDatabase : RoomDatabase() {
@@ -384,13 +387,19 @@ abstract class LocalLivestockDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: LocalLivestockDatabase? = null
 
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN fechaRegistro TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): LocalLivestockDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     LocalLivestockDatabase::class.java,
                     "ganadopro_local.db"
-                ).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2).build().also { INSTANCE = it }
             }
         }
     }
@@ -446,6 +455,7 @@ class LocalLivestockRepository(
             categoria = AnimalCategory.fromRaw(animal.categoria).name,
             raza = animal.raza.trim().take(50),
             sexo = AnimalSex.fromRaw(animal.sexo).name,
+            fechaRegistro = animal.fechaRegistro.trim().take(20),
             fechaNacimiento = animal.fechaNacimiento.trim().take(20),
             lote = animal.lote.trim().take(60),
             estadoSalud = HealthStatus.fromRaw(animal.estadoSalud).name,
@@ -719,6 +729,7 @@ class LocalLivestockRepository(
                     categoria = AnimalCategory.fromRaw(a.categoria).name,
                     raza = a.raza.trim().take(50),
                     sexo = AnimalSex.fromRaw(a.sexo).name,
+                    fechaRegistro = a.fechaRegistro.trim().take(20),
                     fechaNacimiento = a.fechaNacimiento.trim().take(20),
                     lote = a.lote.trim().take(60),
                     estadoSalud = HealthStatus.fromRaw(a.estadoSalud).name,
@@ -834,6 +845,7 @@ private fun LocalAnimalEntity.toDomain() = Animal(
     categoria = categoria,
     raza = raza,
     sexo = sexo,
+    fechaRegistro = fechaRegistro,
     fechaNacimiento = fechaNacimiento,
     lote = lote,
     estadoSalud = estadoSalud,

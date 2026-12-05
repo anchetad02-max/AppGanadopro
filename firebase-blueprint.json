@@ -10,13 +10,14 @@
         "nombre": { "type": "string", "description": "Animal name" },
         "categoria": {
           "type": "string",
-          "enum": ["VACA", "NOVILLA", "TERNERO", "TORO", "TORETE"]
+          "enum": ["VACA", "NOVILLA", "TERNERO", "TORO", "TORETE", "ENGORDE"]
         },
         "raza": { "type": "string", "description": "Cattle breed" },
         "sexo": {
           "type": "string",
           "enum": ["HEMBRA", "MACHO"]
         },
+        "fechaRegistro": { "type": "string", "description": "Registration ISO date YYYY-MM-DD (required for ENGORDE)" },
         "fechaNacimiento": { "type": "string", "description": "ISO date YYYY-MM-DD" },
         "lote": { "type": "string", "description": "Pasture or paddock name" },
         "estadoSalud": {

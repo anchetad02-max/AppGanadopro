@@ -11,7 +11,8 @@ enum class AnimalCategory(val label: String) {
     NOVILLA("Novilla"),
     TERNERO("Ternero/a"),
     TORO("Toro"),
-    TORETE("Torete");
+    TORETE("Torete"),
+    ENGORDE("Engorde");
 
     companion object {
         fun fromRaw(raw: String): AnimalCategory =
@@ -130,6 +131,7 @@ data class Animal(
     val categoria: String = AnimalCategory.VACA.name,
     val raza: String = "",
     val sexo: String = AnimalSex.HEMBRA.name,
+    val fechaRegistro: String = "",
     val fechaNacimiento: String = "",
     val lote: String = "",
     val estadoSalud: String = HealthStatus.SANO.name,

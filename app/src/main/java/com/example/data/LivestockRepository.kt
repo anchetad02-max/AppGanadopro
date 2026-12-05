@@ -170,6 +170,10 @@ class LivestockRepository(
             val sex = AnimalSex.fromRaw(animal.sexo).name
             val health = HealthStatus.fromRaw(animal.estadoSalud).name
             val repro = ReproductiveStatus.fromRaw(animal.estadoReproductivo).name
+            val fechaRegistro = animal.fechaRegistro.trim().take(20)
+            if (category == AnimalCategory.ENGORDE.name) {
+                require(fechaRegistro.isNotEmpty()) { "Ingresa la fecha de registro." }
+            }
 
             if (isNew) {
                 val payload = mapOf(
@@ -179,6 +183,7 @@ class LivestockRepository(
                     "categoria" to category,
                     "raza" to raza,
                     "sexo" to sex,
+                    "fechaRegistro" to fechaRegistro.takeIf { it.isNotEmpty() },
                     "fechaNacimiento" to animal.fechaNacimiento.trim().take(20).takeIf { it.isNotEmpty() },
                     "lote" to animal.lote.trim().take(60).takeIf { it.isNotEmpty() },
                     "estadoSalud" to health,
@@ -198,6 +203,7 @@ class LivestockRepository(
                     "categoria" to category,
                     "raza" to raza,
                     "sexo" to sex,
+                    "fechaRegistro" to fechaRegistro,
                     "fechaNacimiento" to animal.fechaNacimiento.trim().take(20),
                     "lote" to animal.lote.trim().take(60),
                     "estadoSalud" to health,
@@ -778,6 +784,7 @@ class LivestockRepository(
                     "categoria" to AnimalCategory.fromRaw(animal.categoria).name,
                     "raza" to animal.raza.trim().take(50),
                     "sexo" to AnimalSex.fromRaw(animal.sexo).name,
+                    "fechaRegistro" to animal.fechaRegistro.trim().take(20).takeIf { it.isNotEmpty() },
                     "fechaNacimiento" to animal.fechaNacimiento.trim().take(20).takeIf { it.isNotEmpty() },
                     "lote" to animal.lote.trim().take(60).takeIf { it.isNotEmpty() },
                     "estadoSalud" to HealthStatus.fromRaw(animal.estadoSalud).name,

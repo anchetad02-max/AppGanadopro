@@ -9,6 +9,8 @@ import com.example.drive.toDomainLists
 import com.example.model.Animal
 import com.example.model.AnimalCategory
 import com.example.model.CalvingRecord
+import com.example.model.INITIAL_ENGORDE_WEIGHT_NOTE
+import com.example.model.todayIsoDateUtc
 import com.example.model.CalvingStatus
 import com.example.model.CalvingType
 import com.example.model.CalfSex
@@ -187,18 +189,37 @@ class GanadoViewModel(
     }
 
     fun saveAnimal(animal: Animal, onDone: () -> Unit = {}) {
+        val isNew = animal.id.isBlank()
         viewModelScope.launch {
             _isSaving.value = true
             val res = dataSource.saveAnimal(animal)
-            _isSaving.value = false
-            res.onSuccess {
-                _feedbackMessage.value = if (animal.id.isBlank()) {
+            res.onSuccess { newId ->
+                if (isNew &&
+                    animal.categoria == AnimalCategory.ENGORDE.name &&
+                    animal.pesoActualKg in 1.0..2500.0
+                ) {
+                    val fechaInicial = animal.fechaRegistro.trim().ifBlank { todayIsoDateUtc() }
+                    dataSource.addWeightRecord(
+                        WeightRecord(
+                            animalId = newId,
+                            animalArete = animal.arete,
+                            animalNombre = animal.nombre,
+                            pesoKg = animal.pesoActualKg,
+                            fechaPesaje = fechaInicial,
+                            condicionCorporal = 3L,
+                            notas = INITIAL_ENGORDE_WEIGHT_NOTE
+                        )
+                    )
+                }
+                _isSaving.value = false
+                _feedbackMessage.value = if (isNew) {
                     "Animal registrado en el inventario"
                 } else {
                     "Datos del animal actualizados"
                 }
                 onDone()
             }.onFailure { err ->
+                _isSaving.value = false
                 _feedbackMessage.value = err.localizedMessage ?: "Error al guardar el animal"
             }
         }
@@ -251,6 +272,61 @@ class GanadoViewModel(
             }.onFailure { err ->
                 _feedbackMessage.value = err.localizedMessage ?: "Error al registrar peso"
             }
+        }
+    }
+
+    fun addEngordeCheckup(
+        animal: Animal,
+        existingWeightsCount: Int,
+        weightRecord: WeightRecord?,
+        vaccinationRecord: VaccinationRecord?,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            if (weightRecord != null && existingWeightsCount == 0 && animal.pesoActualKg in 1.0..2500.0) {
+                val baseDate = animal.fechaRegistro.trim()
+                    .ifBlank { animal.fechaUltimoPeso.trim() }
+                    .ifBlank { weightRecord.fechaPesaje }
+                dataSource.addWeightRecord(
+                    WeightRecord(
+                        animalId = animal.id,
+                        animalArete = animal.arete,
+                        animalNombre = animal.nombre,
+                        pesoKg = animal.pesoActualKg,
+                        fechaPesaje = baseDate,
+                        condicionCorporal = 3L,
+                        notas = INITIAL_ENGORDE_WEIGHT_NOTE
+                    )
+                )
+            }
+
+            if (weightRecord != null) {
+                val weightRes = dataSource.addWeightRecord(weightRecord)
+                if (weightRes.isFailure) {
+                    _isSaving.value = false
+                    _feedbackMessage.value = weightRes.exceptionOrNull()?.localizedMessage ?: "Error al registrar peso"
+                    return@launch
+                }
+            }
+
+            if (vaccinationRecord != null) {
+                val vacRes = dataSource.addVaccination(vaccinationRecord)
+                if (vacRes.isFailure) {
+                    _isSaving.value = false
+                    _feedbackMessage.value = vacRes.exceptionOrNull()?.localizedMessage ?: "Error al registrar vacuna"
+                    return@launch
+                }
+            }
+
+            _isSaving.value = false
+            _feedbackMessage.value = when {
+                weightRecord != null && vaccinationRecord != null -> "Pesaje y vacuna registrados"
+                weightRecord != null -> "Peso actualizado (${weightRecord.pesoKg} kg)"
+                vaccinationRecord != null -> "Vacunación registrada correctamente"
+                else -> "Registro guardado"
+            }
+            onDone()
         }
     }
 

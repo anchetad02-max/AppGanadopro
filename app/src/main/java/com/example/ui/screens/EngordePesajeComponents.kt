@@ -1,0 +1,831 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Vaccines
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.model.Animal
+import com.example.model.AnimalSex
+import com.example.model.EngordeAnimalReport
+import com.example.model.VaccinationRecord
+import com.example.model.WeightRecord
+import com.example.model.formatAnimalLabel
+import com.example.ui.components.DateFieldWithPicker
+import com.example.ui.components.StatusBadge
+import com.example.ui.components.WeightSparklineCanvas
+import com.example.ui.components.formatDisplayDate
+import com.example.ui.components.todayIsoDate
+import com.example.ui.theme.StatusHealthy
+import com.example.ui.theme.StatusHealthyBg
+import com.example.ui.theme.StatusInseminated
+import com.example.ui.theme.StatusInseminatedBg
+import com.example.ui.theme.StatusUrgent
+import com.example.ui.theme.StatusUrgentBg
+import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.StatusWarningBg
+import java.util.Locale
+
+private fun formatKg(value: Double): String = String.format(Locale.US, "%.1f kg", value)
+
+private fun formatSignedKg(value: Double): String {
+    val prefix = if (value > 0.0) "+" else ""
+    return String.format(Locale.US, "%s%.1f kg", prefix, value)
+}
+
+@Composable
+fun EngordeAnimalCard(
+    report: EngordeAnimalReport,
+    onClick: () -> Unit
+) {
+    val animal = report.animal
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("engorde_animal_card_${animal.id}"),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = formatAnimalLabel(animal.arete, animal.nombre),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Engorde • ${animal.raza} • ${AnimalSex.fromRaw(animal.sexo).label}" +
+                            if (animal.lote.isNotBlank()) " • ${animal.lote}" else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = MaterialTheme.shapes.small
+                ) {
+                    Text(
+                        text = if (report.currentWeightKg > 0.0) formatKg(report.currentWeightKg) else "Sin peso",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val daysLabel = report.daysSinceFirstRecord?.let { "$it d desde registro" } ?: "Sin fecha de registro"
+                StatusBadge(
+                    label = daysLabel,
+                    textColor = StatusInseminated,
+                    backgroundColor = StatusInseminatedBg
+                )
+                report.totalGainKg?.let { gain ->
+                    val isPositive = gain >= 0.0
+                    StatusBadge(
+                        label = "Ganancia: ${formatSignedKg(gain)}",
+                        textColor = if (isPositive) StatusHealthy else StatusUrgent,
+                        backgroundColor = if (isPositive) StatusHealthyBg else StatusUrgentBg
+                    )
+                }
+                StatusBadge(
+                    label = "${report.weightSteps.size} pesaje(s)",
+                    textColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    backgroundColor = MaterialTheme.colorScheme.secondaryContainer
+                )
+                StatusBadge(
+                    label = "${report.vaccineSteps.size} vacuna(s)",
+                    textColor = StatusWarning,
+                    backgroundColor = StatusWarningBg
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (report.firstRecordDateIso.isNotBlank()) {
+                        "1er registro: ${formatDisplayDate(report.firstRecordDateIso)}"
+                    } else {
+                        "Toca para ver reporte y registrar"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Ver reporte",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Abrir reporte",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EngordeDetailReportSheet(
+    report: EngordeAnimalReport,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSaveCheckup: (
+        animal: Animal,
+        existingWeightsCount: Int,
+        weightRecord: WeightRecord?,
+        vaccinationRecord: VaccinationRecord?,
+        onDone: () -> Unit
+    ) -> Unit,
+    onDeleteWeight: (String) -> Unit,
+    onDeleteVaccination: (String) -> Unit
+) {
+    val animal = report.animal
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var showEntryForm by remember { mutableStateOf(true) }
+    var pesoText by remember { mutableStateOf("") }
+    var fechaPesaje by remember { mutableStateOf(todayIsoDate()) }
+    var bcs by remember { mutableLongStateOf(3L) }
+    var notasPesaje by remember { mutableStateOf("") }
+
+    var includeVaccine by remember { mutableStateOf(false) }
+    var vacuna by remember { mutableStateOf("") }
+    var dosis by remember { mutableStateOf("5 ml SC") }
+    var fechaVacuna by remember { mutableStateOf(todayIsoDate()) }
+    var proximaDosis by remember { mutableStateOf("") }
+    var observacionesVacuna by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val commonVaccines = listOf("Fiebre Aftosa", "Brucelosis", "Rabia Bovina", "Triple Viral", "Carbón Bacteridiano", "Ivermectina")
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = formatAnimalLabel(animal.arete, animal.nombre),
+                        style = MaterialTheme.typography.headlineSmall
+                    )
+                    Text(
+                        text = "Engorde • ${animal.raza} • ${AnimalSex.fromRaw(animal.sexo).label}" +
+                            if (animal.lote.isNotBlank()) " • ${animal.lote}" else "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Cerrar")
+                }
+            }
+
+            // Summary KPI Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Resumen del período de engorde",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SummaryStatCell(
+                            label = "Primer registro",
+                            value = if (report.firstRecordDateIso.isNotBlank()) {
+                                formatDisplayDate(report.firstRecordDateIso)
+                            } else "Sin fecha",
+                            modifier = Modifier.weight(1f)
+                        )
+                        SummaryStatCell(
+                            label = "Días después del 1er registro",
+                            value = report.daysSinceFirstRecord?.let { "$it días" } ?: "—",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SummaryStatCell(
+                            label = "Peso actual",
+                            value = if (report.currentWeightKg > 0.0) formatKg(report.currentWeightKg) else "Sin peso",
+                            modifier = Modifier.weight(1f)
+                        )
+                        val gainDisplay = report.totalGainKg?.let { g ->
+                            val adgSuffix = report.averageDailyGainKg?.let { adg ->
+                                " (${formatSignedKg(adg)}/día)"
+                            }.orEmpty()
+                            "${formatSignedKg(g)}$adgSuffix"
+                        } ?: "Requiere ≥ 2 pesajes"
+                        SummaryStatCell(
+                            label = "Ganancia acumulada",
+                            value = gainDisplay,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Inline Registration Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showEntryForm = !showEntryForm },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Default.MonitorWeight,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Registrar nuevo peso y vacuna (opcional)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showEntryForm) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (showEntryForm) "Ocultar formulario" else "Mostrar formulario"
+                        )
+                    }
+
+                    AnimatedVisibility(visible = showEntryForm) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedTextField(
+                                value = pesoText,
+                                onValueChange = { pesoText = it },
+                                label = { Text("Nuevo peso (kg)") },
+                                placeholder = { Text("Ej. 412.5") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("engorde_new_weight_input")
+                            )
+
+                            DateFieldWithPicker(
+                                label = "Fecha de pesaje",
+                                value = fechaPesaje,
+                                onValueChange = { fechaPesaje = it },
+                                modifier = Modifier.testTag("engorde_weight_date_input")
+                            )
+
+                            Text(
+                                text = "Condición corporal (1–5)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                (1L..5L).forEach { score ->
+                                    FilterChip(
+                                        selected = bcs == score,
+                                        onClick = { bcs = score },
+                                        label = { Text("$score") }
+                                    )
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = notasPesaje,
+                                onValueChange = { if (it.length <= 300) notasPesaje = it },
+                                label = { Text("Notas del pesaje (opcional)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+
+                            FilterChip(
+                                selected = includeVaccine,
+                                onClick = {
+                                    includeVaccine = !includeVaccine
+                                    if (includeVaccine && fechaVacuna.isBlank()) {
+                                        fechaVacuna = fechaPesaje.ifBlank { todayIsoDate() }
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Vaccines,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                },
+                                label = {
+                                    Text(if (includeVaccine) "Vacuna incluida (toca para quitar)" else "+ Agregar vacuna colocada (opcional)")
+                                },
+                                modifier = Modifier.testTag("engorde_toggle_vaccine")
+                            )
+
+                            AnimatedVisibility(visible = includeVaccine) {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Vacunas frecuentes", style = MaterialTheme.typography.labelMedium)
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        commonVaccines.forEach { preset ->
+                                            FilterChip(
+                                                selected = vacuna == preset,
+                                                onClick = { vacuna = preset },
+                                                label = { Text(preset) }
+                                            )
+                                        }
+                                    }
+
+                                    OutlinedTextField(
+                                        value = vacuna,
+                                        onValueChange = { if (it.length <= 80) vacuna = it },
+                                        label = { Text("Vacuna aplicada *") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("engorde_vaccine_name_input")
+                                    )
+
+                                    OutlinedTextField(
+                                        value = dosis,
+                                        onValueChange = { if (it.length <= 40) dosis = it },
+                                        label = { Text("Dosis *") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    DateFieldWithPicker(
+                                        label = "Fecha de aplicación *",
+                                        value = fechaVacuna,
+                                        onValueChange = { fechaVacuna = it },
+                                        modifier = Modifier.testTag("engorde_vaccine_date_input")
+                                    )
+
+                                    DateFieldWithPicker(
+                                        label = "Próxima dosis (opcional)",
+                                        value = proximaDosis,
+                                        onValueChange = { proximaDosis = it }
+                                    )
+
+                                    OutlinedTextField(
+                                        value = observacionesVacuna,
+                                        onValueChange = { if (it.length <= 300) observacionesVacuna = it },
+                                        label = { Text("Observaciones de vacuna (opcional)") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+
+                            if (errorMsg != null) {
+                                Text(
+                                    text = errorMsg!!,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    val hasWeightInput = pesoText.isNotBlank()
+                                    val parsedWeight = if (hasWeightInput) pesoText.replace(",", ".").toDoubleOrNull() else null
+                                    val wantsVaccine = includeVaccine || vacuna.isNotBlank()
+
+                                    when {
+                                        !hasWeightInput && !wantsVaccine ->
+                                            errorMsg = "Ingresa el nuevo peso o activa una vacuna para registrar."
+                                        hasWeightInput && (parsedWeight == null || parsedWeight < 1.0 || parsedWeight > 2500.0) ->
+                                            errorMsg = "Ingresa un peso válido entre 1 y 2500 kg."
+                                        hasWeightInput && fechaPesaje.isBlank() ->
+                                            errorMsg = "Ingresa la fecha de pesaje."
+                                        wantsVaccine && vacuna.isBlank() ->
+                                            errorMsg = "Ingresa el nombre de la vacuna."
+                                        wantsVaccine && dosis.isBlank() ->
+                                            errorMsg = "Ingresa la dosis de la vacuna."
+                                        wantsVaccine && fechaVacuna.isBlank() ->
+                                            errorMsg = "Ingresa la fecha de aplicación de la vacuna."
+                                        else -> {
+                                            errorMsg = null
+                                            val wRec = if (hasWeightInput && parsedWeight != null) {
+                                                WeightRecord(
+                                                    animalId = animal.id,
+                                                    animalArete = animal.arete,
+                                                    animalNombre = animal.nombre,
+                                                    pesoKg = parsedWeight,
+                                                    fechaPesaje = fechaPesaje.trim(),
+                                                    condicionCorporal = bcs,
+                                                    notas = notasPesaje.trim()
+                                                )
+                                            } else null
+
+                                            val vRec = if (wantsVaccine) {
+                                                VaccinationRecord(
+                                                    animalId = animal.id,
+                                                    animalArete = animal.arete,
+                                                    animalNombre = animal.nombre,
+                                                    vacuna = vacuna.trim(),
+                                                    dosis = dosis.trim(),
+                                                    fechaAplicacion = fechaVacuna.trim(),
+                                                    proximaDosis = proximaDosis.trim(),
+                                                    observaciones = observacionesVacuna.trim()
+                                                )
+                                            } else null
+
+                                            onSaveCheckup(
+                                                animal,
+                                                report.weightSteps.size,
+                                                wRec,
+                                                vRec
+                                            ) {
+                                                pesoText = ""
+                                                notasPesaje = ""
+                                                vacuna = ""
+                                                proximaDosis = ""
+                                                observacionesVacuna = ""
+                                                includeVaccine = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = !isSaving,
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("engorde_save_entry_button")
+                            ) {
+                                if (isSaving) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                } else {
+                                    Text("Guardar registro", textAlign = TextAlign.Center)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // Detailed Weight Progression Report
+            Text(
+                text = "Reporte detallado de pesajes (${report.weightSteps.size})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (report.weightSteps.isNotEmpty()) {
+                WeightSparklineCanvas(records = report.weightSteps.map { it.record })
+                report.weightSteps.forEach { step ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Pesada #${step.stepNumber} • ${formatDisplayDate(step.record.fechaPesaje)}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val daysText = step.daysSinceFirstRecord?.let { d ->
+                                        when {
+                                            d == 0L -> "Día 0 (Primer registro)"
+                                            d > 0L -> "$d días después del primer registro"
+                                            else -> "${-d} días antes del registro"
+                                        }
+                                    } ?: "Sin fecha de primer registro"
+                                    Text(
+                                        text = daysText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        shape = MaterialTheme.shapes.small
+                                    ) {
+                                        Text(
+                                            text = formatKg(step.record.pesoKg),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                    IconButton(onClick = { onDeleteWeight(step.record.id) }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Eliminar pesaje",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (step.gainFromPreviousKg != null) {
+                                    val isPos = step.gainFromPreviousKg >= 0.0
+                                    val rateSuffix = if (step.daysFromPrevious != null && step.daysFromPrevious > 0L && step.dailyGainKg != null) {
+                                        " en ${step.daysFromPrevious} d (${formatSignedKg(step.dailyGainKg)}/día)"
+                                    } else ""
+                                    StatusBadge(
+                                        label = "Entre pesadas: ${formatSignedKg(step.gainFromPreviousKg)}$rateSuffix",
+                                        textColor = if (isPos) StatusHealthy else StatusUrgent,
+                                        backgroundColor = if (isPos) StatusHealthyBg else StatusUrgentBg
+                                    )
+                                } else {
+                                    StatusBadge(
+                                        label = "Pesada inicial de referencia",
+                                        textColor = StatusInseminated,
+                                        backgroundColor = StatusInseminatedBg
+                                    )
+                                }
+                                if (step.stepNumber > 1) {
+                                    StatusBadge(
+                                        label = "Acumulada: ${formatSignedKg(step.totalGainFromStartKg)}",
+                                        textColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        backgroundColor = MaterialTheme.colorScheme.secondaryContainer
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = "Condición corporal: ${step.record.condicionCorporal}/5" +
+                                    if (step.record.notas.isNotBlank()) " • ${step.record.notas}" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else if (animal.pesoActualKg > 0.0) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Text(
+                        text = "Peso inicial registrado: ${formatKg(animal.pesoActualKg)} (${formatDisplayDate(report.firstRecordDateIso)}). Registra un nuevo peso arriba para ver la ganancia entre pesadas.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            } else {
+                Text(
+                    text = "Aún no hay pesajes registrados para este animal.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider()
+
+            // Vaccines Placed Report
+            Text(
+                text = "Vacunas colocadas (${report.vaccineSteps.size})",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (report.vaccineSteps.isEmpty()) {
+                Text(
+                    text = "Sin vacunas colocadas registradas para este animal.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                report.vaccineSteps.forEach { vacStep ->
+                    val v = vacStep.record
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = v.vacuna,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    val daysLabel = vacStep.daysSinceFirstRecord?.let { d ->
+                                        if (d >= 0L) " • $d días después del 1er registro" else ""
+                                    }.orEmpty()
+                                    Text(
+                                        text = "${formatDisplayDate(v.fechaAplicacion)}$daysLabel",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(onClick = { onDeleteVaccination(v.id) }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Eliminar vacuna",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StatusBadge(
+                                    label = "Dosis: ${v.dosis}",
+                                    textColor = StatusHealthy,
+                                    backgroundColor = StatusHealthyBg
+                                )
+                                if (v.proximaDosis.isNotBlank()) {
+                                    StatusBadge(
+                                        label = "Próxima dosis: ${formatDisplayDate(v.proximaDosis)}",
+                                        textColor = StatusWarning,
+                                        backgroundColor = StatusWarningBg
+                                    )
+                                }
+                            }
+                            if (v.observaciones.isNotBlank() || v.veterinario.isNotBlank()) {
+                                val extra = listOfNotNull(
+                                    v.veterinario.takeIf { it.isNotBlank() }?.let { "Vet: $it" },
+                                    v.observaciones.takeIf { it.isNotBlank() }
+                                ).joinToString(" • ")
+                                Text(
+                                    text = extra,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text("Cerrar reporte")
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryStatCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}

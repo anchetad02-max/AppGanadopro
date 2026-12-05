@@ -99,6 +99,7 @@ import com.example.data.LocalLivestockRepository
 import com.example.data.NetworkMonitor
 import com.example.drive.buildDriveBackupPayload
 import com.example.model.Animal
+import com.example.model.AnimalCategory
 import com.example.model.AnimalSex
 import com.example.model.PregnancyRecord
 import com.example.ui.screens.AgendaCalendarSheet
@@ -141,9 +142,15 @@ enum class GanadoTab(
 }
 
 private sealed interface ActiveFormModal {
-    data class AnimalModal(val initial: Animal? = null) : ActiveFormModal
+    data class AnimalModal(
+        val initial: Animal? = null,
+        val defaultCategory: AnimalCategory = AnimalCategory.VACA
+    ) : ActiveFormModal
     data class VaccinationModal(val preselected: Animal? = null) : ActiveFormModal
-    data class WeightModal(val preselected: Animal? = null) : ActiveFormModal
+    data class WeightModal(
+        val preselected: Animal? = null,
+        val engordeOnly: Boolean = false
+    ) : ActiveFormModal
     data class InseminationModal(val preselectedCow: Animal? = null) : ActiveFormModal
     data object PregnancyModal : ActiveFormModal
     data class CalvingModal(val preselectedCow: Animal? = null, val linkedPregnancy: PregnancyRecord? = null) : ActiveFormModal
@@ -730,8 +737,15 @@ private fun MainGanadoShell(
                                 animals = animalsList,
                                 vaccinationsState = vaccinationsState,
                                 weightsState = weightsState,
+                                isSaving = isSaving,
                                 onOpenAddVaccination = { activeModal = ActiveFormModal.VaccinationModal() },
-                                onOpenAddWeight = { activeModal = ActiveFormModal.WeightModal() },
+                                onOpenAddWeight = { activeModal = ActiveFormModal.WeightModal(engordeOnly = true) },
+                                onOpenAddEngordeAnimal = {
+                                    activeModal = ActiveFormModal.AnimalModal(defaultCategory = AnimalCategory.ENGORDE)
+                                },
+                                onAddEngordeCheckup = { animal, existingCount, wRec, vRec, onDone ->
+                                    viewModel.addEngordeCheckup(animal, existingCount, wRec, vRec, onDone)
+                                },
                                 onDeleteVaccination = viewModel::deleteVaccination,
                                 onDeleteWeight = viewModel::deleteWeightRecord
                             )
@@ -771,6 +785,7 @@ private fun MainGanadoShell(
     when (val modal = activeModal) {
         is ActiveFormModal.AnimalModal -> AnimalFormSheet(
             initialAnimal = modal.initial,
+            defaultCategory = modal.defaultCategory,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
             onSave = { animal ->
@@ -787,7 +802,11 @@ private fun MainGanadoShell(
             }
         )
         is ActiveFormModal.WeightModal -> WeightFormSheet(
-            animals = animalsList,
+            animals = if (modal.engordeOnly) {
+                animalsList.filter { it.categoria == AnimalCategory.ENGORDE.name }
+            } else {
+                animalsList
+            },
             preselectedAnimal = modal.preselected,
             isSaving = isSaving,
             onDismiss = { activeModal = null },

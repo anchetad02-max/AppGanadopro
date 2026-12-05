@@ -1,0 +1,146 @@
+package com.example.model
+
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+
+data class EngordeWeightStep(
+    val record: WeightRecord,
+    val stepNumber: Int,
+    val daysSinceFirstRecord: Long?,
+    val gainFromPreviousKg: Double?,
+    val daysFromPrevious: Long?,
+    val dailyGainKg: Double?,
+    val totalGainFromStartKg: Double
+)
+
+data class EngordeVaccineStep(
+    val record: VaccinationRecord,
+    val daysSinceFirstRecord: Long?
+)
+
+data class EngordeAnimalReport(
+    val animal: Animal,
+    val firstRecordDateIso: String,
+    val daysSinceFirstRecord: Long?,
+    val initialWeightKg: Double?,
+    val currentWeightKg: Double,
+    val totalGainKg: Double?,
+    val averageDailyGainKg: Double?,
+    val weightSteps: List<EngordeWeightStep>,
+    val vaccineSteps: List<EngordeVaccineStep>
+)
+
+fun daysBetweenIsoUtc(startIso: String, endIso: String): Long? {
+    if (startIso.isBlank() || endIso.isBlank()) return null
+    return runCatching {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            isLenient = false
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val start = sdf.parse(startIso.trim()) ?: return null
+        val end = sdf.parse(endIso.trim()) ?: return null
+        TimeUnit.MILLISECONDS.toDays(end.time - start.time)
+    }.getOrNull()
+}
+
+fun todayIsoDateUtc(): String {
+    val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    return sdf.format(Date())
+}
+
+fun buildEngordeAnimalReport(
+    animal: Animal,
+    allWeights: List<WeightRecord>,
+    allVaccinations: List<VaccinationRecord>,
+    referenceDateIso: String = todayIsoDateUtc()
+): EngordeAnimalReport {
+    val animalWeightsWithIdx = allWeights
+        .mapIndexedNotNull { idx, w -> if (w.animalId == animal.id) idx to w else null }
+
+    // Sort chronologically; on same date, initial registration weight comes first, then oldest createdAt / original list tail
+    val chronologicalWeights = animalWeightsWithIdx
+        .sortedWith(
+            compareBy<Pair<Int, WeightRecord>> { it.second.fechaPesaje }
+                .thenBy { it.second.notas != INITIAL_ENGORDE_WEIGHT_NOTE }
+                .thenBy { it.second.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
+                .thenByDescending { it.first }
+        )
+        .map { it.second }
+
+    val chronologicalVaccines = allVaccinations
+        .mapIndexedNotNull { idx, v -> if (v.animalId == animal.id) idx to v else null }
+        .sortedWith(
+            compareByDescending<Pair<Int, VaccinationRecord>> { it.second.fechaAplicacion }
+                .thenByDescending { it.second.createdAt?.toDate()?.time ?: 0L }
+                .thenBy { it.first }
+        )
+        .map { it.second }
+
+    val firstRecordDateIso = animal.fechaRegistro.trim()
+        .ifBlank { chronologicalWeights.firstOrNull()?.fechaPesaje.orEmpty() }
+        .ifBlank { animal.fechaUltimoPeso.trim() }
+
+    val daysSinceFirst = daysBetweenIsoUtc(firstRecordDateIso, referenceDateIso)?.coerceAtLeast(0L)
+
+    val baselineWeight = chronologicalWeights.firstOrNull()?.pesoKg
+        ?: animal.pesoActualKg.takeIf { it > 0.0 }
+
+    val currentWeight = chronologicalWeights.lastOrNull()?.pesoKg
+        ?: animal.pesoActualKg
+
+    val steps = chronologicalWeights.mapIndexed { idx, w ->
+        val daysSinceStart = daysBetweenIsoUtc(firstRecordDateIso, w.fechaPesaje)
+        val prev = if (idx > 0) chronologicalWeights[idx - 1] else null
+        val gainPrev = prev?.let { w.pesoKg - it.pesoKg }
+        val daysPrev = prev?.let { daysBetweenIsoUtc(it.fechaPesaje, w.fechaPesaje) }
+        val adg = if (gainPrev != null && daysPrev != null && daysPrev > 0L) {
+            gainPrev / daysPrev.toDouble()
+        } else null
+        val cumulative = w.pesoKg - (baselineWeight ?: w.pesoKg)
+        EngordeWeightStep(
+            record = w,
+            stepNumber = idx + 1,
+            daysSinceFirstRecord = daysSinceStart,
+            gainFromPreviousKg = gainPrev,
+            daysFromPrevious = daysPrev,
+            dailyGainKg = adg,
+            totalGainFromStartKg = cumulative
+        )
+    }
+
+    val totalGain = if (chronologicalWeights.size >= 2) {
+        chronologicalWeights.last().pesoKg - chronologicalWeights.first().pesoKg
+    } else null
+
+    val avgDailyGain = if (totalGain != null && chronologicalWeights.size >= 2) {
+        val spanDays = daysBetweenIsoUtc(
+            chronologicalWeights.first().fechaPesaje,
+            chronologicalWeights.last().fechaPesaje
+        )
+        if (spanDays != null && spanDays > 0L) totalGain / spanDays.toDouble() else null
+    } else null
+
+    val vaccineSteps = chronologicalVaccines.map { v ->
+        EngordeVaccineStep(
+            record = v,
+            daysSinceFirstRecord = daysBetweenIsoUtc(firstRecordDateIso, v.fechaAplicacion)
+        )
+    }
+
+    return EngordeAnimalReport(
+        animal = animal,
+        firstRecordDateIso = firstRecordDateIso,
+        daysSinceFirstRecord = daysSinceFirst,
+        initialWeightKg = baselineWeight,
+        currentWeightKg = currentWeight,
+        totalGainKg = totalGain,
+        averageDailyGainKg = avgDailyGain,
+        weightSteps = steps,
+        vaccineSteps = vaccineSteps
+    )
+}
+
+const val INITIAL_ENGORDE_WEIGHT_NOTE = "Peso inicial de registro"
