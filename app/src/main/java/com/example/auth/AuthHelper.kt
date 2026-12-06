@@ -82,8 +82,8 @@ fun isFirebaseConfigured(context: Context): Boolean {
     resolveStringResource(appCtx, "gcm_defaultSenderId")?.let { optionsBuilder.setGcmSenderId(it) }
     resolveStringResource(appCtx, "google_storage_bucket")?.let { optionsBuilder.setStorageBucket(it) }
     val initialized = runCatching {
-        FirebaseApp.initializeApp(appCtx, optionsBuilder.build()) != null
-    }.getOrDefault(false)
+        FirebaseApp.initializeApp(appCtx, optionsBuilder.build())
+    }.isSuccess
     return initialized || runCatching { FirebaseApp.getApps(appCtx).isNotEmpty() }.getOrDefault(false)
 }
 

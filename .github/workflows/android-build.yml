@@ -78,8 +78,9 @@ jobs:
         run: >
           $GRADLE_CMD :app:assembleDebug
           --no-daemon
+          --no-configuration-cache
           --stacktrace
-          -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+          -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
 
       - name: Subir APK compilado
         uses: actions/upload-artifact@v4
@@ -92,8 +93,16 @@ jobs:
         run: >
           $GRADLE_CMD :app:testDebugUnitTest
           --no-daemon
+          --no-configuration-cache
           --stacktrace
-          -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+          -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
+
+      - name: Mostrar detalle de pruebas fallidas
+        if: failure()
+        run: |
+          if [ -d app/build/test-results/testDebugUnitTest ]; then
+            grep -rn "<failure\|<error" app/build/test-results/testDebugUnitTest/ || true
+          fi
 
       - name: Subir reporte de pruebas
         if: always()

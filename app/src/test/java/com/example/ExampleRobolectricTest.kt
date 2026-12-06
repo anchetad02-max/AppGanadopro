@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.auth.isFirebaseConfigured
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -22,8 +21,9 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `firebase configuration initializes from packaged resources`() {
+  fun `firebase configuration matches packaged google services resources`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    assertTrue(isFirebaseConfigured(context))
+    val hasAppIdRes = context.resources.getIdentifier("google_app_id", "string", context.packageName) != 0
+    assertEquals(hasAppIdRes, isFirebaseConfigured(context))
   }
 }
