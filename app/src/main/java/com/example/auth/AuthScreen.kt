@@ -23,12 +23,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Agriculture
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Vaccines
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -66,14 +68,15 @@ fun AuthScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val firebaseConfigured = remember(context) { isFirebaseConfigured(context) }
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val initialProfile = remember(context) { FarmProfilePrefs.read(context) }
     var farmName by remember { mutableStateOf(initialProfile.farmName) }
     var ownerName by remember { mutableStateOf(initialProfile.ownerName) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        if (initialProfile.profileConfigured || initialProfile.farmName.isNotBlank()) {
+    LaunchedEffect(firebaseConfigured) {
+        if (firebaseConfigured && (initialProfile.profileConfigured || initialProfile.farmName.isNotBlank())) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -277,48 +280,83 @@ fun AuthScreen(
                     }
                 }
 
-                GoogleSignInButton(
-                    onBeforeClick = persistProfile,
-                    onAuthSuccess = {
-                        persistProfile()
-                        errorMessage = null
-                        onAuthSuccess()
-                    },
-                    onAuthError = { msg -> errorMessage = msg }
-                )
-
-                OutlinedButton(
-                    onClick = {
-                        persistProfile()
-                        onContinueOffline()
-                    },
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .testTag("offline_mode_button"),
-                    shape = MaterialTheme.shapes.medium
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudOff,
-                        contentDescription = null,
-                        modifier = Modifier.size(19.dp)
+                if (firebaseConfigured) {
+                    GoogleSignInButton(
+                        onBeforeClick = persistProfile,
+                        onAuthSuccess = {
+                            persistProfile()
+                            errorMessage = null
+                            onAuthSuccess()
+                        },
+                        onAuthError = { msg -> errorMessage = msg }
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
+
+                    OutlinedButton(
+                        onClick = {
+                            persistProfile()
+                            onContinueOffline()
+                        },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("offline_mode_button"),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.CloudOff,
+                            contentDescription = null,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Usar sin conexión (Modo local)",
+                            style = MaterialTheme.typography.labelLarge,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
                     Text(
-                        text = "Usar sin conexión (Modo local)",
-                        style = MaterialTheme.typography.labelLarge,
-                        textAlign = TextAlign.Center
+                        text = "En modo local tus datos se guardan en este teléfono. Podrás subirlos a tu cuenta Google cuando tengas internet.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    Button(
+                        onClick = {
+                            persistProfile()
+                            onContinueOffline()
+                        },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .testTag("offline_mode_button"),
+                        shape = MaterialTheme.shapes.medium
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.Login,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Entrar a GanadoPro",
+                            style = MaterialTheme.typography.labelLarge,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
+                    Text(
+                        text = "Tus datos se guardan en este dispositivo y puedes respaldar tu libro de Excel en Google Drive o sincronizar la agenda del teléfono.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
-
-                Text(
-                    text = "En modo local tus datos se guardan en este teléfono. Podrás subirlos a tu cuenta Google cuando tengas internet.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
 
                 Spacer(modifier = Modifier.height(6.dp))
             }

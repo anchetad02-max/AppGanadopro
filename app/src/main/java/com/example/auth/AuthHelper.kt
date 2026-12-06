@@ -38,6 +38,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -45,6 +46,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
@@ -53,21 +55,40 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
-fun isFirebaseConfigured(context: Context): Boolean =
-    runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
-
 @SuppressLint("DiscouragedApi")
-private fun resolveWebClientId(context: Context): String? {
-    val resId = context.resources.getIdentifier(
-        "default_web_client_id",
-        "string",
-        context.packageName
-    )
+private fun resolveStringResource(context: Context, name: String): String? {
+    val appCtx = context.applicationContext ?: context
+    val resId = appCtx.resources.getIdentifier(name, "string", appCtx.packageName)
     if (resId == 0) return null
-    return runCatching { context.getString(resId) }
+    return runCatching { appCtx.getString(resId) }
         .getOrNull()
         ?.takeIf { it.isNotBlank() }
 }
+
+fun isFirebaseConfigured(context: Context): Boolean {
+    val appCtx = context.applicationContext ?: context
+    if (runCatching { FirebaseApp.getApps(appCtx).isNotEmpty() }.getOrDefault(false)) {
+        return true
+    }
+    if (runCatching { FirebaseApp.initializeApp(appCtx) != null }.getOrDefault(false)) {
+        return true
+    }
+    val appId = resolveStringResource(appCtx, "google_app_id") ?: return false
+    val apiKey = resolveStringResource(appCtx, "google_api_key") ?: return false
+    val optionsBuilder = FirebaseOptions.Builder()
+        .setApplicationId(appId)
+        .setApiKey(apiKey)
+    resolveStringResource(appCtx, "project_id")?.let { optionsBuilder.setProjectId(it) }
+    resolveStringResource(appCtx, "gcm_defaultSenderId")?.let { optionsBuilder.setGcmSenderId(it) }
+    resolveStringResource(appCtx, "google_storage_bucket")?.let { optionsBuilder.setStorageBucket(it) }
+    val initialized = runCatching {
+        FirebaseApp.initializeApp(appCtx, optionsBuilder.build()) != null
+    }.getOrDefault(false)
+    return initialized || runCatching { FirebaseApp.getApps(appCtx).isNotEmpty() }.getOrDefault(false)
+}
+
+private fun resolveWebClientId(context: Context): String? =
+    resolveStringResource(context, "default_web_client_id")
 
 fun attemptAutoSignIn(
     context: Context,
@@ -123,12 +144,12 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {}
 ) {
     if (!isFirebaseConfigured(context)) {
-        onAuthError("Firebase no está configurado en esta compilación. Usa el modo local sin conexión o agrega google-services.json.")
+        onAuthError("Esta versión se ejecuta en modo dispositivo. Toca \"Entrar a GanadoPro\" o usa Drive y Agenda del teléfono.")
         return
     }
     val clientId = resolveWebClientId(context)
     if (clientId == null) {
-        onAuthError("Falta la configuración de Google Sign-In (google-services.json).")
+        onAuthError("Falta el identificador web de Google Sign-In en esta compilación. Puedes continuar en modo local y respaldar en Google Drive del teléfono.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -154,10 +175,18 @@ fun onGoogleSignInClicked(
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credentials found on device: ${e.message}", e)
+            onAuthError("No se encontró una cuenta Google activa para iniciar sesión en este teléfono. Agrega una cuenta en Ajustes o usa el Modo local.")
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
             val raw = e.localizedMessage.orEmpty()
-            val friendly = if (raw.contains("16:") || raw.contains("UNREGISTERED", ignoreCase = true) || raw.contains("Developer console", ignoreCase = true)) {
+            val friendly = if (
+                raw.contains("16:") ||
+                raw.contains("UNREGISTERED", ignoreCase = true) ||
+                raw.contains("DEVELOPER_ERROR", ignoreCase = true) ||
+                raw.contains("Developer console", ignoreCase = true)
+            ) {
                 "Google Sign-In no está autorizado para la firma de este APK en este dispositivo. Puedes usar el Modo local y conectar tu agenda y copias de Excel directamente con las cuentas del teléfono."
             } else {
                 raw.ifBlank { "No se pudo iniciar sesión con Google." }

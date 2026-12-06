@@ -175,6 +175,7 @@ private const val KEY_RECORD_DISPLAY_MODE = "record_display_mode"
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        isFirebaseConfigured(applicationContext)
         enableEdgeToEdge()
         setContent {
             GanadoProTheme {
@@ -1071,10 +1072,15 @@ private fun MainGanadoShell(
                             }
                         )
                     } else {
+                        val canCloudSignIn = remember(context) { isFirebaseConfigured(context) }
                         Text(
                             "Actualmente trabajas en modo local en este dispositivo" +
                                 (if (localPendingCount > 0) " ($localPendingCount registros guardados)." else ".") +
-                                "\n\nCuando tengas señal puedes iniciar sesión con Google o usar el respaldo directo en Drive."
+                                if (canCloudSignIn) {
+                                    "\n\nCuando tengas señal puedes iniciar sesión con Google o usar el respaldo directo en Drive."
+                                } else {
+                                    "\n\nPuedes respaldar y actualizar tu libro Excel en Google Drive o sincronizar la agenda del teléfono."
+                                }
                         )
                     }
                     OutlinedButton(
@@ -1116,6 +1122,7 @@ private fun MainGanadoShell(
                 }
             },
             confirmButton = {
+                val canCloudSignIn = remember(context) { isFirebaseConfigured(context) }
                 if (isCloudSession) {
                     Button(
                         onClick = {
@@ -1127,7 +1134,7 @@ private fun MainGanadoShell(
                     ) {
                         Text(stringResource(R.string.sign_out), maxLines = 1)
                     }
-                } else {
+                } else if (canCloudSignIn) {
                     Button(
                         onClick = {
                             showAccountDialog = false
