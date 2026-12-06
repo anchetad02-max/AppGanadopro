@@ -65,8 +65,8 @@ enum class ReproductiveStatus(val label: String) {
 }
 
 enum class ServiceType(val label: String) {
-    ARTIFICIAL("Inseminación artificial"),
-    MONTA_NATURAL("Monta natural");
+    ARTIFICIAL("Inseminación Artificial"),
+    MONTA_NATURAL("Monta Natural");
 
     companion object {
         fun fromRaw(raw: String): ServiceType =
@@ -232,6 +232,7 @@ data class PregnancyRecord(
     val vacaArete: String = "",
     val vacaNombre: String = "",
     val inseminationId: String = "",
+    val tipoServicio: String = "",
     val fechaConfirmacion: String = "",
     val fechaProbableParto: String = "",
     val toroPadre: String = "",
@@ -241,6 +242,23 @@ data class PregnancyRecord(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+fun resolvePregnancyServiceType(
+    pregnancy: PregnancyRecord,
+    inseminations: List<InseminationRecord> = emptyList()
+): ServiceType? {
+    val direct = pregnancy.tipoServicio.trim()
+    if (direct.isNotEmpty()) {
+        return ServiceType.entries.firstOrNull { it.name.equals(direct, ignoreCase = true) }
+    }
+    if (pregnancy.inseminationId.isNotBlank()) {
+        val linked = inseminations.firstOrNull { it.id == pregnancy.inseminationId }
+        if (linked != null) {
+            return ServiceType.fromRaw(linked.tipoServicio)
+        }
+    }
+    return null
+}
 
 @Keep
 @IgnoreExtraProperties

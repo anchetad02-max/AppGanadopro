@@ -42,7 +42,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -57,13 +56,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.Animal
+import com.example.model.AnimalCategory
 import com.example.model.AnimalSex
 import com.example.model.EngordeAnimalReport
 import com.example.model.EngordeClassification
+import com.example.model.ReproductiveStatus
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.example.model.formatAnimalLabel
 import com.example.ui.components.DateFieldWithPicker
+import com.example.ui.components.ReproductiveBadge
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.todayIsoDate
@@ -105,6 +107,10 @@ fun EngordeAnimalCard(
     onClick: () -> Unit
 ) {
     val animal = report.animal
+    val category = AnimalCategory.fromRaw(animal.categoria)
+    val isEngorde = category == AnimalCategory.ENGORDE
+    val classification = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+    val sex = AnimalSex.fromRaw(animal.sexo)
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -130,9 +136,13 @@ fun EngordeAnimalCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    val classification = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+                    val subtitle = if (isEngorde) {
+                        "Engorde (${classification.label}) • ${animal.raza} • ${sex.label}"
+                    } else {
+                        "${category.label} • ${animal.raza} • ${sex.label}"
+                    }
                     Text(
-                        text = "Engorde (${classification.label}) • ${animal.raza} • ${AnimalSex.fromRaw(animal.sexo).label}",
+                        text = subtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -158,12 +168,24 @@ fun EngordeAnimalCard(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val classification = EngordeClassification.fromRaw(animal.clasificacionEngorde)
-                StatusBadge(
-                    label = classification.label,
-                    textColor = if (classification == EngordeClassification.NEGOCIO) StatusWarning else StatusHealthy,
-                    backgroundColor = if (classification == EngordeClassification.NEGOCIO) StatusWarningBg else StatusHealthyBg
-                )
+                if (isEngorde) {
+                    StatusBadge(
+                        label = classification.label,
+                        textColor = if (classification == EngordeClassification.NEGOCIO) StatusWarning else StatusHealthy,
+                        backgroundColor = if (classification == EngordeClassification.NEGOCIO) StatusWarningBg else StatusHealthyBg
+                    )
+                } else {
+                    StatusBadge(
+                        label = category.label,
+                        textColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        backgroundColor = MaterialTheme.colorScheme.primaryContainer
+                    )
+                    if (sex == AnimalSex.HEMBRA &&
+                        ReproductiveStatus.fromRaw(animal.estadoReproductivo) != ReproductiveStatus.NO_APLICA
+                    ) {
+                        ReproductiveBadge(animal.estadoReproductivo)
+                    }
+                }
                 val daysLabel = report.daysSinceFirstRecord?.let { "$it d desde registro" } ?: "Sin fecha de registro"
                 StatusBadge(
                     label = daysLabel,
@@ -238,6 +260,8 @@ fun EngordeAnimalListRow(
     onClick: () -> Unit
 ) {
     val animal = report.animal
+    val category = AnimalCategory.fromRaw(animal.categoria)
+    val isEngorde = category == AnimalCategory.ENGORDE
     val classification = EngordeClassification.fromRaw(animal.clasificacionEngorde)
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -265,7 +289,7 @@ fun EngordeAnimalListRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 val summary = buildList {
-                    add(classification.label)
+                    add(if (isEngorde) "Engorde • ${classification.label}" else category.label)
                     report.daysSinceFirstRecord?.let { add("$it d") }
                     report.totalGainKg?.let { add(formatGainKgAndPercent(it, report.totalGainPercent)) }
                     report.averageDailyGainKg?.let { add(formatSignedDailyKg(it)) }
@@ -313,12 +337,14 @@ fun EngordeDetailReportSheet(
     onDeleteVaccination: (String) -> Unit
 ) {
     val animal = report.animal
+    val category = AnimalCategory.fromRaw(animal.categoria)
+    val isEngorde = category == AnimalCategory.ENGORDE
+    val sex = AnimalSex.fromRaw(animal.sexo)
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var showEntryForm by remember { mutableStateOf(true) }
     var pesoText by remember { mutableStateOf("") }
     var fechaPesaje by remember { mutableStateOf(todayIsoDate()) }
-    var bcs by remember { mutableLongStateOf(3L) }
     var notasPesaje by remember { mutableStateOf("") }
 
     var includeVaccine by remember { mutableStateOf(false) }
@@ -355,8 +381,13 @@ fun EngordeDetailReportSheet(
                         style = MaterialTheme.typography.headlineSmall
                     )
                     val currentClass = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+                    val headerSubtitle = if (isEngorde) {
+                        "Engorde (${currentClass.label}) • ${animal.raza} • ${sex.label}"
+                    } else {
+                        "${category.label} • ${animal.raza} • ${sex.label}"
+                    }
                     Text(
-                        text = "Engorde (${currentClass.label}) • ${animal.raza} • ${AnimalSex.fromRaw(animal.sexo).label}",
+                        text = headerSubtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -366,26 +397,108 @@ fun EngordeDetailReportSheet(
                 }
             }
 
-            // Classification Selector (Propios / Negocio)
-            val activeClass = EngordeClassification.fromRaw(animal.clasificacionEngorde)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Clasificación:",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                EngordeClassification.entries.forEach { cls ->
-                    FilterChip(
-                        selected = activeClass == cls,
-                        enabled = !isSaving,
-                        onClick = { onUpdateClassification(cls) },
-                        label = { Text(cls.label) },
-                        modifier = Modifier.testTag("engorde_detail_class_${cls.name.lowercase()}")
+            if (isEngorde) {
+                // Classification Selector (Propios / Negocio)
+                val activeClass = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Clasificación:",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    EngordeClassification.entries.forEach { cls ->
+                        FilterChip(
+                            selected = activeClass == cls,
+                            enabled = !isSaving,
+                            onClick = { onUpdateClassification(cls) },
+                            label = { Text(cls.label) },
+                            modifier = Modifier.testTag("engorde_detail_class_${cls.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            // Full Animal Information Card
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Información del animal",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        SummaryStatCell(
+                            label = "Categoría",
+                            value = if (isEngorde) {
+                                "${category.label} (${EngordeClassification.fromRaw(animal.clasificacionEngorde).label})"
+                            } else category.label,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SummaryStatCell(
+                            label = "Raza y sexo",
+                            value = "${animal.raza.ifBlank { "—" }} • ${sex.label}",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (animal.fechaRegistro.isNotBlank() || animal.fechaNacimiento.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SummaryStatCell(
+                                label = "Fecha de registro",
+                                value = if (animal.fechaRegistro.isNotBlank()) formatDisplayDate(animal.fechaRegistro) else "—",
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryStatCell(
+                                label = "Fecha de nacimiento",
+                                value = if (animal.fechaNacimiento.isNotBlank()) formatDisplayDate(animal.fechaNacimiento) else "—",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    if (!isEngorde && sex == AnimalSex.HEMBRA) {
+                        val reproStatus = ReproductiveStatus.fromRaw(animal.estadoReproductivo)
+                        if (reproStatus != ReproductiveStatus.NO_APLICA || animal.fechaProbableParto.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                SummaryStatCell(
+                                    label = "Estado reproductivo",
+                                    value = reproStatus.label,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                SummaryStatCell(
+                                    label = "Fecha prob. parto",
+                                    value = if (animal.fechaProbableParto.isNotBlank()) formatDisplayDate(animal.fechaProbableParto) else "—",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                    if (animal.notas.isNotBlank()) {
+                        SummaryStatCell(
+                            label = "Notas del animal",
+                            value = animal.notas,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
 
@@ -401,7 +514,7 @@ fun EngordeDetailReportSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "Resumen del período de engorde",
+                        text = if (isEngorde) "Resumen del período de engorde" else "Resumen de pesaje y seguimiento",
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -519,21 +632,6 @@ fun EngordeDetailReportSheet(
                                 onValueChange = { fechaPesaje = it },
                                 modifier = Modifier.testTag("engorde_weight_date_input")
                             )
-
-                            Text(
-                                text = "Condición corporal (1–5)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                (1L..5L).forEach { score ->
-                                    FilterChip(
-                                        selected = bcs == score,
-                                        onClick = { bcs = score },
-                                        label = { Text("$score") }
-                                    )
-                                }
-                            }
 
                             OutlinedTextField(
                                 value = notasPesaje,
@@ -659,7 +757,6 @@ fun EngordeDetailReportSheet(
                                                     animalNombre = animal.nombre,
                                                     pesoKg = parsedWeight,
                                                     fechaPesaje = fechaPesaje.trim(),
-                                                    condicionCorporal = bcs,
                                                     notas = notasPesaje.trim()
                                                 )
                                             } else null
@@ -849,12 +946,13 @@ fun EngordeDetailReportSheet(
                                 )
                             }
 
-                            Text(
-                                text = "Condición corporal: ${step.record.condicionCorporal}/5" +
-                                    if (step.record.notas.isNotBlank()) " • ${step.record.notas}" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (step.record.notas.isNotBlank()) {
+                                Text(
+                                    text = step.record.notas,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }

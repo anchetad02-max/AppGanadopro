@@ -17,6 +17,7 @@ import com.example.model.ServiceType
 import com.example.model.buildEngordeAnimalReport
 import com.example.model.daysBetweenIsoUtc
 import com.example.model.formatAnimalLabel
+import com.example.model.resolvePregnancyServiceType
 import com.example.model.todayIsoDateUtc
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -294,7 +295,6 @@ private fun buildWeightsAndEngordeSheet(
         "Ganancia Diaria (kg/día)",
         "Ganancia Acumulada (kg)",
         "Ganancia Acumulada (%)",
-        "Condición Corporal",
         "Notas"
     )
 
@@ -358,7 +358,6 @@ private fun buildWeightsAndEngordeSheet(
                 step.dailyGainKg?.let { ExcelCell.Decimal(it, ds2) } ?: ExcelCell.Text("", ts),
                 ExcelCell.Decimal(step.totalGainFromStartKg, ds1),
                 step.totalGainFromStartPercent?.let { ExcelCell.Decimal(it, ds1) } ?: ExcelCell.Text("", ts),
-                ExcelCell.Whole(step.record.condicionCorporal, isWhole),
                 ExcelCell.Text(step.record.notas, ts)
             )
             rowIdx++
@@ -454,6 +453,7 @@ private fun buildPregnanciesSheet(domain: BackupDomainLists): ExcelSheet {
         "Fecha Confirmación",
         "Fecha Probable Parto",
         "Meses Gestación",
+        "Tipo Servicio",
         "Toro Padre",
         "Estado",
         "Notas"
@@ -465,12 +465,14 @@ private fun buildPregnanciesSheet(domain: BackupDomainLists): ExcelSheet {
         sorted.mapIndexed { idx, p ->
             val ts = if (idx % 2 == 1) 6 else 0
             val ws = if (idx % 2 == 1) 9 else 5
+            val serviceLabel = resolvePregnancyServiceType(p, domain.inseminations)?.label.orEmpty()
             listOf(
                 ExcelCell.Text(p.id, ts),
                 ExcelCell.Text(formatAnimalLabel(p.vacaArete, p.vacaNombre), ts),
                 ExcelCell.Text(p.fechaConfirmacion, ts),
                 ExcelCell.Text(p.fechaProbableParto, ts),
                 ExcelCell.Whole(p.mesesGestacion, ws),
+                ExcelCell.Text(serviceLabel, ts),
                 ExcelCell.Text(p.toroPadre, ts),
                 ExcelCell.Text(PregnancyStatus.fromRaw(p.estado).label, ts),
                 ExcelCell.Text(p.notas, ts)

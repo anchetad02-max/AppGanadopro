@@ -824,7 +824,7 @@ private fun MainGanadoShell(
                                 isSaving = isSaving,
                                 onDisplayModeChange = handleDisplayModeChange,
                                 onOpenAddVaccination = { activeModal = ActiveFormModal.VaccinationModal() },
-                                onOpenAddWeight = { activeModal = ActiveFormModal.WeightModal(engordeOnly = true) },
+                                onOpenAddWeight = { activeModal = ActiveFormModal.WeightModal(engordeOnly = false) },
                                 onOpenAddEngordeAnimal = {
                                     activeModal = ActiveFormModal.AnimalModal(defaultCategory = AnimalCategory.ENGORDE)
                                 },

@@ -12,7 +12,9 @@ import com.example.model.CalvingRecord
 import com.example.model.CalvingStatus
 import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
+import com.example.model.PregnancyRecord
 import com.example.model.ReproductiveStatus
+import com.example.model.ServiceType
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import kotlinx.coroutines.flow.first
@@ -107,6 +109,7 @@ class LocalOfflineRepositoryTest {
         assertEquals(ReproductiveStatus.PRENADA.name, savedCow.estadoReproductivo)
         val preg = repo.observePregnancies().first().first()
         assertEquals("2027-09-12", preg.fechaProbableParto)
+        assertEquals(ServiceType.ARTIFICIAL.name, preg.tipoServicio)
 
         repo.addCalving(
             CalvingRecord(

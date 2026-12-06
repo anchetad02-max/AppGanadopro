@@ -165,18 +165,38 @@ fun filterEngordeAnimals(
     animals: List<Animal>,
     classification: EngordeClassification?,
     query: String
+): List<Animal> = filterPesajeAnimals(
+    animals = animals,
+    category = AnimalCategory.ENGORDE,
+    classification = classification,
+    query = query
+)
+
+fun filterPesajeAnimals(
+    animals: List<Animal>,
+    category: AnimalCategory?,
+    classification: EngordeClassification?,
+    query: String
 ): List<Animal> {
-    val engordeOnly = animals.filter { it.categoria == AnimalCategory.ENGORDE.name }
-    val byClass = if (classification == null) {
-        engordeOnly
+    val byCategory = if (category == null) {
+        animals
     } else {
-        engordeOnly.filter { EngordeClassification.fromRaw(it.clasificacionEngorde) == classification }
+        animals.filter { AnimalCategory.fromRaw(it.categoria) == category }
+    }
+    val byClass = if (category == AnimalCategory.ENGORDE && classification != null) {
+        byCategory.filter { EngordeClassification.fromRaw(it.clasificacionEngorde) == classification }
+    } else {
+        byCategory
     }
     val tokens = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
     if (tokens.isEmpty()) return byClass
     return byClass.filter { animal ->
-        val cls = EngordeClassification.fromRaw(animal.clasificacionEngorde)
-        val haystack = "${animal.arete} ${animal.nombre} ${animal.raza} ${cls.label} ${cls.name}"
+        val cat = AnimalCategory.fromRaw(animal.categoria)
+        val clsText = if (cat == AnimalCategory.ENGORDE) {
+            val cls = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+            "${cls.label} ${cls.name}"
+        } else ""
+        val haystack = "${animal.arete} ${animal.nombre} ${animal.raza} ${cat.label} $clsText"
         tokens.all { token -> haystack.contains(token, ignoreCase = true) }
     }
 }

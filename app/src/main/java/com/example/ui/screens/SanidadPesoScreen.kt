@@ -48,7 +48,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,7 +65,7 @@ import com.example.model.EngordeClassification
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.example.model.buildEngordeAnimalReport
-import com.example.model.filterEngordeAnimals
+import com.example.model.filterPesajeAnimals
 import com.example.model.formatAnimalLabel
 import com.example.ui.components.AnimalPickerField
 import com.example.ui.components.DateFieldWithPicker
@@ -106,13 +105,11 @@ fun SanidadPesoScreen(
     onDeleteWeight: (String) -> Unit
 ) {
     var selectedSubTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab) }
-    var selectedEngordeAnimalId by remember { mutableStateOf<String?>(null) }
+    var selectedPesajeAnimalId by remember { mutableStateOf<String?>(null) }
+    var selectedCategory by remember { mutableStateOf<AnimalCategory?>(null) }
     var selectedClassification by remember { mutableStateOf<EngordeClassification?>(null) }
     var pesajeSearchQuery by remember { mutableStateOf("") }
 
-    val engordeAnimals = remember(animals) {
-        animals.filter { it.categoria == AnimalCategory.ENGORDE.name }
-    }
     val vaccinationsList = (vaccinationsState as? UiState.Success)?.data.orEmpty()
     val weightsList = (weightsState as? UiState.Success)?.data.orEmpty()
 
@@ -122,7 +119,7 @@ fun SanidadPesoScreen(
                 onClick = {
                     if (selectedSubTab == 0) {
                         onOpenAddVaccination()
-                    } else if (engordeAnimals.isNotEmpty()) {
+                    } else if (animals.isNotEmpty()) {
                         onOpenAddWeight()
                     } else {
                         onOpenAddEngordeAnimal()
@@ -186,26 +183,33 @@ fun SanidadPesoScreen(
                 )
             } else {
                 WeightControlContent(
-                    engordeAnimals = engordeAnimals,
+                    animals = animals,
                     weightsState = weightsState,
                     vaccinations = vaccinationsList,
                     displayMode = displayMode,
+                    selectedCategory = selectedCategory,
                     selectedClassification = selectedClassification,
                     searchQuery = pesajeSearchQuery,
                     onDisplayModeChange = onDisplayModeChange,
+                    onCategoryChange = { cat ->
+                        selectedCategory = cat
+                        if (cat != AnimalCategory.ENGORDE) {
+                            selectedClassification = null
+                        }
+                    },
                     onClassificationChange = { selectedClassification = it },
                     onSearchQueryChange = { pesajeSearchQuery = it },
-                    onSelectEngordeAnimal = { animal -> selectedEngordeAnimalId = animal.id },
-                    onAddEngordeAnimal = onOpenAddEngordeAnimal
+                    onSelectAnimal = { animal -> selectedPesajeAnimalId = animal.id },
+                    onAddAnimal = onOpenAddEngordeAnimal
                 )
             }
         }
     }
 
-    selectedEngordeAnimalId?.let { animalId ->
-        val targetAnimal = engordeAnimals.firstOrNull { it.id == animalId }
+    selectedPesajeAnimalId?.let { animalId ->
+        val targetAnimal = animals.firstOrNull { it.id == animalId }
         if (targetAnimal == null) {
-            selectedEngordeAnimalId = null
+            selectedPesajeAnimalId = null
         } else {
             val report = remember(targetAnimal, weightsList, vaccinationsList) {
                 buildEngordeAnimalReport(
@@ -217,7 +221,7 @@ fun SanidadPesoScreen(
             EngordeDetailReportSheet(
                 report = report,
                 isSaving = isSaving,
-                onDismiss = { selectedEngordeAnimalId = null },
+                onDismiss = { selectedPesajeAnimalId = null },
                 onUpdateClassification = { newClass ->
                     onUpdateEngordeClassification(targetAnimal, newClass)
                 },
@@ -427,17 +431,19 @@ private fun VaccinationsContent(
 
 @Composable
 private fun WeightControlContent(
-    engordeAnimals: List<Animal>,
+    animals: List<Animal>,
     weightsState: UiState<List<WeightRecord>>,
     vaccinations: List<VaccinationRecord>,
     displayMode: RecordDisplayMode,
+    selectedCategory: AnimalCategory?,
     selectedClassification: EngordeClassification?,
     searchQuery: String,
     onDisplayModeChange: (RecordDisplayMode) -> Unit,
+    onCategoryChange: (AnimalCategory?) -> Unit,
     onClassificationChange: (EngordeClassification?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    onSelectEngordeAnimal: (Animal) -> Unit,
-    onAddEngordeAnimal: () -> Unit
+    onSelectAnimal: (Animal) -> Unit,
+    onAddAnimal: () -> Unit
 ) {
     when (weightsState) {
         is UiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -448,14 +454,22 @@ private fun WeightControlContent(
         }
         is UiState.Success -> {
             val allWeights = weightsState.data
-            if (engordeAnimals.isEmpty()) {
+            if (animals.isEmpty()) {
                 EmptyStateCard(
-                    title = "Sin animales en categoría Engorde",
-                    subtitle = "En Pesaje solo se muestran los animales marcados con la categoría Engorde. Registra uno para controlar sus pesadas, ganancia de peso y vacunas.",
-                    actionLabel = "Registrar animal de engorde",
-                    onAction = onAddEngordeAnimal
+                    title = "Sin animales en el inventario",
+                    subtitle = "Registra un animal para controlar sus pesajes, ganancia de peso y vacunas.",
+                    actionLabel = "Registrar animal",
+                    onAction = onAddAnimal
                 )
             } else {
+                val categoryCounts = remember(animals) {
+                    AnimalCategory.entries.associateWith { cat ->
+                        animals.count { AnimalCategory.fromRaw(it.categoria) == cat }
+                    }
+                }
+                val engordeAnimals = remember(animals) {
+                    animals.filter { AnimalCategory.fromRaw(it.categoria) == AnimalCategory.ENGORDE }
+                }
                 val negocioCount = remember(engordeAnimals) {
                     engordeAnimals.count {
                         EngordeClassification.fromRaw(it.clasificacionEngorde) == EngordeClassification.NEGOCIO
@@ -466,9 +480,10 @@ private fun WeightControlContent(
                         EngordeClassification.fromRaw(it.clasificacionEngorde) == EngordeClassification.PROPIOS
                     }
                 }
-                val filteredAnimals = remember(engordeAnimals, selectedClassification, searchQuery) {
-                    filterEngordeAnimals(
-                        animals = engordeAnimals,
+                val filteredAnimals = remember(animals, selectedCategory, selectedClassification, searchQuery) {
+                    filterPesajeAnimals(
+                        animals = animals,
+                        category = selectedCategory,
                         classification = selectedClassification,
                         query = searchQuery
                     )
@@ -491,7 +506,7 @@ private fun WeightControlContent(
                         },
                         placeholder = {
                             Text(
-                                text = "Buscar en pesaje (nombre, arete o Negocio/Propios)",
+                                text = "Buscar en pesaje (nombre, arete o categoría)",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -509,31 +524,57 @@ private fun WeightControlContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
-                            selected = selectedClassification == null,
-                            onClick = { onClassificationChange(null) },
-                            label = { Text("Todos (${engordeAnimals.size})") },
-                            modifier = Modifier.testTag("pesaje_filter_todos")
+                            selected = selectedCategory == null,
+                            onClick = { onCategoryChange(null) },
+                            label = { Text("Todos (${animals.size})") },
+                            modifier = Modifier.testTag("pesaje_cat_all")
                         )
-                        FilterChip(
-                            selected = selectedClassification == EngordeClassification.NEGOCIO,
-                            onClick = { onClassificationChange(EngordeClassification.NEGOCIO) },
-                            label = { Text("Negocio ($negocioCount)") },
-                            modifier = Modifier.testTag("pesaje_filter_negocio")
-                        )
-                        FilterChip(
-                            selected = selectedClassification == EngordeClassification.PROPIOS,
-                            onClick = { onClassificationChange(EngordeClassification.PROPIOS) },
-                            label = { Text("Propios ($propiosCount)") },
-                            modifier = Modifier.testTag("pesaje_filter_propios")
-                        )
+                        AnimalCategory.entries.forEach { cat ->
+                            val count = categoryCounts[cat] ?: 0
+                            FilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = { onCategoryChange(cat) },
+                                label = { Text("${cat.label} ($count)") },
+                                modifier = Modifier.testTag("pesaje_cat_${cat.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    if (selectedCategory == AnimalCategory.ENGORDE) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = selectedClassification == null,
+                                onClick = { onClassificationChange(null) },
+                                label = { Text("Todos (${engordeAnimals.size})") },
+                                modifier = Modifier.testTag("pesaje_filter_todos")
+                            )
+                            FilterChip(
+                                selected = selectedClassification == EngordeClassification.PROPIOS,
+                                onClick = { onClassificationChange(EngordeClassification.PROPIOS) },
+                                label = { Text("Propios ($propiosCount)") },
+                                modifier = Modifier.testTag("pesaje_filter_propios")
+                            )
+                            FilterChip(
+                                selected = selectedClassification == EngordeClassification.NEGOCIO,
+                                onClick = { onClassificationChange(EngordeClassification.NEGOCIO) },
+                                label = { Text("Negocio ($negocioCount)") },
+                                modifier = Modifier.testTag("pesaje_filter_negocio")
+                            )
+                        }
                     }
 
                     if (filteredAnimals.isEmpty()) {
                         EmptyStateCard(
                             title = "Sin coincidencias en Pesaje",
-                            subtitle = "No hay animales de engorde que coincidan con el filtro o búsqueda actual.",
+                            subtitle = "No hay animales que coincidan con el filtro o búsqueda actual.",
                             actionLabel = "Limpiar filtros",
                             onAction = {
+                                onCategoryChange(null)
                                 onClassificationChange(null)
                                 onSearchQueryChange("")
                             }
@@ -544,8 +585,13 @@ private fun WeightControlContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            val countLabel = if (selectedCategory == null) {
+                                "${filteredAnimals.size} animal(es)"
+                            } else {
+                                "${filteredAnimals.size} en ${selectedCategory.label}"
+                            }
                             Text(
-                                text = "${filteredAnimals.size} en engorde",
+                                text = countLabel,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -570,7 +616,7 @@ private fun WeightControlContent(
                                     }
                                     EngordeAnimalCard(
                                         report = report,
-                                        onClick = { onSelectEngordeAnimal(animal) }
+                                        onClick = { onSelectAnimal(animal) }
                                     )
                                 }
                             }
@@ -598,7 +644,7 @@ private fun WeightControlContent(
                                     EngordeAnimalListRow(
                                         report = report,
                                         shape = shape,
-                                        onClick = { onSelectEngordeAnimal(animal) }
+                                        onClick = { onSelectAnimal(animal) }
                                     )
                                     if (!isLast) {
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -781,7 +827,6 @@ fun WeightFormSheet(
         )
     }
     var fechaPesaje by remember { mutableStateOf(todayIsoDate()) }
-    var bcs by remember { mutableLongStateOf(3L) }
     var notas by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -818,17 +863,6 @@ fun WeightFormSheet(
                 onValueChange = { fechaPesaje = it }
             )
 
-            Text("Condición corporal (1 = Muy flaca, 5 = Obesa)", style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (1L..5L).forEach { score ->
-                    FilterChip(
-                        selected = bcs == score,
-                        onClick = { bcs = score },
-                        label = { Text("$score") }
-                    )
-                }
-            }
-
             OutlinedTextField(
                 value = notas,
                 onValueChange = { if (it.length <= 300) notas = it },
@@ -859,7 +893,6 @@ fun WeightFormSheet(
                                     animalNombre = animal.nombre,
                                     pesoKg = peso,
                                     fechaPesaje = fechaPesaje.trim(),
-                                    condicionCorporal = bcs,
                                     notas = notas.trim()
                                 )
                             )

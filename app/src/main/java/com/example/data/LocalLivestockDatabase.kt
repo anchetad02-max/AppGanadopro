@@ -111,6 +111,7 @@ data class LocalPregnancyEntity(
     val vacaArete: String,
     val vacaNombre: String,
     val inseminationId: String,
+    val tipoServicio: String = "",
     val fechaConfirmacion: String,
     val fechaProbableParto: String,
     val toroPadre: String,
@@ -378,7 +379,7 @@ interface LocalGanadoDao {
         LocalPregnancyEntity::class,
         LocalCalvingEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class LocalLivestockDatabase : RoomDatabase() {
@@ -400,13 +401,19 @@ abstract class LocalLivestockDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_pregnancies ADD COLUMN tipoServicio TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): LocalLivestockDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     LocalLivestockDatabase::class.java,
                     "ganadopro_local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
             }
         }
     }
@@ -583,12 +590,13 @@ class LocalLivestockRepository(
                     vacaArete = record.vacaArete,
                     vacaNombre = record.vacaNombre,
                     inseminationId = record.id,
+                    tipoServicio = ServiceType.fromRaw(record.tipoServicio).name,
                     fechaConfirmacion = fechaConfirmacion.trim().take(20),
                     fechaProbableParto = fechaProbableParto.trim().take(20),
                     toroPadre = record.toroRaza.trim().take(80),
                     mesesGestacion = mesesGestacion.coerceIn(1L, 10L),
                     estado = pregStatus,
-                    notas = "Confirmada desde inseminación (${record.fechaInseminacion})",
+                    notas = "Confirmada desde servicio (${record.fechaInseminacion})",
                     createdAtMillis = System.currentTimeMillis()
                 )
             )
@@ -616,6 +624,7 @@ class LocalLivestockRepository(
                 vacaArete = record.vacaArete.trim().take(30),
                 vacaNombre = record.vacaNombre.trim().take(60),
                 inseminationId = record.inseminationId.trim().take(128),
+                tipoServicio = record.tipoServicio.trim().take(40).ifBlank { ServiceType.ARTIFICIAL.name },
                 fechaConfirmacion = record.fechaConfirmacion.trim().take(20),
                 fechaProbableParto = record.fechaProbableParto.trim().take(20),
                 toroPadre = record.toroPadre.trim().take(80),
@@ -815,6 +824,7 @@ class LocalLivestockRepository(
                     vacaArete = p.vacaArete.trim().take(30),
                     vacaNombre = p.vacaNombre.trim().take(60),
                     inseminationId = p.inseminationId.trim().take(128),
+                    tipoServicio = p.tipoServicio.trim().take(40),
                     fechaConfirmacion = p.fechaConfirmacion.trim().take(20),
                     fechaProbableParto = p.fechaProbableParto.trim().take(20),
                     toroPadre = p.toroPadre.trim().take(80),
@@ -924,6 +934,7 @@ private fun LocalPregnancyEntity.toDomain() = PregnancyRecord(
     vacaArete = vacaArete,
     vacaNombre = vacaNombre,
     inseminationId = inseminationId,
+    tipoServicio = tipoServicio,
     fechaConfirmacion = fechaConfirmacion,
     fechaProbableParto = fechaProbableParto,
     toroPadre = toroPadre,

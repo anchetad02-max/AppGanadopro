@@ -383,10 +383,10 @@ class GanadoViewModel(
             val res = dataSource.addInsemination(record)
             _isSaving.value = false
             res.onSuccess {
-                _feedbackMessage.value = "Inseminación registrada"
+                _feedbackMessage.value = "Servicio registrado"
                 onDone()
             }.onFailure { err ->
-                _feedbackMessage.value = err.localizedMessage ?: "Error al registrar inseminación"
+                _feedbackMessage.value = err.localizedMessage ?: "Error al registrar servicio"
             }
         }
     }

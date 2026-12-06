@@ -89,6 +89,7 @@ import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.ServiceType
 import com.example.model.formatAnimalLabel
+import com.example.model.resolvePregnancyServiceType
 import com.example.ui.components.AnimalPickerField
 import com.example.ui.components.CalvingStatusBadge
 import com.example.ui.components.DateFieldWithPicker
@@ -223,6 +224,7 @@ fun ReproduccionScreen(
                 )
                 1 -> PregnanciesTab(
                     state = pregnanciesState,
+                    inseminations = (inseminationsState as? UiState.Success)?.data.orEmpty(),
                     females = females,
                     displayMode = displayMode,
                     isSaving = isSaving,
@@ -273,9 +275,9 @@ private fun InseminationsTab(
             val list = state.data
             if (list.isEmpty()) {
                 EmptyStateCard(
-                    title = "Sin registros de inseminación",
+                    title = "Sin registros de servicio",
                     subtitle = "Registra servicios artificiales o de monta natural, pajillas, inseminador y próximo celo.",
-                    actionLabel = "Registrar inseminación",
+                    actionLabel = "Registrar servicio",
                     onAction = onAdd
                 )
             } else {
@@ -892,6 +894,7 @@ private fun InseminationsTab(
 @Composable
 private fun PregnanciesTab(
     state: UiState<List<PregnancyRecord>>,
+    inseminations: List<InseminationRecord>,
     females: List<Animal>,
     displayMode: RecordDisplayMode,
     isSaving: Boolean,
@@ -902,6 +905,7 @@ private fun PregnanciesTab(
     onDelete: (String) -> Unit
 ) {
     var editingPregnancy by remember { mutableStateOf<PregnancyRecord?>(null) }
+    var selectedServiceFilter by remember { mutableStateOf<ServiceType?>(null) }
 
     when (state) {
         is UiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -913,12 +917,53 @@ private fun PregnanciesTab(
             if (list.isEmpty()) {
                 EmptyStateCard(
                     title = "Sin vacas en preñez",
-                    subtitle = "Confirma una inseminación positiva o registra directamente una vaca preñada para controlar su gestación.",
+                    subtitle = "Confirma un servicio positivo o registra directamente una vaca preñada para controlar su gestación.",
                     actionLabel = "Registrar preñez",
                     onAction = onAdd
                 )
             } else {
+                val iaCount = remember(list, inseminations) {
+                    list.count { resolvePregnancyServiceType(it, inseminations) == ServiceType.ARTIFICIAL }
+                }
+                val montaCount = remember(list, inseminations) {
+                    list.count { resolvePregnancyServiceType(it, inseminations) == ServiceType.MONTA_NATURAL }
+                }
+                val filteredList = remember(list, inseminations, selectedServiceFilter) {
+                    if (selectedServiceFilter == null) {
+                        list
+                    } else {
+                        list.filter { resolvePregnancyServiceType(it, inseminations) == selectedServiceFilter }
+                    }
+                }
+
                 Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selectedServiceFilter == null,
+                            onClick = { selectedServiceFilter = null },
+                            label = { Text("Todos (${list.size})") },
+                            modifier = Modifier.testTag("pregnancy_filter_all")
+                        )
+                        FilterChip(
+                            selected = selectedServiceFilter == ServiceType.ARTIFICIAL,
+                            onClick = { selectedServiceFilter = ServiceType.ARTIFICIAL },
+                            label = { Text("Inseminación Artificial ($iaCount)") },
+                            modifier = Modifier.testTag("pregnancy_filter_artificial")
+                        )
+                        FilterChip(
+                            selected = selectedServiceFilter == ServiceType.MONTA_NATURAL,
+                            onClick = { selectedServiceFilter = ServiceType.MONTA_NATURAL },
+                            label = { Text("Monta Natural ($montaCount)") },
+                            modifier = Modifier.testTag("pregnancy_filter_monta")
+                        )
+                    }
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -927,7 +972,7 @@ private fun PregnanciesTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "${list.size} preñez(es)",
+                            text = "${filteredList.size} preñez(es)",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -937,15 +982,23 @@ private fun PregnanciesTab(
                         )
                     }
 
-                    if (displayMode == RecordDisplayMode.TARJETAS) {
+                    if (filteredList.isEmpty()) {
+                        EmptyStateCard(
+                            title = "Sin coincidencias en preñez",
+                            subtitle = "No hay registros de preñez para ${selectedServiceFilter?.label ?: "este filtro"}.",
+                            actionLabel = "Limpiar filtro",
+                            onAction = { selectedServiceFilter = null }
+                        )
+                    } else if (displayMode == RecordDisplayMode.TARJETAS) {
                         LazyColumn(
                             contentPadding = PaddingValues(bottom = 88.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            items(list, key = { it.id }) { preg ->
+                            items(filteredList, key = { it.id }) { preg ->
                                 val isActive = preg.estado == PregnancyStatus.ACTIVA.name || preg.estado == PregnancyStatus.PROXIMA_PARTO.name
                                 val daysLeft = daysUntilIso(preg.fechaProbableParto)
                                 val progress = (preg.mesesGestacion.toFloat() / 9f).coerceIn(0.05f, 1f)
+                                val serviceType = resolvePregnancyServiceType(preg, inseminations)
 
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
@@ -978,8 +1031,20 @@ private fun PregnanciesTab(
                                     }
                                 }
 
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     PregnancyStatusBadge(preg.estado)
+                                    if (serviceType != null) {
+                                        StatusBadge(
+                                            label = serviceType.label,
+                                            textColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            backgroundColor = MaterialTheme.colorScheme.secondaryContainer
+                                        )
+                                    }
                                     if (daysLeft != null && isActive) {
                                         val label = when {
                                             daysLeft < 0 -> "Atraso ${-daysLeft} días"
@@ -1049,10 +1114,11 @@ private fun PregnanciesTab(
                     }
                     } else {
                         LazyColumn(contentPadding = PaddingValues(bottom = 88.dp)) {
-                            itemsIndexed(list, key = { _, item -> item.id }) { idx, preg ->
+                            itemsIndexed(filteredList, key = { _, item -> item.id }) { idx, preg ->
                                 val isFirst = idx == 0
-                                val isLast = idx == list.lastIndex
+                                val isLast = idx == filteredList.lastIndex
                                 val isActive = preg.estado == PregnancyStatus.ACTIVA.name || preg.estado == PregnancyStatus.PROXIMA_PARTO.name
+                                val serviceType = resolvePregnancyServiceType(preg, inseminations)
                                 val shape = when {
                                     isFirst && isLast -> RoundedCornerShape(16.dp)
                                     isFirst -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
@@ -1083,8 +1149,13 @@ private fun PregnanciesTab(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            val meta = buildList {
+                                                add("${preg.mesesGestacion}/9 meses")
+                                                serviceType?.let { add(it.label) }
+                                                add("Parto ${formatShortDate(preg.fechaProbableParto)}")
+                                            }.joinToString(" • ")
                                             Text(
-                                                text = "${preg.mesesGestacion}/9 meses • Parto ${formatShortDate(preg.fechaProbableParto)}",
+                                                text = meta,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -1483,7 +1554,7 @@ fun InseminationFormSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (preselectedCow != null) "Volver a inseminar" else "Registrar inseminación",
+                text = if (preselectedCow != null) "Volver a registrar servicio" else "Registrar servicio",
                 style = MaterialTheme.typography.headlineSmall
             )
 
@@ -1608,7 +1679,7 @@ fun InseminationFormSheet(
                     .testTag("save_insemination_button")
             ) {
                 if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text("Guardar inseminación", textAlign = TextAlign.Center)
+                else Text("Guardar servicio", textAlign = TextAlign.Center)
             }
         }
     }
@@ -1624,6 +1695,7 @@ fun PregnancyFormSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedCow by remember { mutableStateOf(females.firstOrNull()) }
+    var tipoServicio by remember { mutableStateOf(ServiceType.ARTIFICIAL) }
     var fechaConf by remember { mutableStateOf(todayIsoDate()) }
     var meses by remember { mutableLongStateOf(3L) }
     var fechaParto by remember { mutableStateOf(addDaysIso(todayIsoDate(), 190)) }
@@ -1648,6 +1720,14 @@ fun PregnancyFormSheet(
                 onSelect = { selectedCow = it },
                 label = "Vaca preñada *",
                 emptyHint = "Registra primero una vaca o novilla en el Inventario."
+            )
+
+            Text("Tipo de servicio", style = MaterialTheme.typography.labelLarge)
+            EnumChipsRow(
+                items = ServiceType.entries,
+                selected = tipoServicio,
+                labelOf = { it.label },
+                onSelect = { tipoServicio = it }
             )
 
             Text("Meses de gestación actuales: $meses", style = MaterialTheme.typography.labelLarge)
@@ -1707,6 +1787,7 @@ fun PregnancyFormSheet(
                                     fechaConfirmacion = fechaConf.trim(),
                                     fechaProbableParto = fechaParto.trim(),
                                     toroPadre = toroPadre.trim(),
+                                    tipoServicio = tipoServicio.name,
                                     mesesGestacion = meses,
                                     estado = status.name,
                                     notas = notas.trim()

@@ -19,6 +19,7 @@ import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
+import com.example.model.ServiceType
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import kotlinx.coroutines.flow.first
@@ -69,7 +70,7 @@ class DriveBackupPayloadTest {
             InseminationRecord(id = "i1", vacaId = "a1", vacaArete = "AR-01", vacaNombre = "Luna", fechaInseminacion = "2026-12-02", toroRaza = "Holstein", resultado = InseminationResult.NEGATIVA.name)
         )
         val pregnancies = listOf(
-            PregnancyRecord(id = "p1", vacaId = "a1", vacaArete = "AR-01", vacaNombre = "Luna", fechaConfirmacion = "2026-10-01", fechaProbableParto = "2027-07-01", estado = PregnancyStatus.ACTIVA.name)
+            PregnancyRecord(id = "p1", vacaId = "a1", vacaArete = "AR-01", vacaNombre = "Luna", fechaConfirmacion = "2026-10-01", fechaProbableParto = "2027-07-01", tipoServicio = ServiceType.MONTA_NATURAL.name, estado = PregnancyStatus.ACTIVA.name)
         )
         val calvings = listOf(
             CalvingRecord(id = "c1", vacaId = "a1", vacaArete = "AR-01", vacaNombre = "Luna", fechaParto = "2025-11-15", estadoParto = CalvingStatus.COMPLETADO.name)
@@ -108,6 +109,7 @@ class DriveBackupPayloadTest {
         assertEquals("Luna", parsed.animals.first().nombre)
         assertEquals("Holstein", parsed.inseminations.first().toroRaza)
         assertEquals(InseminationResult.NEGATIVA.name, parsed.inseminations.first().resultado)
+        assertEquals(ServiceType.MONTA_NATURAL.name, parsed.pregnancies.first().tipoServicio)
     }
 
     @Test

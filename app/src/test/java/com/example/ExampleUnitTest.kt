@@ -46,6 +46,8 @@ import com.example.model.PregnancyRecord
 import com.example.model.ServiceType
 import com.example.model.buildAnimalDetailedReport
 import com.example.model.filterEngordeAnimals
+import com.example.model.filterPesajeAnimals
+import com.example.model.resolvePregnancyServiceType
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
@@ -256,6 +258,7 @@ class ExampleUnitTest {
                 vacaNombre = "Maravilla",
                 fechaConfirmacion = "2026-11-15",
                 fechaProbableParto = "2027-07-10",
+                tipoServicio = ServiceType.MONTA_NATURAL.name,
                 mesesGestacion = 2L,
                 estado = PregnancyStatus.ACTIVA.name
             )
@@ -344,8 +347,13 @@ class ExampleUnitTest {
         assertTrue(weightsSheetXml.contains("ENG-01 &amp; Toro"))
         assertTrue(weightsSheetXml.contains("Negocio"))
         assertTrue(weightsSheetXml.contains("Ganancia vs Anterior (%)"))
+        assertFalse("Condición Corporal column must be removed", weightsSheetXml.contains("Condición Corporal"))
         assertTrue(weightsSheetXml.contains("45.5"))
         assertTrue(weightsSheetXml.contains("15.1667"))
+
+        val pregnanciesSheetXml = entries.getValue("xl/worksheets/sheet6.xml").toString(Charsets.UTF_8)
+        assertTrue(pregnanciesSheetXml.contains("Tipo Servicio"))
+        assertTrue(pregnanciesSheetXml.contains("Monta Natural"))
     }
 
     @Test
@@ -811,5 +819,42 @@ class ExampleUnitTest {
             savedCalendarId = 1L
         )
         assertEquals(1L, resolvedSaved?.id)
+    }
+
+    @Test
+    fun pesajeFilterSupportsAllCategoriesAndNestedEngordeClassifications() {
+        val animals = listOf(
+            Animal(id = "v1", arete = "Mariposa", nombre = "Mariposa", categoria = AnimalCategory.VACA.name, raza = "Holstein"),
+            Animal(id = "t1", arete = "Zeus", nombre = "Zeus", categoria = AnimalCategory.TORO.name, raza = "Brahman"),
+            Animal(id = "e1", arete = "Torete 1", nombre = "Torete 1", categoria = AnimalCategory.ENGORDE.name, clasificacionEngorde = EngordeClassification.PROPIOS.name, raza = "Nelore"),
+            Animal(id = "e2", arete = "Torete 2", nombre = "Torete 2", categoria = AnimalCategory.ENGORDE.name, clasificacionEngorde = EngordeClassification.NEGOCIO.name, raza = "Angus")
+        )
+
+        assertEquals(listOf("v1", "t1", "e1", "e2"), filterPesajeAnimals(animals, null, null, "").map { it.id })
+        assertEquals(listOf("v1"), filterPesajeAnimals(animals, AnimalCategory.VACA, null, "").map { it.id })
+        assertEquals(listOf("t1"), filterPesajeAnimals(animals, AnimalCategory.TORO, null, "").map { it.id })
+        assertEquals(listOf("e1", "e2"), filterPesajeAnimals(animals, AnimalCategory.ENGORDE, null, "").map { it.id })
+        assertEquals(listOf("e1"), filterPesajeAnimals(animals, AnimalCategory.ENGORDE, EngordeClassification.PROPIOS, "").map { it.id })
+        assertEquals(listOf("e2"), filterPesajeAnimals(animals, AnimalCategory.ENGORDE, EngordeClassification.NEGOCIO, "").map { it.id })
+        // Classification filter applies only within Engorde category
+        assertEquals(listOf("v1"), filterPesajeAnimals(animals, AnimalCategory.VACA, EngordeClassification.PROPIOS, "").map { it.id })
+        assertEquals(listOf("t1"), filterPesajeAnimals(animals, null, null, "brahman").map { it.id })
+    }
+
+    @Test
+    fun resolvePregnancyServiceTypeUsesDirectFieldAndInseminationFallback() {
+        val inseminations = listOf(
+            InseminationRecord(id = "ins_ia", vacaId = "v1", tipoServicio = ServiceType.ARTIFICIAL.name),
+            InseminationRecord(id = "ins_mn", vacaId = "v2", tipoServicio = ServiceType.MONTA_NATURAL.name)
+        )
+        val directMonta = PregnancyRecord(id = "p1", vacaId = "v3", tipoServicio = ServiceType.MONTA_NATURAL.name)
+        val linkedLegacyIa = PregnancyRecord(id = "p2", vacaId = "v1", inseminationId = "ins_ia", tipoServicio = "")
+        val linkedLegacyMonta = PregnancyRecord(id = "p3", vacaId = "v2", inseminationId = "ins_mn", tipoServicio = "")
+        val unlinkedLegacy = PregnancyRecord(id = "p4", vacaId = "v4", inseminationId = "", tipoServicio = "")
+
+        assertEquals(ServiceType.MONTA_NATURAL, resolvePregnancyServiceType(directMonta, inseminations))
+        assertEquals(ServiceType.ARTIFICIAL, resolvePregnancyServiceType(linkedLegacyIa, inseminations))
+        assertEquals(ServiceType.MONTA_NATURAL, resolvePregnancyServiceType(linkedLegacyMonta, inseminations))
+        assertNull(resolvePregnancyServiceType(unlinkedLegacy, inseminations))
     }
 }

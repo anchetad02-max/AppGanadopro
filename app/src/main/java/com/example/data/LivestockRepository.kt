@@ -428,12 +428,13 @@ class LivestockRepository(
                     "vacaArete" to record.vacaArete,
                     "vacaNombre" to record.vacaNombre,
                     "inseminationId" to record.id,
+                    "tipoServicio" to ServiceType.fromRaw(record.tipoServicio).name,
                     "fechaConfirmacion" to fechaConfirmacion.trim().take(20),
                     "fechaProbableParto" to fechaProbableParto.trim().take(20),
                     "toroPadre" to record.toroRaza.trim().take(80).takeIf { it.isNotEmpty() },
                     "mesesGestacion" to mesesGestacion.coerceIn(1L, 10L),
                     "estado" to pregStatus,
-                    "notas" to "Confirmada desde inseminación (${record.fechaInseminacion})",
+                    "notas" to "Confirmada desde servicio (${record.fechaInseminacion})",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 ).filterValues { it != null }
@@ -898,6 +899,7 @@ class LivestockRepository(
         "vacaArete" to record.vacaArete.trim().take(30),
         "vacaNombre" to record.vacaNombre.trim().take(60),
         "inseminationId" to record.inseminationId.trim().take(128).takeIf { it.isNotEmpty() },
+        "tipoServicio" to record.tipoServicio.trim().take(40).ifBlank { ServiceType.ARTIFICIAL.name },
         "fechaConfirmacion" to record.fechaConfirmacion.trim().take(20),
         "fechaProbableParto" to record.fechaProbableParto.trim().take(20),
         "toroPadre" to record.toroPadre.trim().take(80).takeIf { it.isNotEmpty() },
