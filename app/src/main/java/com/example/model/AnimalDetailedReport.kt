@@ -50,6 +50,7 @@ data class AnimalPregnancyReport(
 )
 
 data class AnimalCalvingReport(
+    val declaredPreviousCalvings: Long = 0L,
     val totalCalvings: Int,
     val completedCount: Int,
     val assistedCount: Int,
@@ -81,7 +82,8 @@ data class AnimalDetailedReport(
     val vaccinationReport: AnimalVaccinationReport,
     val inseminationReport: AnimalInseminationReport?,
     val pregnancyReport: AnimalPregnancyReport?,
-    val calvingReport: AnimalCalvingReport?
+    val calvingReport: AnimalCalvingReport?,
+    val genealogyReport: AnimalGenealogyReport
 )
 
 private fun pct(part: Int, total: Int): Double =
@@ -94,10 +96,16 @@ fun buildAnimalDetailedReport(
     pregnancies: List<PregnancyRecord>,
     calvings: List<CalvingRecord>,
     weights: List<WeightRecord> = emptyList(),
+    allAnimals: List<Animal> = emptyList(),
     referenceDateIso: String = todayIsoDateUtc()
 ): AnimalDetailedReport {
     val isFemale = animal.sexo == AnimalSex.HEMBRA.name &&
         animal.categoria != AnimalCategory.ENGORDE.name
+
+    val genealogyReport = buildAnimalGenealogyReport(
+        animal = animal,
+        allAnimals = allAnimals
+    )
 
     val weightReport = buildEngordeAnimalReport(
         animal = animal,
@@ -164,7 +172,8 @@ fun buildAnimalDetailedReport(
             vaccinationReport = vaccinationReport,
             inseminationReport = null,
             pregnancyReport = null,
-            calvingReport = null
+            calvingReport = null,
+            genealogyReport = genealogyReport
         )
     }
 
@@ -247,6 +256,7 @@ fun buildAnimalDetailedReport(
     val birthWeights = finishedCalvings.mapNotNull { w -> w.pesoCriaKg.takeIf { it > 0.0 } }
 
     val calvingReport = AnimalCalvingReport(
+        declaredPreviousCalvings = animal.numeroPartos.coerceAtLeast(0L),
         totalCalvings = totalCalv,
         completedCount = completedCalv,
         assistedCount = assistedCalv,
@@ -278,6 +288,7 @@ fun buildAnimalDetailedReport(
         vaccinationReport = vaccinationReport,
         inseminationReport = inseminationReport,
         pregnancyReport = pregnancyReport,
-        calvingReport = calvingReport
+        calvingReport = calvingReport,
+        genealogyReport = genealogyReport
     )
 }

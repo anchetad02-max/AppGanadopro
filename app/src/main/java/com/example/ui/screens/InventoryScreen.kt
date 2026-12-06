@@ -23,7 +23,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MonitorWeight
@@ -35,13 +38,16 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -269,16 +275,20 @@ fun InventoryScreen(
     }
 
     selectedAnimal?.let { animal ->
-        // Keep synced with live list
-        val liveAnimal = (animalsState as? UiState.Success)?.data?.firstOrNull { it.id == animal.id } ?: animal
+        val allAnimalsList = (animalsState as? UiState.Success)?.data.orEmpty()
+        val liveAnimal = allAnimalsList.firstOrNull { it.id == animal.id } ?: animal
         AnimalDetailSheet(
             animal = liveAnimal,
+            allAnimals = allAnimalsList,
             vaccinations = vaccinations.filter { it.animalId == liveAnimal.id },
             weights = weights.filter { it.animalId == liveAnimal.id },
             inseminations = inseminations.filter { it.vacaId == liveAnimal.id },
             pregnancies = pregnancies.filter { it.vacaId == liveAnimal.id },
             calvings = calvings.filter { it.vacaId == liveAnimal.id },
             isSaving = isSaving,
+            onSelectRelatedAnimal = { relatedId ->
+                allAnimalsList.firstOrNull { it.id == relatedId }?.let { selectedAnimal = it }
+            },
             onDismiss = { selectedAnimal = null },
             onEdit = {
                 selectedAnimal = null
@@ -476,12 +486,14 @@ private fun AnimalInventoryListRow(
 @Composable
 private fun AnimalDetailSheet(
     animal: Animal,
+    allAnimals: List<Animal>,
     vaccinations: List<VaccinationRecord>,
     weights: List<WeightRecord>,
     inseminations: List<InseminationRecord>,
     pregnancies: List<PregnancyRecord>,
     calvings: List<CalvingRecord>,
     isSaving: Boolean,
+    onSelectRelatedAnimal: (String) -> Unit,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -580,8 +592,23 @@ private fun AnimalDetailSheet(
                     if (animal.fechaNacimiento.isNotBlank()) {
                         DetailLine("Nacimiento", formatDisplayDate(animal.fechaNacimiento))
                     }
+                    if (animal.sexo == AnimalSex.HEMBRA.name && animal.categoria != AnimalCategory.ENGORDE.name) {
+                        DetailLine("Número de partos", "${animal.numeroPartos}")
+                    }
                     if (animal.fechaProbableParto.isNotBlank()) {
                         DetailLine("Parto probable", formatDisplayDate(animal.fechaProbableParto))
+                    }
+                    val madreDisplay = animal.madreId.takeIf { it.isNotBlank() }?.let { id ->
+                        allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
+                    } ?: animal.madreNombre
+                    val padreDisplay = animal.padreId.takeIf { it.isNotBlank() }?.let { id ->
+                        allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
+                    } ?: animal.padreNombre
+                    if (madreDisplay.isNotBlank()) {
+                        DetailLine("Madre", madreDisplay)
+                    }
+                    if (padreDisplay.isNotBlank()) {
+                        DetailLine("Padre", padreDisplay)
                     }
                     if (animal.notas.isNotBlank()) {
                         DetailLine("Notas", animal.notas)
@@ -615,17 +642,21 @@ private fun AnimalDetailSheet(
 
             HorizontalDivider()
 
-            val detailedReport = remember(animal, vaccinations, inseminations, pregnancies, calvings, weights) {
+            val detailedReport = remember(animal, allAnimals, vaccinations, inseminations, pregnancies, calvings, weights) {
                 buildAnimalDetailedReport(
                     animal = animal,
                     vaccinations = vaccinations,
                     inseminations = inseminations,
                     pregnancies = pregnancies,
                     calvings = calvings,
-                    weights = weights
+                    weights = weights,
+                    allAnimals = allAnimals
                 )
             }
-            AnimalDetailedReportSection(report = detailedReport)
+            AnimalDetailedReportSection(
+                report = detailedReport,
+                onSelectRelatedAnimal = onSelectRelatedAnimal
+            )
         }
     }
 
@@ -671,6 +702,7 @@ private fun DetailLine(label: String, value: String) {
 fun AnimalFormSheet(
     initialAnimal: Animal?,
     defaultCategory: AnimalCategory = AnimalCategory.VACA,
+    allAnimals: List<Animal> = emptyList(),
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSave: (Animal) -> Unit
@@ -713,8 +745,44 @@ fun AnimalFormSheet(
             if (initialCat == AnimalCategory.ENGORDE) ReproductiveStatus.NO_APLICA else initialStatus
         )
     }
+    var numeroPartosText by remember(initialAnimal) {
+        mutableStateOf(
+            if (initialAnimal != null && initialAnimal.numeroPartos > 0L) {
+                initialAnimal.numeroPartos.toString()
+            } else "0"
+        )
+    }
+    var madreId by remember(initialAnimal) { mutableStateOf(initialAnimal?.madreId.orEmpty()) }
+    var madreNombre by remember(initialAnimal) {
+        val resolved = initialAnimal?.madreId?.takeIf { it.isNotBlank() }?.let { id ->
+            allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
+        } ?: initialAnimal?.madreNombre.orEmpty()
+        mutableStateOf(resolved)
+    }
+    var padreId by remember(initialAnimal) { mutableStateOf(initialAnimal?.padreId.orEmpty()) }
+    var padreNombre by remember(initialAnimal) {
+        val resolved = initialAnimal?.padreId?.takeIf { it.isNotBlank() }?.let { id ->
+            allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
+        } ?: initialAnimal?.padreNombre.orEmpty()
+        mutableStateOf(resolved)
+    }
     var notas by remember { mutableStateOf(initialAnimal?.notas ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
+
+    val motherCandidates = remember(allAnimals, initialAnimal) {
+        allAnimals.filter {
+            it.id != initialAnimal?.id &&
+                it.sexo == AnimalSex.HEMBRA.name &&
+                it.categoria != AnimalCategory.ENGORDE.name
+        }.sortedBy { formatAnimalLabel(it.arete, it.nombre).lowercase(Locale.getDefault()) }
+    }
+    val fatherCandidates = remember(allAnimals, initialAnimal) {
+        allAnimals.filter {
+            it.id != initialAnimal?.id &&
+                it.sexo == AnimalSex.MACHO.name &&
+                it.categoria != AnimalCategory.ENGORDE.name
+        }.sortedBy { formatAnimalLabel(it.arete, it.nombre).lowercase(Locale.getDefault()) }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -868,6 +936,131 @@ fun AnimalFormSheet(
                     labelOf = { it.label },
                     onSelect = { estadoRepro = it }
                 )
+
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Número de partos",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        val currentPartos = numeroPartosText.toLongOrNull() ?: 0L
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(0L, 1L, 2L, 3L, 4L, 5L).forEach { option ->
+                                val isSelected = if (option < 5L) currentPartos == option else currentPartos >= 5L
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = {
+                                        numeroPartosText = if (option == 5L && currentPartos > 5L) {
+                                            currentPartos.toString()
+                                        } else {
+                                            option.toString()
+                                        }
+                                    },
+                                    label = { Text(if (option == 5L) "5+" else "$option") },
+                                    modifier = Modifier.testTag("animal_partos_chip_$option")
+                                )
+                            }
+                        }
+                        OutlinedTextField(
+                            value = numeroPartosText,
+                            onValueChange = { raw ->
+                                val digitsOnly = raw.filter { it.isDigit() }.take(2)
+                                numeroPartosText = digitsOnly
+                            },
+                            label = { Text("Cantidad de partos anteriores / registrados") },
+                            placeholder = { Text("0") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("animal_numero_partos_input")
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AccountTree,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Genealogía y linaje (opcional)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    Text(
+                        text = "Selecciona padres del hato o escribe un nombre externo para calcular afinidad y consanguinidad.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ParentLineageField(
+                        label = "Madre (Vaca / Hembra)",
+                        placeholder = "Seleccionar del hato o escribir nombre/arete",
+                        candidates = motherCandidates,
+                        selectedId = madreId,
+                        textValue = madreNombre,
+                        fieldTag = "animal_madre_input",
+                        onSelectCandidate = { selected ->
+                            madreId = selected.id
+                            madreNombre = formatAnimalLabel(selected.arete, selected.nombre)
+                        },
+                        onCustomTextChange = { text ->
+                            madreNombre = text.take(80)
+                            madreId = ""
+                        },
+                        onClear = {
+                            madreId = ""
+                            madreNombre = ""
+                        }
+                    )
+                    ParentLineageField(
+                        label = "Padre (Toro / Pajilla)",
+                        placeholder = "Seleccionar del hato o escribir nombre/pajilla",
+                        candidates = fatherCandidates,
+                        selectedId = padreId,
+                        textValue = padreNombre,
+                        fieldTag = "animal_padre_input",
+                        onSelectCandidate = { selected ->
+                            padreId = selected.id
+                            padreNombre = formatAnimalLabel(selected.arete, selected.nombre)
+                        },
+                        onCustomTextChange = { text ->
+                            padreNombre = text.take(80)
+                            padreId = ""
+                        },
+                        onClear = {
+                            padreId = ""
+                            padreNombre = ""
+                        }
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -890,6 +1083,10 @@ fun AnimalFormSheet(
             Button(
                 onClick = {
                     val weightVal = if (pesoText.isBlank()) 0.0 else pesoText.replace(",", ".").toDoubleOrNull()
+                    val isBreedingFemale = sexo == AnimalSex.HEMBRA && categoria != AnimalCategory.ENGORDE
+                    val partosParsed = if (isBreedingFemale) {
+                        if (numeroPartosText.isBlank()) 0L else numeroPartosText.toLongOrNull()
+                    } else 0L
                     when {
                         identificador.isBlank() -> validationError = "Ingresa el nombre, código o arete del animal."
                         raza.isBlank() -> validationError = "Ingresa la raza del animal."
@@ -897,9 +1094,12 @@ fun AnimalFormSheet(
                             validationError = "Ingresa la fecha de registro."
                         weightVal == null || weightVal < 0.0 || weightVal > 2500.0 ->
                             validationError = "Ingresa un peso válido entre 0 y 2500 kg."
+                        partosParsed == null || partosParsed < 0L || partosParsed > 50L ->
+                            validationError = "Ingresa un número de partos válido (entre 0 y 50)."
                         else -> {
                             validationError = null
                             val cleanIdentificador = identificador.trim()
+                            val selfId = initialAnimal?.id.orEmpty()
                             val updated = (initialAnimal ?: Animal()).copy(
                                 arete = cleanIdentificador.take(30),
                                 nombre = cleanIdentificador.take(60),
@@ -924,6 +1124,11 @@ fun AnimalFormSheet(
                                 } else {
                                     initialAnimal?.fechaUltimoPeso ?: ""
                                 },
+                                numeroPartos = partosParsed,
+                                madreId = madreId.takeIf { it.isNotBlank() && it != selfId }.orEmpty(),
+                                madreNombre = madreNombre.trim().take(80),
+                                padreId = padreId.takeIf { it.isNotBlank() && it != selfId }.orEmpty(),
+                                padreNombre = padreNombre.trim().take(80),
                                 notas = notas.trim()
                             )
                             onSave(updated)
@@ -940,6 +1145,95 @@ fun AnimalFormSheet(
                     Text(
                         text = if (initialAnimal == null) "Guardar animal" else "Actualizar animal",
                         textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ParentLineageField(
+    label: String,
+    placeholder: String,
+    candidates: List<Animal>,
+    selectedId: String,
+    textValue: String,
+    fieldTag: String,
+    onSelectCandidate: (Animal) -> Unit,
+    onCustomTextChange: (String) -> Unit,
+    onClear: () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        OutlinedTextField(
+            value = textValue,
+            onValueChange = onCustomTextChange,
+            label = { Text(label) },
+            placeholder = { Text(placeholder) },
+            singleLine = true,
+            supportingText = if (selectedId.isNotBlank()) {
+                { Text("Vinculado al inventario del hato", color = MaterialTheme.colorScheme.primary) }
+            } else null,
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (textValue.isNotBlank() || selectedId.isNotBlank()) {
+                        IconButton(onClick = {
+                            onClear()
+                            expanded = false
+                        }) {
+                            Icon(Icons.Default.Clear, contentDescription = "Limpiar $label")
+                        }
+                    }
+                    if (candidates.isNotEmpty()) {
+                        IconButton(onClick = { expanded = !expanded }) {
+                            Icon(Icons.Default.ArrowDropDown, contentDescription = "Elegir $label")
+                        }
+                    }
+                }
+            },
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryEditable, enabled = true)
+                .fillMaxWidth()
+                .testTag(fieldTag)
+        )
+        if (candidates.isNotEmpty()) {
+            val query = textValue.trim().lowercase(Locale.getDefault())
+            val filtered = if (query.isBlank() || selectedId.isNotBlank()) {
+                candidates
+            } else {
+                candidates.filter {
+                    formatAnimalLabel(it.arete, it.nombre).lowercase(Locale.getDefault()).contains(query) ||
+                        it.raza.lowercase(Locale.getDefault()).contains(query)
+                }.ifEmpty { candidates }
+            }
+            ExposedDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                filtered.take(25).forEach { cand ->
+                    val display = formatAnimalLabel(cand.arete, cand.nombre)
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(display, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${AnimalCategory.fromRaw(cand.categoria).label} • ${cand.raza}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        onClick = {
+                            onSelectCandidate(cand)
+                            expanded = false
+                        }
                     )
                 }
             }

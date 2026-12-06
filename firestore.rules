@@ -50,6 +50,11 @@ service cloud.firestore {
              (!('lote' in data) || (data.lote is string && data.lote.size() <= 60)) &&
              (!('fechaUltimoPeso' in data) || (data.fechaUltimoPeso is string && data.fechaUltimoPeso.size() <= 20)) &&
              (!('fechaProbableParto' in data) || (data.fechaProbableParto is string && data.fechaProbableParto.size() <= 20)) &&
+             (!('numeroPartos' in data) || (data.numeroPartos is int && data.numeroPartos >= 0 && data.numeroPartos <= 50)) &&
+             (!('madreId' in data) || (data.madreId is string && data.madreId.size() <= 128)) &&
+             (!('madreNombre' in data) || (data.madreNombre is string && data.madreNombre.size() <= 80)) &&
+             (!('padreId' in data) || (data.padreId is string && data.padreId.size() <= 128)) &&
+             (!('padreNombre' in data) || (data.padreNombre is string && data.padreNombre.size() <= 80)) &&
              (!('notas' in data) || (data.notas is string && data.notas.size() <= 500));
     }
 
@@ -103,6 +108,7 @@ service cloud.firestore {
              data.mesesGestacion is int && data.mesesGestacion >= 1 && data.mesesGestacion <= 10 &&
              data.estado in ['ACTIVA', 'PROXIMA_PARTO', 'FINALIZADA', 'PERDIDA'] &&
              (!('inseminationId' in data) || (data.inseminationId is string && data.inseminationId.size() <= 128)) &&
+             (!('tipoServicio' in data) || data.tipoServicio in ['', 'ARTIFICIAL', 'MONTA_NATURAL']) &&
              (!('toroPadre' in data) || (data.toroPadre is string && data.toroPadre.size() <= 80)) &&
              (!('notas' in data) || (data.notas is string && data.notas.size() <= 300));
     }
@@ -139,7 +145,8 @@ service cloud.firestore {
                            'userId', 'arete', 'nombre', 'categoria', 'clasificacionEngorde', 'raza',
                            'sexo', 'fechaRegistro', 'fechaNacimiento', 'lote', 'estadoSalud',
                            'estadoReproductivo', 'pesoActualKg', 'fechaUltimoPeso',
-                           'fechaProbableParto', 'notas', 'createdAt', 'updatedAt'
+                           'fechaProbableParto', 'numeroPartos', 'madreId', 'madreNombre',
+                           'padreId', 'padreNombre', 'notas', 'createdAt', 'updatedAt'
                          ]) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -156,7 +163,9 @@ service cloud.firestore {
                            incoming().diff(existing()).affectedKeys().hasOnly([
                              'arete', 'nombre', 'categoria', 'clasificacionEngorde', 'raza', 'sexo',
                              'fechaRegistro', 'fechaNacimiento', 'lote', 'estadoSalud', 'estadoReproductivo',
-                             'pesoActualKg', 'fechaUltimoPeso', 'fechaProbableParto', 'notas', 'updatedAt'
+                             'pesoActualKg', 'fechaUltimoPeso', 'fechaProbableParto',
+                             'numeroPartos', 'madreId', 'madreNombre', 'padreId', 'padreNombre',
+                             'notas', 'updatedAt'
                            ]) ||
                            // Action: Weight sync from WeightRecord
                            incoming().diff(existing()).affectedKeys().hasOnly([
@@ -291,7 +300,7 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'userId', 'vacaId', 'vacaArete', 'vacaNombre',
-                           'inseminationId', 'fechaConfirmacion', 'fechaProbableParto',
+                           'inseminationId', 'tipoServicio', 'fechaConfirmacion', 'fechaProbableParto',
                            'toroPadre', 'mesesGestacion', 'estado', 'notas',
                            'createdAt', 'updatedAt'
                          ]) &&

@@ -874,6 +874,7 @@ private fun MainGanadoShell(
         is ActiveFormModal.AnimalModal -> AnimalFormSheet(
             initialAnimal = modal.initial,
             defaultCategory = modal.defaultCategory,
+            allAnimals = animalsList,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
             onSave = { animal ->

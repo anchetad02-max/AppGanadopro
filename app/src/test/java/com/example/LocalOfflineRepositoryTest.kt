@@ -151,4 +151,41 @@ class LocalOfflineRepositoryTest {
         assertEquals("2025-05-01", saved.fechaNacimiento)
         assertEquals(375.0, saved.pesoActualKg, 0.01)
     }
+
+    @Test
+    fun cowPersistsNumeroPartosAndParentLineageLocally() = runTest {
+        val motherId = repo.saveAnimal(
+            Animal(
+                arete = "ARE-01",
+                nombre = "Reina",
+                categoria = AnimalCategory.VACA.name,
+                raza = "Gyr",
+                sexo = AnimalSex.HEMBRA.name,
+                numeroPartos = 3L
+            )
+        ).getOrThrow()
+
+        val daughterId = repo.saveAnimal(
+            Animal(
+                arete = "ARE-02",
+                nombre = "Princesa",
+                categoria = AnimalCategory.VACA.name,
+                raza = "Girolando",
+                sexo = AnimalSex.HEMBRA.name,
+                numeroPartos = 2L,
+                madreId = motherId,
+                madreNombre = "ARE-01 • Reina",
+                padreNombre = "Toro Externo 900"
+            )
+        ).getOrThrow()
+
+        val all = repo.observeAnimals().first()
+        val mother = all.first { it.id == motherId }
+        val daughter = all.first { it.id == daughterId }
+        assertEquals(3L, mother.numeroPartos)
+        assertEquals(2L, daughter.numeroPartos)
+        assertEquals(motherId, daughter.madreId)
+        assertEquals("ARE-01 • Reina", daughter.madreNombre)
+        assertEquals("Toro Externo 900", daughter.padreNombre)
+    }
 }

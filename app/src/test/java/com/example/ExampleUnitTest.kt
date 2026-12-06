@@ -41,10 +41,12 @@ import com.example.model.CalvingRecord
 import com.example.model.CalvingType
 import com.example.model.CalfSex
 import com.example.model.EngordeClassification
+import com.example.model.InbreedingRiskLevel
 import com.example.model.InseminationRecord
 import com.example.model.PregnancyRecord
 import com.example.model.ServiceType
 import com.example.model.buildAnimalDetailedReport
+import com.example.model.buildAnimalGenealogyReport
 import com.example.model.filterEngordeAnimals
 import com.example.model.filterPesajeAnimals
 import com.example.model.resolvePregnancyServiceType
@@ -856,5 +858,150 @@ class ExampleUnitTest {
         assertEquals(ServiceType.ARTIFICIAL, resolvePregnancyServiceType(linkedLegacyIa, inseminations))
         assertEquals(ServiceType.MONTA_NATURAL, resolvePregnancyServiceType(linkedLegacyMonta, inseminations))
         assertNull(resolvePregnancyServiceType(unlinkedLegacy, inseminations))
+    }
+
+    @Test
+    fun genealogyTreeComputesInbreedingAffinityAndMatingRecommendations() {
+        val bull = Animal(id = "toro_1", arete = "T-01", nombre = "Titan", categoria = AnimalCategory.TORO.name, sexo = AnimalSex.MACHO.name, raza = "Brahman")
+        val cowA = Animal(id = "vaca_a", arete = "V-01", nombre = "Estrella", categoria = AnimalCategory.VACA.name, sexo = AnimalSex.HEMBRA.name, raza = "Brahman", numeroPartos = 2L)
+        val cowB = Animal(id = "vaca_b", arete = "V-02", nombre = "Lucero", categoria = AnimalCategory.VACA.name, sexo = AnimalSex.HEMBRA.name, raza = "Brahman", numeroPartos = 1L)
+        val unrelatedBull = Animal(id = "toro_2", arete = "T-02", nombre = "Centauro", categoria = AnimalCategory.TORO.name, sexo = AnimalSex.MACHO.name, raza = "Gyr")
+
+        // Half-siblings sharing sire Titan
+        val halfSibSon = Animal(
+            id = "hijo_1", arete = "M-10", nombre = "Hijo Uno",
+            categoria = AnimalCategory.TORETE.name, sexo = AnimalSex.MACHO.name,
+            madreId = "vaca_a", padreId = "toro_1"
+        )
+        val halfSibDaughter = Animal(
+            id = "hija_2", arete = "H-11", nombre = "Hija Dos",
+            categoria = AnimalCategory.NOVILLA.name, sexo = AnimalSex.HEMBRA.name,
+            madreId = "vaca_b", padreId = "toro_1"
+        )
+        // Full sister of halfSibSon
+        val fullSister = Animal(
+            id = "hija_1", arete = "H-10", nombre = "Hija Uno",
+            categoria = AnimalCategory.NOVILLA.name, sexo = AnimalSex.HEMBRA.name,
+            madreId = "vaca_a", padreId = "toro_1"
+        )
+        // Calf born from mating half-siblings (expected F = 12.5%)
+        val inbredFromHalfSibs = Animal(
+            id = "cria_half", arete = "C-01", nombre = "Cria Media",
+            categoria = AnimalCategory.TERNERO.name, sexo = AnimalSex.HEMBRA.name,
+            madreId = "hija_2", padreId = "hijo_1"
+        )
+        // Calf born from mating full siblings (expected F = 25.0%)
+        val inbredFromFullSibs = Animal(
+            id = "cria_full", arete = "C-02", nombre = "Cria Herm",
+            categoria = AnimalCategory.TERNERO.name, sexo = AnimalSex.MACHO.name,
+            madreId = "hija_1", padreId = "hijo_1"
+        )
+        // Two daughters of the same external AI bull should be detected as paternal half-siblings
+        val aiDaughter1 = Animal(
+            id = "ia_1", arete = "IA-1", nombre = "Pajilla 1",
+            categoria = AnimalCategory.VACA.name, sexo = AnimalSex.HEMBRA.name,
+            padreNombre = "Angus Elite 404"
+        )
+        val aiDaughter2 = Animal(
+            id = "ia_2", arete = "IA-2", nombre = "Pajilla 2",
+            categoria = AnimalCategory.VACA.name, sexo = AnimalSex.HEMBRA.name,
+            padreNombre = "  angus elite 404 "
+        )
+
+        val herd = listOf(
+            bull, cowA, cowB, unrelatedBull,
+            halfSibSon, halfSibDaughter, fullSister,
+            inbredFromHalfSibs, inbredFromFullSibs,
+            aiDaughter1, aiDaughter2
+        )
+
+        // Unrelated founder mating: 0% inbreeding
+        val halfSibSonReport = buildAnimalGenealogyReport(halfSibSon, herd)
+        assertEquals(0.0, halfSibSonReport.inbreedingPercent, 0.01)
+        assertEquals(InbreedingRiskLevel.NULA, halfSibSonReport.inbreedingRisk)
+        assertEquals("V-01 • Estrella", halfSibSonReport.pedigreeTree.mother?.label)
+        assertEquals("T-01 • Titan", halfSibSonReport.pedigreeTree.father?.label)
+        assertEquals(2, halfSibSonReport.pedigreeTree.offspring.size)
+
+        // Mating recommendations for halfSibSon: unrelated cow/heifer (0%) first, related females with higher risk
+        val recIds = halfSibSonReport.matingRecommendations.map { it.candidate.id }
+        assertTrue(recIds.indexOf("vaca_b") < recIds.indexOf("hija_2"))
+        val halfSibRec = halfSibSonReport.matingRecommendations.first { it.candidate.id == "hija_2" }
+        assertEquals(25.0, halfSibRec.geneticAffinityPercent, 0.01)
+        assertEquals(12.5, halfSibRec.expectedCalfInbreedingPercent, 0.01)
+        assertFalse(halfSibRec.isRecommended)
+
+        // Half-sibling offspring F = 12.5%
+        val halfInbredReport = buildAnimalGenealogyReport(inbredFromHalfSibs, herd)
+        assertEquals(12.5, halfInbredReport.inbreedingPercent, 0.01)
+        assertEquals(InbreedingRiskLevel.ALTA, halfInbredReport.inbreedingRisk)
+        assertTrue(halfInbredReport.parentsAreRelated)
+        assertEquals(25.0, halfInbredReport.parentsAffinityPercent, 0.01)
+        assertEquals("T-01 • Titan", halfInbredReport.pedigreeTree.maternalGrandfather?.label)
+        assertEquals("T-01 • Titan", halfInbredReport.pedigreeTree.paternalGrandfather?.label)
+
+        // Full-sibling offspring F = 25.0%
+        val fullInbredReport = buildAnimalGenealogyReport(inbredFromFullSibs, herd)
+        assertEquals(25.0, fullInbredReport.inbreedingPercent, 0.01)
+        assertEquals(InbreedingRiskLevel.ALTA, fullInbredReport.inbreedingRisk)
+
+        // External bull name matching half-sisters (25% genetic affinity, 12.5% expected calf F)
+        val aiReport = buildAnimalGenealogyReport(aiDaughter1, herd)
+        val sisterEntry = aiReport.relatives.firstOrNull { it.animal.id == "ia_2" }
+        assertTrue("External AI bull should link paternal half-sisters", sisterEntry != null)
+        assertEquals(25.0, sisterEntry!!.geneticAffinityPercent, 0.01)
+        assertEquals(12.5, sisterEntry.expectedCalfInbreedingPercent, 0.01)
+    }
+
+    @Test
+    fun detailedReportIncludesDeclaredNumeroPartosAndExcelExportsLineageColumns() {
+        val cow = Animal(
+            id = "v_partos",
+            arete = "ARE-500",
+            nombre = "Paloma",
+            categoria = AnimalCategory.VACA.name,
+            raza = "Holstein",
+            sexo = AnimalSex.HEMBRA.name,
+            numeroPartos = 4L,
+            madreNombre = "Abuela Sol",
+            padreNombre = "Toro Imperio"
+        )
+        val detailed = buildAnimalDetailedReport(
+            animal = cow,
+            vaccinations = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            allAnimals = listOf(cow)
+        )
+        assertEquals(4L, detailed.calvingReport?.declaredPreviousCalvings)
+        assertEquals(0, detailed.calvingReport?.totalCalvings)
+
+        val payload = buildDriveBackupPayload(
+            animals = listOf(cow),
+            vaccinations = emptyList(),
+            weights = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            sourceMode = "local"
+        )
+        val xlsxBytes = buildGanadoExcelWorkbook(payload, generatedDateDisplay = "06/12/2026 09:00")
+        val entries = mutableMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(xlsxBytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                entries[entry.name] = zip.readBytes()
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        val inventorySheetXml = entries.getValue("xl/worksheets/sheet2.xml").toString(Charsets.UTF_8)
+        assertTrue(inventorySheetXml.contains("N° Partos"))
+        assertTrue(inventorySheetXml.contains("Madre"))
+        assertTrue(inventorySheetXml.contains("Padre"))
+        assertTrue(inventorySheetXml.contains("Abuela Sol"))
+        assertTrue(inventorySheetXml.contains("Toro Imperio"))
+        assertTrue(inventorySheetXml.contains(">4<"))
     }
 }

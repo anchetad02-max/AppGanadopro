@@ -36,6 +36,11 @@
         "pesoActualKg": { "type": "number", "description": "Current weight in kilograms" },
         "fechaUltimoPeso": { "type": "string", "description": "ISO date of last weighing" },
         "fechaProbableParto": { "type": "string", "description": "Estimated calving ISO date" },
+        "numeroPartos": { "type": "integer", "description": "Number of previous/logged calvings for females" },
+        "madreId": { "type": "string", "description": "Dam (mother) animal ID if registered in herd" },
+        "madreNombre": { "type": "string", "description": "Dam (mother) display label or external name" },
+        "padreId": { "type": "string", "description": "Sire (father) animal ID if registered in herd" },
+        "padreNombre": { "type": "string", "description": "Sire (father) display label or external bull name" },
         "notas": { "type": "string", "description": "Optional notes" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }

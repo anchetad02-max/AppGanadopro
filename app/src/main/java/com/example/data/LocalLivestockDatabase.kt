@@ -54,6 +54,11 @@ data class LocalAnimalEntity(
     val pesoActualKg: Double,
     val fechaUltimoPeso: String,
     val fechaProbableParto: String,
+    val numeroPartos: Long = 0L,
+    val madreId: String = "",
+    val madreNombre: String = "",
+    val padreId: String = "",
+    val padreNombre: String = "",
     val notas: String,
     val updatedAtMillis: Long
 )
@@ -379,7 +384,7 @@ interface LocalGanadoDao {
         LocalPregnancyEntity::class,
         LocalCalvingEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class LocalLivestockDatabase : RoomDatabase() {
@@ -407,13 +412,23 @@ abstract class LocalLivestockDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN numeroPartos INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN madreId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN madreNombre TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN padreId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN padreNombre TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): LocalLivestockDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     LocalLivestockDatabase::class.java,
                     "ganadopro_local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
             }
         }
     }
@@ -472,6 +487,13 @@ class LocalLivestockRepository(
         } else {
             ReproductiveStatus.fromRaw(animal.estadoReproductivo).name
         }
+        val resolvedPartos = if (category == AnimalCategory.ENGORDE.name || sex == AnimalSex.MACHO.name) {
+            0L
+        } else {
+            animal.numeroPartos.coerceIn(0L, 50L)
+        }
+        val safeMadreId = animal.madreId.trim().take(128).takeIf { it != id }.orEmpty()
+        val safePadreId = animal.padreId.trim().take(128).takeIf { it != id }.orEmpty()
         val entity = LocalAnimalEntity(
             id = id,
             arete = animal.arete.trim().take(30),
@@ -488,6 +510,11 @@ class LocalLivestockRepository(
             pesoActualKg = animal.pesoActualKg.coerceIn(0.0, 2500.0),
             fechaUltimoPeso = animal.fechaUltimoPeso.trim().take(20),
             fechaProbableParto = animal.fechaProbableParto.trim().take(20),
+            numeroPartos = resolvedPartos,
+            madreId = safeMadreId,
+            madreNombre = animal.madreNombre.trim().take(80),
+            padreId = safePadreId,
+            padreNombre = animal.padreNombre.trim().take(80),
             notas = animal.notas.trim().take(500),
             updatedAtMillis = System.currentTimeMillis()
         )
@@ -767,6 +794,11 @@ class LocalLivestockRepository(
                     pesoActualKg = a.pesoActualKg.coerceIn(0.0, 2500.0),
                     fechaUltimoPeso = a.fechaUltimoPeso.trim().take(20),
                     fechaProbableParto = a.fechaProbableParto.trim().take(20),
+                    numeroPartos = a.numeroPartos.coerceIn(0L, 50L),
+                    madreId = a.madreId.trim().take(128),
+                    madreNombre = a.madreNombre.trim().take(80),
+                    padreId = a.padreId.trim().take(128),
+                    padreNombre = a.padreNombre.trim().take(80),
                     notas = a.notas.trim().take(500),
                     updatedAtMillis = now
                 )
@@ -885,6 +917,11 @@ private fun LocalAnimalEntity.toDomain() = Animal(
     pesoActualKg = pesoActualKg,
     fechaUltimoPeso = fechaUltimoPeso,
     fechaProbableParto = fechaProbableParto,
+    numeroPartos = numeroPartos,
+    madreId = madreId,
+    madreNombre = madreNombre,
+    padreId = padreId,
+    padreNombre = padreNombre,
     notas = notas
 )
 

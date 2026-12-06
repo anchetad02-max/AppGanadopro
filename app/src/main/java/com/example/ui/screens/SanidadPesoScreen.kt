@@ -220,7 +220,9 @@ fun SanidadPesoScreen(
             }
             EngordeDetailReportSheet(
                 report = report,
+                allAnimals = animals,
                 isSaving = isSaving,
+                onSelectAnimal = { selectedId -> selectedPesajeAnimalId = selectedId },
                 onDismiss = { selectedPesajeAnimalId = null },
                 onUpdateClassification = { newClass ->
                     onUpdateEngordeClassification(targetAnimal, newClass)

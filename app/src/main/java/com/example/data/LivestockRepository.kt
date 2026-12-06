@@ -182,6 +182,15 @@ class LivestockRepository(
             if (category == AnimalCategory.ENGORDE.name) {
                 require(fechaRegistro.isNotEmpty()) { "Ingresa la fecha de registro." }
             }
+            val numeroPartos = if (category == AnimalCategory.ENGORDE.name || sex == AnimalSex.MACHO.name) {
+                0L
+            } else {
+                animal.numeroPartos.coerceIn(0L, 50L)
+            }
+            val safeMadreId = animal.madreId.trim().take(128).takeIf { it != docRef.id }.orEmpty()
+            val safeMadreNombre = animal.madreNombre.trim().take(80)
+            val safePadreId = animal.padreId.trim().take(128).takeIf { it != docRef.id }.orEmpty()
+            val safePadreNombre = animal.padreNombre.trim().take(80)
 
             if (isNew) {
                 val payload = mapOf(
@@ -199,6 +208,11 @@ class LivestockRepository(
                     "pesoActualKg" to animal.pesoActualKg,
                     "fechaUltimoPeso" to animal.fechaUltimoPeso.trim().take(20).takeIf { it.isNotEmpty() },
                     "fechaProbableParto" to animal.fechaProbableParto.trim().take(20).takeIf { it.isNotEmpty() },
+                    "numeroPartos" to numeroPartos,
+                    "madreId" to safeMadreId.takeIf { it.isNotEmpty() },
+                    "madreNombre" to safeMadreNombre.takeIf { it.isNotEmpty() },
+                    "padreId" to safePadreId.takeIf { it.isNotEmpty() },
+                    "padreNombre" to safePadreNombre.takeIf { it.isNotEmpty() },
                     "notas" to animal.notas.trim().take(500).takeIf { it.isNotEmpty() },
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -220,6 +234,11 @@ class LivestockRepository(
                     "pesoActualKg" to animal.pesoActualKg,
                     "fechaUltimoPeso" to animal.fechaUltimoPeso.trim().take(20),
                     "fechaProbableParto" to animal.fechaProbableParto.trim().take(20),
+                    "numeroPartos" to numeroPartos,
+                    "madreId" to safeMadreId,
+                    "madreNombre" to safeMadreNombre,
+                    "padreId" to safePadreId,
+                    "padreNombre" to safePadreNombre,
                     "notas" to animal.notas.trim().take(500),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -804,6 +823,11 @@ class LivestockRepository(
                     "pesoActualKg" to animal.pesoActualKg.coerceIn(0.0, 2500.0),
                     "fechaUltimoPeso" to animal.fechaUltimoPeso.trim().take(20).takeIf { it.isNotEmpty() },
                     "fechaProbableParto" to animal.fechaProbableParto.trim().take(20).takeIf { it.isNotEmpty() },
+                    "numeroPartos" to animal.numeroPartos.coerceIn(0L, 50L),
+                    "madreId" to animal.madreId.trim().take(128).takeIf { it.isNotEmpty() && it != animal.id },
+                    "madreNombre" to animal.madreNombre.trim().take(80).takeIf { it.isNotEmpty() },
+                    "padreId" to animal.padreId.trim().take(128).takeIf { it.isNotEmpty() && it != animal.id },
+                    "padreNombre" to animal.padreNombre.trim().take(80).takeIf { it.isNotEmpty() },
                     "notas" to animal.notas.trim().take(500).takeIf { it.isNotEmpty() },
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()

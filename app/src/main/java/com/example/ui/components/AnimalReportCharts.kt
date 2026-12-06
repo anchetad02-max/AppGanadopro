@@ -294,13 +294,14 @@ fun PercentageProgressRow(
 @Composable
 fun AnimalDetailedReportSection(
     report: AnimalDetailedReport,
+    onSelectRelatedAnimal: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val tabs = remember(report.isFemale) {
         if (report.isFemale) {
-            listOf("Todo", "Peso", "Vacunas", "Inseminación", "Preñeces", "Partos")
+            listOf("Todo", "Peso", "Vacunas", "Inseminación", "Preñeces", "Partos", "Genealogía")
         } else {
-            listOf("Todo", "Peso", "Vacunas")
+            listOf("Todo", "Peso", "Vacunas", "Genealogía")
         }
     }
     var selectedTab by remember(report.animal.id, report.isFemale) { mutableIntStateOf(0) }
@@ -326,7 +327,7 @@ fun AnimalDetailedReportSection(
                 shape = RoundedCornerShape(999.dp)
             ) {
                 Text(
-                    text = if (report.isFemale) "Peso + Sanidad + Reproducción" else "Peso + Sanidad",
+                    text = if (report.isFemale) "Peso • Sanidad • Repro • Linaje" else "Peso • Sanidad • Linaje",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -356,6 +357,11 @@ fun AnimalDetailedReportSection(
         val showInsem = report.isFemale && (selectedTab == 0 || selectedTab == 3)
         val showPreg = report.isFemale && (selectedTab == 0 || selectedTab == 4)
         val showCalv = report.isFemale && (selectedTab == 0 || selectedTab == 5)
+        val showGenealogy = if (report.isFemale) {
+            selectedTab == 0 || selectedTab == 6
+        } else {
+            selectedTab == 0 || selectedTab == 3
+        }
 
         if (showWeight) {
             WeightGainDetailedReportCard(report.weightReport)
@@ -371,6 +377,12 @@ fun AnimalDetailedReportSection(
         }
         if (showCalv && report.calvingReport != null) {
             CalvingReportCard(report.calvingReport)
+        }
+        if (showGenealogy) {
+            GenealogyReportCard(
+                report = report.genealogyReport,
+                onSelectAnimal = onSelectRelatedAnimal
+            )
         }
     }
 }
@@ -955,20 +967,52 @@ private fun PregnancyReportCard(report: AnimalPregnancyReport) {
 
 @Composable
 private fun CalvingReportCard(report: AnimalCalvingReport) {
+    val summaryParts = buildList {
+        add("Indicados al registro: ${report.declaredPreviousCalvings}")
+        if (report.totalCalvings > 0) {
+            add("${report.totalLiveCalves} cría(s) viva(s)")
+            report.avgBirthWeightKg?.let { add(String.format(Locale.US, "Prom. %.1f kg", it)) }
+        }
+    }.joinToString(" • ")
+
     ReportSectionCard(
-        title = "Partos (${report.totalCalvings})",
-        subtitle = if (report.totalCalvings > 0) {
-            "${report.totalLiveCalves} cría(s) viva(s)" +
-                (report.avgBirthWeightKg?.let { String.format(Locale.US, " • Prom. %.1f kg", it) } ?: "")
-        } else {
-            "Sin partos registrados para esta hembra"
-        },
+        title = "Partos (${report.declaredPreviousCalvings} reg. / ${report.totalCalvings} eventos)",
+        subtitle = summaryParts,
         icon = Icons.Default.ChildFriendly,
         accentColor = StatusCalving
     ) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            shape = MaterialTheme.shapes.medium,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                WeightKpiStat(
+                    label = "Número de partos (registro)",
+                    value = "${report.declaredPreviousCalvings}",
+                    valueColor = RoyalBlue,
+                    modifier = Modifier.weight(1f)
+                )
+                WeightKpiStat(
+                    label = "Eventos en historial",
+                    value = "${report.totalCalvings}",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
         if (report.totalCalvings == 0) {
             Text(
-                text = "Cuando registres partos se mostrarán porcentajes por tipo de parto y sexo de crías.",
+                text = if (report.declaredPreviousCalvings > 0L) {
+                    "Esta hembra tiene ${report.declaredPreviousCalvings} parto(s) indicado(s) en su ficha. Los nuevos partos que registres se desglosarán aquí en gráficas."
+                } else {
+                    "Cuando registres partos se mostrarán porcentajes por tipo de parto y sexo de crías."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

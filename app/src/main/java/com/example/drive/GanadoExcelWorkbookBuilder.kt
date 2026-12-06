@@ -233,12 +233,16 @@ private fun buildInventorySheet(domain: BackupDomainLists): ExcelSheet {
         "Peso Actual (kg)",
         "Último Pesaje",
         "Estado Reproductivo",
+        "N° Partos",
         "Fecha Probable Parto",
+        "Madre",
+        "Padre",
         "Notas"
     )
     val sorted = domain.animals.sortedBy {
         formatAnimalLabel(it.arete, it.nombre).lowercase(Locale.getDefault())
     }
+    val animalById = domain.animals.associateBy { it.id }
     val rows = if (sorted.isEmpty()) {
         listOf(emptyInfoRow(headers.size, "Sin animales registrados"))
     } else {
@@ -246,9 +250,16 @@ private fun buildInventorySheet(domain: BackupDomainLists): ExcelSheet {
             val zebra = idx % 2 == 1
             val ts = if (zebra) 6 else 0
             val ds = if (zebra) 7 else 3
+            val isMaleOrEngorde = a.categoria == AnimalCategory.ENGORDE.name || a.sexo == AnimalSex.MACHO.name
             val engordeClass = if (a.categoria == AnimalCategory.ENGORDE.name) {
                 EngordeClassification.fromRaw(a.clasificacionEngorde).label
             } else ""
+            val madreText = a.madreId.takeIf { it.isNotBlank() }?.let { id ->
+                animalById[id]?.let { formatAnimalLabel(it.arete, it.nombre) }
+            } ?: a.madreNombre
+            val padreText = a.padreId.takeIf { it.isNotBlank() }?.let { id ->
+                animalById[id]?.let { formatAnimalLabel(it.arete, it.nombre) }
+            } ?: a.padreNombre
             listOf(
                 ExcelCell.Text(a.id, ts),
                 ExcelCell.Text(formatAnimalLabel(a.arete, a.nombre), ts),
@@ -261,14 +272,13 @@ private fun buildInventorySheet(domain: BackupDomainLists): ExcelSheet {
                 if (a.pesoActualKg > 0.0) ExcelCell.Decimal(a.pesoActualKg, ds) else ExcelCell.Text("", ts),
                 ExcelCell.Text(a.fechaUltimoPeso, ts),
                 ExcelCell.Text(
-                    if (a.categoria == AnimalCategory.ENGORDE.name || a.sexo == AnimalSex.MACHO.name) {
-                        ReproductiveStatus.NO_APLICA.label
-                    } else {
-                        ReproductiveStatus.fromRaw(a.estadoReproductivo).label
-                    },
+                    if (isMaleOrEngorde) ReproductiveStatus.NO_APLICA.label else ReproductiveStatus.fromRaw(a.estadoReproductivo).label,
                     ts
                 ),
+                if (isMaleOrEngorde) ExcelCell.Text("", ts) else ExcelCell.Whole(a.numeroPartos, if (zebra) 8 else 2),
                 ExcelCell.Text(a.fechaProbableParto, ts),
+                ExcelCell.Text(madreText, ts),
+                ExcelCell.Text(padreText, ts),
                 ExcelCell.Text(a.notas, ts)
             )
         }

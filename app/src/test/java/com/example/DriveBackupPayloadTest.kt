@@ -170,4 +170,55 @@ class DriveBackupPayloadTest {
         assertEquals("2025-04-01", restored.fechaNacimiento)
         assertEquals(390.0, restored.pesoActualKg, 0.01)
     }
+
+    @Test
+    fun numeroPartosAndLineageSurviveDriveBackupRoundTripAndRestore() = runTest {
+        val payload = buildDriveBackupPayload(
+            animals = listOf(
+                Animal(
+                    id = "cow_parent",
+                    arete = "V-01",
+                    nombre = "Madre Sol",
+                    categoria = AnimalCategory.VACA.name,
+                    raza = "Holstein",
+                    sexo = AnimalSex.HEMBRA.name,
+                    numeroPartos = 5L
+                ),
+                Animal(
+                    id = "cow_child",
+                    arete = "V-02",
+                    nombre = "Hija Luna",
+                    categoria = AnimalCategory.VACA.name,
+                    raza = "Holstein",
+                    sexo = AnimalSex.HEMBRA.name,
+                    numeroPartos = 1L,
+                    madreId = "cow_parent",
+                    madreNombre = "V-01 • Madre Sol",
+                    padreNombre = "Toro Semental"
+                )
+            ),
+            vaccinations = emptyList(),
+            weights = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            sourceMode = "local"
+        )
+        val parsed = parseBackupPayload(serializeBackupPayload(payload))!!
+        val lists = parsed.toDomainLists()
+        repo.importBackupRecords(
+            animals = lists.animals,
+            vaccinations = emptyList(),
+            weights = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList()
+        ).getOrThrow()
+
+        val restoredChild = repo.observeAnimals().first().first { it.id == "cow_child" }
+        assertEquals(1L, restoredChild.numeroPartos)
+        assertEquals("cow_parent", restoredChild.madreId)
+        assertEquals("V-01 • Madre Sol", restoredChild.madreNombre)
+        assertEquals("Toro Semental", restoredChild.padreNombre)
+    }
 }

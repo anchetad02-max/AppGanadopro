@@ -150,6 +150,11 @@ data class Animal(
     val pesoActualKg: Double = 0.0,
     val fechaUltimoPeso: String = "",
     val fechaProbableParto: String = "",
+    val numeroPartos: Long = 0L,
+    val madreId: String = "",
+    val madreNombre: String = "",
+    val padreId: String = "",
+    val padreNombre: String = "",
     val notas: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

@@ -63,8 +63,10 @@ import com.example.model.EngordeClassification
 import com.example.model.ReproductiveStatus
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
+import com.example.model.buildAnimalGenealogyReport
 import com.example.model.formatAnimalLabel
 import com.example.ui.components.DateFieldWithPicker
+import com.example.ui.components.GenealogyReportCard
 import com.example.ui.components.ReproductiveBadge
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.formatDisplayDate
@@ -323,7 +325,9 @@ fun EngordeAnimalListRow(
 @Composable
 fun EngordeDetailReportSheet(
     report: EngordeAnimalReport,
+    allAnimals: List<Animal> = emptyList(),
     isSaving: Boolean,
+    onSelectAnimal: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
     onUpdateClassification: (EngordeClassification) -> Unit,
     onSaveCheckup: (
@@ -474,22 +478,50 @@ fun EngordeDetailReportSheet(
                     }
                     if (!isEngorde && sex == AnimalSex.HEMBRA) {
                         val reproStatus = ReproductiveStatus.fromRaw(animal.estadoReproductivo)
-                        if (reproStatus != ReproductiveStatus.NO_APLICA || animal.fechaProbableParto.isNotBlank()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                SummaryStatCell(
-                                    label = "Estado reproductivo",
-                                    value = reproStatus.label,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                SummaryStatCell(
-                                    label = "Fecha prob. parto",
-                                    value = if (animal.fechaProbableParto.isNotBlank()) formatDisplayDate(animal.fechaProbableParto) else "—",
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SummaryStatCell(
+                                label = "Número de partos",
+                                value = "${animal.numeroPartos}",
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryStatCell(
+                                label = "Estado reproductivo",
+                                value = if (reproStatus != ReproductiveStatus.NO_APLICA) reproStatus.label else "—",
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (animal.fechaProbableParto.isNotBlank()) {
+                            SummaryStatCell(
+                                label = "Fecha probable de parto",
+                                value = formatDisplayDate(animal.fechaProbableParto),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    val madreText = animal.madreId.takeIf { it.isNotBlank() }?.let { id ->
+                        allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
+                    } ?: animal.madreNombre
+                    val padreText = animal.padreId.takeIf { it.isNotBlank() }?.let { id ->
+                        allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
+                    } ?: animal.padreNombre
+                    if (madreText.isNotBlank() || padreText.isNotBlank()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SummaryStatCell(
+                                label = "Madre",
+                                value = madreText.ifBlank { "—" },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SummaryStatCell(
+                                label = "Padre",
+                                value = padreText.ifBlank { "—" },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                     if (animal.notas.isNotBlank()) {
@@ -1065,6 +1097,16 @@ fun EngordeDetailReportSheet(
                     }
                 }
             }
+
+            HorizontalDivider()
+
+            val genealogyReport = remember(animal, allAnimals) {
+                buildAnimalGenealogyReport(animal = animal, allAnimals = allAnimals)
+            }
+            GenealogyReportCard(
+                report = genealogyReport,
+                onSelectAnimal = onSelectAnimal
+            )
 
             TextButton(
                 onClick = onDismiss,

@@ -89,6 +89,11 @@ data class AnimalBackupDto(
     val fechaUltimoPeso: String = "",
     val fechaProbableParto: String = "",
     val clasificacionEngorde: String = "",
+    val numeroPartos: Long = 0L,
+    val madreId: String = "",
+    val madreNombre: String = "",
+    val padreId: String = "",
+    val padreNombre: String = "",
     val notas: String = ""
 )
 
@@ -323,6 +328,11 @@ fun buildDriveBackupPayload(
                 fechaUltimoPeso = it.fechaUltimoPeso,
                 fechaProbableParto = it.fechaProbableParto,
                 clasificacionEngorde = it.clasificacionEngorde,
+                numeroPartos = it.numeroPartos,
+                madreId = it.madreId,
+                madreNombre = it.madreNombre,
+                padreId = it.padreId,
+                padreNombre = it.padreNombre,
                 notas = it.notas
             )
         },
@@ -422,6 +432,11 @@ fun GanadoDriveBackupPayload.toDomainLists(): BackupDomainLists = BackupDomainLi
             fechaUltimoPeso = it.fechaUltimoPeso,
             fechaProbableParto = it.fechaProbableParto,
             clasificacionEngorde = it.clasificacionEngorde,
+            numeroPartos = it.numeroPartos,
+            madreId = it.madreId,
+            madreNombre = it.madreNombre,
+            padreId = it.padreId,
+            padreNombre = it.padreNombre,
             notas = it.notas
         )
     },
