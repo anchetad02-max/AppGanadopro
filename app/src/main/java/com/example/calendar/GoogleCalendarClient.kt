@@ -258,6 +258,19 @@ fun buildHerdAgendaEvents(
     return events.sortedBy { it.isoDate }
 }
 
+internal const val CALENDAR_UNREGISTERED_APK_MESSAGE =
+    "La firma de este APK no coincide con el certificado SHA-1 de Google Cloud. Usa la opción \"Conectar agenda del teléfono\" arriba, que funciona directo con la cuenta del dispositivo sin necesidad de SHA-1."
+
+internal fun isCalendarPlayServicesUnregisteredError(error: Throwable): Boolean {
+    val raw = "${error.localizedMessage.orEmpty()} ${error.message.orEmpty()}"
+    if (raw.contains("UNREGISTERED_ON_API_CONSOLE", ignoreCase = true) ||
+        raw.contains("DEVELOPER_ERROR", ignoreCase = true)
+    ) {
+        return true
+    }
+    return error is com.google.android.gms.common.api.ApiException && error.statusCode == 10
+}
+
 class GoogleCalendarRepository(
     private val api: GoogleCalendarApi = defaultCalendarApi()
 ) {
@@ -289,8 +302,8 @@ class GoogleCalendarRepository(
             throw e
         } catch (e: Exception) {
             val raw = e.localizedMessage.orEmpty()
-            val friendly = if (raw.contains("UNREGISTERED_ON_API_CONSOLE", ignoreCase = true)) {
-                "La firma de este APK no coincide con el certificado SHA-1 de Google Cloud. Usa la opción \"Conectar calendario del teléfono\" arriba, que funciona directo con la cuenta del dispositivo sin necesidad de SHA-1."
+            val friendly = if (isCalendarPlayServicesUnregisteredError(e)) {
+                CALENDAR_UNREGISTERED_APK_MESSAGE
             } else {
                 raw.ifBlank { "No se pudo autorizar el acceso a Google Calendar." }
             }

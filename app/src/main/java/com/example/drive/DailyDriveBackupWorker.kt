@@ -1,6 +1,7 @@
 package com.example.drive
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -14,6 +15,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.R
 import com.example.auth.isFirebaseConfigured
+import com.example.data.FarmProfilePrefs
 import com.example.data.LocalLivestockRepository
 import com.example.model.Animal
 import com.example.model.CalvingRecord
@@ -26,8 +28,10 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 class DailyDriveBackupWorker(
@@ -65,16 +69,26 @@ class DailyDriveBackupWorker(
             return Result.success()
         }
 
+        val profile = FarmProfilePrefs.read(applicationContext)
         val repository = GoogleDriveBackupRepository()
-        val token = when (val auth = repository.requestDriveToken(applicationContext)) {
+        val token = when (val auth = repository.requestDriveToken(applicationContext, profile.preferredGoogleEmail)) {
             is DriveAuthOutcome.Authorized -> auth.accessToken
             is DriveAuthOutcome.NeedsResolution -> {
+                if (syncLinkedDeviceDocumentsInWorker(state, payload)) {
+                    return Result.success()
+                }
                 DriveBackupStore.setNeedsReauth(applicationContext, true)
                 DriveBackupStore.setPendingBackup(applicationContext, true)
                 return Result.success()
             }
             is DriveAuthOutcome.Failed -> {
                 Log.w(TAG, "Drive auth failed in worker: ${auth.message}")
+                if (syncLinkedDeviceDocumentsInWorker(state, payload)) {
+                    return Result.success()
+                }
+                if (auth.isApiConsoleUnregistered) {
+                    return Result.success()
+                }
                 return if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()
             }
         }
@@ -99,9 +113,51 @@ class DailyDriveBackupWorker(
         )
     }
 
+    private suspend fun syncLinkedDeviceDocumentsInWorker(
+        state: StoredDriveState,
+        payload: GanadoDriveBackupPayload
+    ): Boolean {
+        if (state.linkedExcelDocUri.isBlank() && state.linkedJsonDocUri.isBlank()) {
+            return false
+        }
+        var updated = 0
+        if (state.linkedExcelDocUri.isNotBlank()) {
+            runCatching {
+                val excelBytes = withContext(Dispatchers.IO) { buildGanadoExcelWorkbook(payload) }
+                writeBytesToLinkedUri(Uri.parse(state.linkedExcelDocUri), excelBytes)
+            }.onSuccess { updated++ }
+        }
+        if (state.linkedJsonDocUri.isNotBlank()) {
+            runCatching {
+                val jsonBytes = serializeBackupPayload(payload).toByteArray(Charsets.UTF_8)
+                writeBytesToLinkedUri(Uri.parse(state.linkedJsonDocUri), jsonBytes)
+            }.onSuccess { updated++ }
+        }
+        if (updated > 0) {
+            DriveBackupStore.recordLinkedDocumentBackupSuccess(applicationContext, payload)
+            DriveBackupStore.saveLatestSnapshot(applicationContext, payload)
+            return true
+        }
+        return false
+    }
+
+    private suspend fun writeBytesToLinkedUri(uri: Uri, bytes: ByteArray) {
+        withContext(Dispatchers.IO) {
+            val stream = runCatching {
+                applicationContext.contentResolver.openOutputStream(uri, "wt")
+            }.getOrNull() ?: applicationContext.contentResolver.openOutputStream(uri, "w")
+                ?: throw IllegalStateException("No write permission for linked URI")
+            stream.use { out ->
+                out.write(bytes)
+                out.flush()
+            }
+        }
+    }
+
     private suspend fun loadCurrentBackupPayload(context: Context): GanadoDriveBackupPayload? {
         val firebaseAvailable = runCatching { isFirebaseConfigured(context) }.getOrDefault(false)
         val user = if (firebaseAvailable) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        val profile = FarmProfilePrefs.read(context)
 
         if (user != null) {
             val cloudPayload = runCatching {
@@ -126,7 +182,9 @@ class DailyDriveBackupWorker(
                     inseminations = inseminations,
                     pregnancies = pregnancies,
                     calvings = calvings,
-                    sourceMode = "cloud"
+                    sourceMode = "cloud",
+                    farmName = profile.farmName,
+                    ownerName = profile.ownerName
                 )
             }.onFailure { err ->
                 if (err is CancellationException) throw err
@@ -146,7 +204,9 @@ class DailyDriveBackupWorker(
                     inseminations = repo.observeInseminations().first(),
                     pregnancies = repo.observePregnancies().first(),
                     calvings = repo.observeCalvings().first(),
-                    sourceMode = "local"
+                    sourceMode = "local",
+                    farmName = profile.farmName,
+                    ownerName = profile.ownerName
                 )
             }.onFailure { err ->
                 if (err is CancellationException) throw err

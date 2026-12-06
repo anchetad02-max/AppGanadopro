@@ -548,6 +548,19 @@ private object DriveBackupSyncLock {
     val mutex = Mutex()
 }
 
+internal const val DRIVE_UNREGISTERED_APK_MESSAGE =
+    "La firma de este APK no coincide con el certificado SHA-1 registrado en Google Cloud. Usa \"Guardar Excel\" abajo para vincular y actualizar tu libro directo en la app Google Drive de este teléfono."
+
+internal fun isPlayServicesUnregisteredError(error: Throwable): Boolean {
+    val raw = "${error.localizedMessage.orEmpty()} ${error.message.orEmpty()}"
+    if (raw.contains("UNREGISTERED_ON_API_CONSOLE", ignoreCase = true) ||
+        raw.contains("DEVELOPER_ERROR", ignoreCase = true)
+    ) {
+        return true
+    }
+    return error is com.google.android.gms.common.api.ApiException && error.statusCode == 10
+}
+
 class GoogleDriveBackupRepository(
     private val api: GoogleDriveApi = defaultDriveApi()
 ) {
@@ -578,10 +591,10 @@ class GoogleDriveBackupRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val unregistered = isPlayServicesUnregisteredError(e)
             val raw = e.localizedMessage.orEmpty()
-            val unregistered = raw.contains("UNREGISTERED_ON_API_CONSOLE", ignoreCase = true)
             val friendly = if (unregistered) {
-                "La firma de este APK no coincide con el certificado SHA-1 registrado en Google Cloud. Usa \"Vincular archivo en Drive del dispositivo\" abajo para guardar y actualizar tu Excel directo en el Google Drive de este teléfono."
+                DRIVE_UNREGISTERED_APK_MESSAGE
             } else {
                 raw.ifBlank { "No se pudo autorizar el acceso a Google Drive." }
             }

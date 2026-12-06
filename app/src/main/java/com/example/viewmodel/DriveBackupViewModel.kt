@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.FarmProfilePrefs
+import com.example.drive.DRIVE_UNREGISTERED_APK_MESSAGE
 import com.example.drive.DriveAuthOutcome
 import com.example.drive.DriveBackupFileInfo
 import com.example.drive.DriveBackupScheduler
@@ -15,11 +16,13 @@ import com.example.drive.GanadoDriveBackupPayload
 import com.example.drive.GoogleDriveBackupRepository
 import com.example.drive.buildGanadoExcelWorkbook
 import com.example.drive.computeBackupHash
+import com.example.drive.isPlayServicesUnregisteredError
 import com.example.drive.parseBackupPayload
 import com.example.drive.serializeBackupPayload
 import com.example.drive.shouldRunAutoBackupOnChangeOrConnect
 import com.example.drive.todayLocalIsoDate
 import com.google.android.gms.auth.api.identity.Identity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -587,13 +590,35 @@ class DriveBackupViewModel(
                         it.copy(isBackingUp = false, isRestoring = false, isCheckingRemote = false)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                val unregistered = isPlayServicesUnregisteredError(e)
+                if (unregistered &&
+                    op is PendingDriveOp.UploadBackup &&
+                    _uiState.value.hasLinkedDeviceFile
+                ) {
+                    val linkedSuccess = syncLinkedDeviceDocuments(
+                        context = context,
+                        payload = op.payload,
+                        silent = op.isAutomatic
+                    )
+                    if (linkedSuccess) {
+                        _uiState.update { it.copy(isApiConsoleUnregistered = true) }
+                        return@launch
+                    }
+                }
                 _uiState.update {
                     it.copy(
                         isBackingUp = false,
                         isRestoring = false,
                         isCheckingRemote = false,
-                        errorMessage = e.localizedMessage ?: "Error al autorizar Google Drive."
+                        isApiConsoleUnregistered = unregistered,
+                        errorMessage = if (unregistered) {
+                            DRIVE_UNREGISTERED_APK_MESSAGE
+                        } else {
+                            e.localizedMessage ?: "Error al autorizar Google Drive."
+                        }
                     )
                 }
             }

@@ -506,16 +506,36 @@ fun DriveBackupSheet(
 
             (driveState.errorMessage ?: localShareError)?.let { err ->
                 Surface(
-                    color = StatusUrgentBg,
+                    color = if (driveState.isApiConsoleUnregistered) StatusWarningBg else StatusUrgentBg,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = err,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusUrgent,
-                        modifier = Modifier.padding(12.dp)
-                    )
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (driveState.isApiConsoleUnregistered) StatusWarning else StatusUrgent
+                        )
+                        if (driveState.isApiConsoleUnregistered) {
+                            FilledTonalButton(
+                                onClick = { createExcelDocLauncher.launch(DRIVE_EXCEL_FILE_NAME) },
+                                enabled = !isBusy,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("drive_unregistered_fallback_button")
+                            ) {
+                                Text(
+                                    text = "Vincular y guardar Excel en Drive del teléfono",
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -623,8 +643,8 @@ fun DriveBackupSheet(
                                 .testTag("drive_saf_save_excel_button")
                         ) {
                             Text(
-                                text = "Guardar Excel en Drive",
-                                maxLines = 1,
+                                text = "Guardar Excel",
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center
                             )
@@ -639,8 +659,8 @@ fun DriveBackupSheet(
                                 .testTag("drive_saf_save_json_button")
                         ) {
                             Text(
-                                text = "Guardar respaldo",
-                                maxLines = 1,
+                                text = "Guardar copia",
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center
                             )
@@ -662,7 +682,12 @@ fun DriveBackupSheet(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Importar respaldo desde Drive / archivos", maxLines = 1)
+                        Text(
+                            text = "Importar respaldo desde Drive",
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }

@@ -5,8 +5,10 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.LocalLivestockDatabase
 import com.example.data.LocalLivestockRepository
+import com.example.calendar.isCalendarPlayServicesUnregisteredError
 import com.example.drive.buildDriveBackupPayload
 import com.example.drive.computeBackupHash
+import com.example.drive.isPlayServicesUnregisteredError
 import com.example.drive.parseBackupPayload
 import com.example.drive.serializeBackupPayload
 import com.example.drive.toDomainLists
@@ -22,12 +24,16 @@ import com.example.model.PregnancyStatus
 import com.example.model.ServiceType
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.Status
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -220,5 +226,20 @@ class DriveBackupPayloadTest {
         assertEquals("cow_parent", restoredChild.madreId)
         assertEquals("V-01 • Madre Sol", restoredChild.madreNombre)
         assertEquals("Toro Semental", restoredChild.padreNombre)
+    }
+
+    @Test
+    fun playServicesUnregisteredDetectionHandlesConsoleAndDeveloperErrors() {
+        val consoleErr = ApiException(Status(8, "[8] Unknown error [status=UNREGISTERED_ON_API_CONSOLE]."))
+        val devErr = ApiException(Status(10, "DEVELOPER_ERROR"))
+        val networkErr = IllegalStateException("Timeout connecting to server")
+
+        assertTrue(isPlayServicesUnregisteredError(consoleErr))
+        assertTrue(isPlayServicesUnregisteredError(devErr))
+        assertFalse(isPlayServicesUnregisteredError(networkErr))
+
+        assertTrue(isCalendarPlayServicesUnregisteredError(consoleErr))
+        assertTrue(isCalendarPlayServicesUnregisteredError(devErr))
+        assertFalse(isCalendarPlayServicesUnregisteredError(networkErr))
     }
 }

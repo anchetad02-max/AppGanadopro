@@ -430,12 +430,19 @@ class CalendarViewModel(
                     is PendingCalendarOp.LoadUpcoming -> executeLoadUpcoming(token)
                     null -> _uiState.update { it.copy(isSyncing = false, isLoadingEvents = false) }
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
+                val friendly = if (com.example.calendar.isCalendarPlayServicesUnregisteredError(e)) {
+                    com.example.calendar.CALENDAR_UNREGISTERED_APK_MESSAGE
+                } else {
+                    e.localizedMessage ?: "Error al autorizar Google Calendar."
+                }
                 _uiState.update {
                     it.copy(
                         isSyncing = false,
                         isLoadingEvents = false,
-                        errorMessage = e.localizedMessage ?: "Error al autorizar Google Calendar."
+                        errorMessage = friendly
                     )
                 }
             }
