@@ -1,9 +1,11 @@
 package com.example.calendar
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.CalendarContract
 import androidx.core.content.ContextCompat
@@ -140,7 +142,8 @@ class DeviceCalendarRepository {
                     CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
                     CalendarContract.Calendars.VISIBLE
                 )
-                val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND ${CalendarContract.Calendars.DELETED} = 0"
+                val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ? AND " +
+                    "(${CalendarContract.Calendars.DELETED} = 0 OR ${CalendarContract.Calendars.DELETED} IS NULL)"
                 val selectionArgs = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
                 val list = mutableListOf<DeviceCalendarAccount>()
                 context.contentResolver.query(
@@ -161,8 +164,9 @@ class DeviceCalendarRepository {
                         val accountName = cursor.getString(accNameCol).orEmpty()
                         val accountType = cursor.getString(accTypeCol).orEmpty()
                         val isPrimary = cursor.getInt(primaryCol) == 1
-                        val isGoogle = accountType.equals("com.google", ignoreCase = true) ||
-                            accountName.contains("@gmail.", ignoreCase = true)
+                        val isGoogle = accountType.contains("google", ignoreCase = true) ||
+                            accountName.contains("@gmail.", ignoreCase = true) ||
+                            accountName.contains("@googlemail.", ignoreCase = true)
                         list.add(
                             DeviceCalendarAccount(
                                 id = id,
@@ -389,7 +393,8 @@ class DeviceCalendarRepository {
             CalendarContract.Events.DTSTART,
             CalendarContract.Events.CUSTOM_APP_URI
         )
-        val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND ${CalendarContract.Events.DELETED} = 0 AND " +
+        val selection = "${CalendarContract.Events.CALENDAR_ID} = ? AND " +
+            "(${CalendarContract.Events.DELETED} = 0 OR ${CalendarContract.Events.DELETED} IS NULL) AND " +
             "(${CalendarContract.Events.DESCRIPTION} LIKE ? OR ${CalendarContract.Events.CUSTOM_APP_PACKAGE} = ?)"
         val selectionArgs = arrayOf(
             calendarId.toString(),
@@ -448,5 +453,19 @@ class DeviceCalendarRepository {
                 context.contentResolver.insert(CalendarContract.Reminders.CONTENT_URI, values)
             }
         }
+    }
+}
+
+fun openDeviceCalendarAppIntent(context: Context): Boolean {
+    return try {
+        val builder = CalendarContract.CONTENT_URI.buildUpon().appendPath("time")
+        ContentUris.appendId(builder, System.currentTimeMillis())
+        val intent = Intent(Intent.ACTION_VIEW).setData(builder.build())
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: Exception) {
+        false
     }
 }

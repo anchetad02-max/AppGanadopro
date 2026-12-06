@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.accounts.AccountManager
+import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -69,6 +72,7 @@ import com.example.R
 import com.example.calendar.CalendarEventUi
 import com.example.calendar.HerdAgendaEvent
 import com.example.calendar.HerdAgendaType
+import com.example.calendar.openDeviceCalendarAppIntent
 import com.example.calendar.openDeviceCalendarInsertIntent
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.daysUntilIso
@@ -90,7 +94,9 @@ import com.example.viewmodel.CalendarUiState
 fun AgendaCalendarSheet(
     herdEvents: List<HerdAgendaEvent>,
     calendarState: CalendarUiState,
+    signedInEmail: String = "",
     isOnline: Boolean,
+    onSelectGoogleAccount: (String) -> Unit = {},
     onRefreshDeviceCalendar: () -> Unit,
     onSelectDeviceCalendar: (Long) -> Unit,
     onToggleAutoSyncDevice: (Boolean) -> Unit,
@@ -103,6 +109,18 @@ fun AgendaCalendarSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var permissionDeniedNotice by remember { mutableStateOf(false) }
+    val activeAccountLabel = calendarState.preferredGoogleEmail.ifBlank { signedInEmail }
+
+    val accountChooserLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val email = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME).orEmpty()
+            if (email.isNotBlank()) {
+                onSelectGoogleAccount(email)
+            }
+        }
+    }
 
     val calendarPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -182,6 +200,60 @@ fun AgendaCalendarSheet(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AccountCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Cuenta Google preferida",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = activeAccountLabel.ifBlank { "Cualquier cuenta registrada en este teléfono" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val intent = AccountManager.newChooseAccountIntent(
+                                            null,
+                                            null,
+                                            arrayOf("com.google"),
+                                            null,
+                                            null,
+                                            null,
+                                            null
+                                        )
+                                        accountChooserLauncher.launch(intent)
+                                    }.onFailure {
+                                        onShowLocalMessage("No hay cuentas Google disponibles en Ajustes de este teléfono.")
+                                    }
+                                },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 44.dp)
+                                    .testTag("calendar_choose_account_button")
+                            ) {
+                                Text(
+                                    text = if (activeAccountLabel.isBlank()) "Elegir" else "Cambiar",
+                                    maxLines = 1
+                                )
+                            }
                         }
 
                         if (!calendarState.hasCalendarPermission) {
@@ -264,12 +336,38 @@ fun AgendaCalendarSheet(
                                         )
                                     }
                                 }
+                                calendarState.selectedCalendar?.let { selectedCal ->
+                                    if (selectedCal.isGoogleAccount) {
+                                        Text(
+                                            text = "Sincronización activa con Google Calendar (${selectedCal.accountName.ifBlank { selectedCal.displayName }}).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = StatusHealthy
+                                        )
+                                    }
+                                }
                             } else {
                                 Text(
-                                    text = "No se detectaron calendarios editables en este teléfono. Verifica que tengas una cuenta o app de Calendario configurada.",
+                                    text = "No se detectaron calendarios editables en este teléfono. Abre la app Calendario una vez o verifica tu cuenta Google.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                OutlinedButton(
+                                    onClick = {
+                                        if (!openDeviceCalendarAppIntent(context)) {
+                                            onShowLocalMessage("No se encontró app de Calendario instalada en este teléfono.")
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier.heightIn(min = 44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Abrir app Calendario")
+                                }
                             }
 
                             Row(
@@ -354,7 +452,10 @@ fun AgendaCalendarSheet(
                             }
                         }
 
-                        if (isOnline) {
+                        if (isOnline &&
+                            !calendarState.isCloudOAuthUnregistered &&
+                            calendarState.selectedCalendar?.isGoogleAccount != true
+                        ) {
                             TextButton(
                                 onClick = onSyncAllToGoogleCloud,
                                 enabled = !calendarState.isSyncing,

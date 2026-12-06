@@ -88,7 +88,10 @@ data class CalendarSyncSummary(
 sealed interface CalendarAuthOutcome {
     data class Authorized(val accessToken: String) : CalendarAuthOutcome
     data class NeedsResolution(val pendingIntent: PendingIntent) : CalendarAuthOutcome
-    data class Failed(val message: String) : CalendarAuthOutcome
+    data class Failed(
+        val message: String,
+        val isApiConsoleUnregistered: Boolean = false
+    ) : CalendarAuthOutcome
 }
 
 @JsonClass(generateAdapter = true)
@@ -301,13 +304,17 @@ class GoogleCalendarRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            val unregistered = isCalendarPlayServicesUnregisteredError(e)
             val raw = e.localizedMessage.orEmpty()
-            val friendly = if (isCalendarPlayServicesUnregisteredError(e)) {
+            val friendly = if (unregistered) {
                 CALENDAR_UNREGISTERED_APK_MESSAGE
             } else {
                 raw.ifBlank { "No se pudo autorizar el acceso a Google Calendar." }
             }
-            CalendarAuthOutcome.Failed(friendly)
+            CalendarAuthOutcome.Failed(
+                message = friendly,
+                isApiConsoleUnregistered = unregistered
+            )
         }
     }
 

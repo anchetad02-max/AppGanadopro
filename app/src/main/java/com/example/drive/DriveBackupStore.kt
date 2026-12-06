@@ -20,8 +20,12 @@ data class StoredDriveState(
     val remoteJsonFile: DriveBackupFileInfo? = null,
     val remoteExcelFile: DriveBackupFileInfo? = null,
     val linkedExcelDocUri: String = "",
-    val linkedJsonDocUri: String = ""
-)
+    val linkedJsonDocUri: String = "",
+    val cloudOAuthBlocked: Boolean = false
+) {
+    val hasLinkedDeviceFile: Boolean
+        get() = linkedExcelDocUri.isNotBlank() || linkedJsonDocUri.isNotBlank()
+}
 
 fun todayLocalIsoDate(nowMillis: Long = System.currentTimeMillis()): String {
     val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
@@ -87,6 +91,7 @@ object DriveBackupStore {
 
     private const val KEY_LINKED_EXCEL_DOC_URI = "drive_linked_excel_doc_uri"
     private const val KEY_LINKED_JSON_DOC_URI = "drive_linked_json_doc_uri"
+    private const val KEY_CLOUD_OAUTH_BLOCKED = "drive_cloud_oauth_blocked"
 
     private fun prefs(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_DRIVE, Context.MODE_PRIVATE)
@@ -127,7 +132,8 @@ object DriveBackupStore {
             remoteJsonFile = jsonInfo,
             remoteExcelFile = excelInfo,
             linkedExcelDocUri = p.getString(KEY_LINKED_EXCEL_DOC_URI, "").orEmpty(),
-            linkedJsonDocUri = p.getString(KEY_LINKED_JSON_DOC_URI, "").orEmpty()
+            linkedJsonDocUri = p.getString(KEY_LINKED_JSON_DOC_URI, "").orEmpty(),
+            cloudOAuthBlocked = p.getBoolean(KEY_CLOUD_OAUTH_BLOCKED, false)
         )
     }
 
@@ -167,6 +173,12 @@ object DriveBackupStore {
             .apply()
     }
 
+    fun setCloudOAuthBlocked(context: Context, blocked: Boolean) {
+        prefs(context).edit()
+            .putBoolean(KEY_CLOUD_OAUTH_BLOCKED, blocked)
+            .apply()
+    }
+
     fun recordLinkedDocumentBackupSuccess(
         context: Context,
         payload: GanadoDriveBackupPayload,
@@ -198,6 +210,7 @@ object DriveBackupStore {
             .putBoolean(KEY_CONNECTED, true)
             .putBoolean(KEY_PENDING_BACKUP, false)
             .putBoolean(KEY_NEEDS_REAUTH, false)
+            .putBoolean(KEY_CLOUD_OAUTH_BLOCKED, false)
             .putLong(KEY_LAST_BACKUP_MILLIS, nowMillis)
             .putString(KEY_LAST_BACKUP_DATE, today)
             .putInt(KEY_LAST_BACKUP_COUNT, count)

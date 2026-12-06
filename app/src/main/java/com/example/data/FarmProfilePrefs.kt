@@ -69,9 +69,14 @@ object FarmProfilePrefs {
     }
 
     fun savePreferredGoogleEmail(context: Context, email: String): FarmProfile {
-        prefs(context).edit()
-            .putString(KEY_PREFERRED_GOOGLE_EMAIL, email.trim())
-            .apply()
+        val cleanEmail = email.trim()
+        val currentEmail = prefs(context).getString(KEY_PREFERRED_GOOGLE_EMAIL, "").orEmpty()
+        val editor = prefs(context).edit()
+            .putString(KEY_PREFERRED_GOOGLE_EMAIL, cleanEmail)
+        if (!currentEmail.equals(cleanEmail, ignoreCase = true)) {
+            editor.putLong(KEY_SELECTED_DEVICE_CALENDAR_ID, -1L)
+        }
+        editor.apply()
         return read(context)
     }
 

@@ -99,6 +99,7 @@ fun DriveBackupSheet(
     onLinkAndSaveJsonUri: (Uri) -> Unit,
     onUpdateLinkedDeviceFilesNow: () -> Unit,
     onRestoreFromDocumentUri: (Uri) -> Unit,
+    onRetryCloudBackup: () -> Unit = onBackupNow,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -428,6 +429,21 @@ fun DriveBackupSheet(
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+                    if (driveState.hasLinkedDeviceFile) {
+                        Text(
+                            text = buildString {
+                                append("Vinculado en Drive/dispositivo: ")
+                                val parts = mutableListOf<String>()
+                                if (driveState.linkedExcelDocUri.isNotBlank()) parts.add("Libro Excel (.xlsx)")
+                                if (driveState.linkedJsonDocUri.isNotBlank()) parts.add("Copia (.json)")
+                                append(parts.joinToString(" + "))
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = StatusHealthy
+                        )
+                    }
+
                     if (driveState.lastBackupMillis > 0L) {
                         Text(
                             text = "Último respaldo: ${formatTimestampMillis(driveState.lastBackupMillis)} (${driveState.lastBackupRecordCount} registros)" +
@@ -540,7 +556,17 @@ fun DriveBackupSheet(
             }
 
             Button(
-                onClick = onBackupNow,
+                onClick = {
+                    if (driveState.isApiConsoleUnregistered) {
+                        if (driveState.hasLinkedDeviceFile) {
+                            onUpdateLinkedDeviceFilesNow()
+                        } else {
+                            createExcelDocLauncher.launch(DRIVE_EXCEL_FILE_NAME)
+                        }
+                    } else {
+                        onBackupNow()
+                    }
+                },
                 enabled = !isBusy,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 modifier = Modifier
@@ -555,7 +581,7 @@ fun DriveBackupSheet(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Subiendo Excel y respaldo a Drive...", textAlign = TextAlign.Center)
+                    Text("Guardando Excel y respaldo en Drive...", textAlign = TextAlign.Center)
                 } else {
                     Icon(
                         imageVector = Icons.Default.CloudUpload,
@@ -564,8 +590,16 @@ fun DriveBackupSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (driveState.isConnected) "Actualizar libro único y respaldo (Nube)"
-                        else "Conectar y subir a Google Drive",
+                        text = when {
+                            driveState.isApiConsoleUnregistered && driveState.hasLinkedDeviceFile ->
+                                "Actualizar Excel en Drive del teléfono"
+                            driveState.isApiConsoleUnregistered ->
+                                "Vincular Excel en Google Drive del teléfono"
+                            driveState.isConnected ->
+                                "Actualizar libro único y respaldo"
+                            else ->
+                                "Conectar y subir a Google Drive"
+                        },
                         textAlign = TextAlign.Center
                     )
                 }
@@ -722,60 +756,78 @@ fun DriveBackupSheet(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onCheckRemoteBackup,
+            if (driveState.isApiConsoleUnregistered) {
+                TextButton(
+                    onClick = onRetryCloudBackup,
                     enabled = isOnline && !isBusy,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("drive_check_remote_button")
+                        .align(Alignment.CenterHorizontally)
+                        .testTag("drive_retry_cloud_api_button")
                 ) {
-                    if (driveState.isCheckingRemote) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Verificar nube",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Reintentar API Nube de Google")
                 }
-
-                OutlinedButton(
-                    onClick = { showRestoreConfirm = true },
-                    enabled = isOnline && !isBusy,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("drive_restore_button")
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (driveState.isRestoring) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.CloudDownload,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
+                    OutlinedButton(
+                        onClick = onCheckRemoteBackup,
+                        enabled = isOnline && !isBusy,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("drive_check_remote_button")
+                    ) {
+                        if (driveState.isCheckingRemote) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Verificar nube",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Restaurar nube",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+
+                    OutlinedButton(
+                        onClick = { showRestoreConfirm = true },
+                        enabled = isOnline && !isBusy,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("drive_restore_button")
+                    ) {
+                        if (driveState.isRestoring) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.CloudDownload,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Restaurar nube",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

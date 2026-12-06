@@ -271,12 +271,33 @@ fun AuthScreen(
                         ),
                         shape = MaterialTheme.shapes.medium
                     ) {
-                        Text(
-                            text = errorMessage!!,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(14.dp)
-                        )
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = errorMessage!!,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Button(
+                                onClick = {
+                                    persistProfile()
+                                    errorMessage = null
+                                    onContinueOffline()
+                                },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("error_fallback_device_mode_button")
+                            ) {
+                                Text(
+                                    text = "Entrar con cuentas del dispositivo",
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -310,14 +331,14 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Usar sin conexión (Modo local)",
+                            text = "Entrar en modo dispositivo",
                             style = MaterialTheme.typography.labelLarge,
                             textAlign = TextAlign.Center
                         )
                     }
 
                     Text(
-                        text = "En modo local tus datos se guardan en este teléfono. Podrás subirlos a tu cuenta Google cuando tengas internet.",
+                        text = "Funciona en cualquier teléfono Android y te permite conectar el Google Drive y el calendario de cualquier cuenta registrada en el dispositivo.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

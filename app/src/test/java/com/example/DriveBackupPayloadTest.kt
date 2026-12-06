@@ -3,9 +3,13 @@ package com.example
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.FarmProfilePrefs
 import com.example.data.LocalLivestockDatabase
 import com.example.data.LocalLivestockRepository
 import com.example.calendar.isCalendarPlayServicesUnregisteredError
+import com.example.drive.DriveBackupFileInfo
+import com.example.drive.DriveBackupStore
+import com.example.drive.DriveFullBackupResult
 import com.example.drive.buildDriveBackupPayload
 import com.example.drive.computeBackupHash
 import com.example.drive.isPlayServicesUnregisteredError
@@ -241,5 +245,46 @@ class DriveBackupPayloadTest {
         assertTrue(isCalendarPlayServicesUnregisteredError(consoleErr))
         assertTrue(isCalendarPlayServicesUnregisteredError(devErr))
         assertFalse(isCalendarPlayServicesUnregisteredError(networkErr))
+    }
+
+    @Test
+    fun driveStorePersistsCloudOAuthBlockedAndResetsOnCloudSuccess() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        DriveBackupStore.setCloudOAuthBlocked(context, true)
+        assertTrue(DriveBackupStore.readState(context).cloudOAuthBlocked)
+
+        val payload = buildDriveBackupPayload(
+            animals = emptyList(),
+            vaccinations = emptyList(),
+            weights = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            sourceMode = "cloud"
+        )
+        val result = DriveFullBackupResult(
+            folderId = "folder_ok",
+            jsonFile = DriveBackupFileInfo(id = "j1", name = "ganadopro_respaldo.json", modifiedTime = "", sizeBytes = 10L),
+            excelFile = DriveBackupFileInfo(id = "e1", name = "GanadoPro_Libro_Completo.xlsx", modifiedTime = "", sizeBytes = 20L)
+        )
+        DriveBackupStore.recordBackupSuccess(context, payload, result)
+        assertFalse(DriveBackupStore.readState(context).cloudOAuthBlocked)
+    }
+
+    @Test
+    fun switchingPreferredGoogleAccountResetsSelectedDeviceCalendar() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        FarmProfilePrefs.savePreferredGoogleEmail(context, "rancho1@gmail.com")
+        FarmProfilePrefs.saveSelectedDeviceCalendarId(context, 42L)
+        assertEquals(42L, FarmProfilePrefs.read(context).selectedDeviceCalendarId)
+
+        // Same email preserves calendar selection
+        FarmProfilePrefs.savePreferredGoogleEmail(context, "rancho1@gmail.com")
+        assertEquals(42L, FarmProfilePrefs.read(context).selectedDeviceCalendarId)
+
+        // Switching to another Google account clears saved calendar so new account's calendar is resolved
+        FarmProfilePrefs.savePreferredGoogleEmail(context, "rancho2@gmail.com")
+        assertEquals("rancho2@gmail.com", FarmProfilePrefs.read(context).preferredGoogleEmail)
+        assertEquals(-1L, FarmProfilePrefs.read(context).selectedDeviceCalendarId)
     }
 }

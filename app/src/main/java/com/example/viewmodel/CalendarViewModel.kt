@@ -25,8 +25,10 @@ data class CalendarUiState(
     val hasCalendarPermission: Boolean = false,
     val deviceCalendars: List<DeviceCalendarAccount> = emptyList(),
     val selectedCalendarId: Long = -1L,
+    val preferredGoogleEmail: String = "",
     val autoSyncDeviceCalendar: Boolean = true,
     val isAuthorized: Boolean = false,
+    val isCloudOAuthUnregistered: Boolean = false,
     val isSyncing: Boolean = false,
     val isLoadingEvents: Boolean = false,
     val upcomingEvents: List<CalendarEventUi> = emptyList(),
@@ -68,6 +70,27 @@ class CalendarViewModel(
         _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
     }
 
+    fun selectPreferredGoogleEmail(
+        context: Context,
+        email: String,
+        herdEvents: List<HerdAgendaEvent>
+    ) {
+        FarmProfilePrefs.savePreferredGoogleEmail(context, email)
+        cachedToken = null
+        lastAutoSyncedSignature = null
+        _uiState.update {
+            it.copy(
+                preferredGoogleEmail = email.trim(),
+                isAuthorized = false,
+                errorMessage = null,
+                statusMessage = if (email.isNotBlank()) {
+                    "Cuenta seleccionada para agenda: ${email.trim()}"
+                } else null
+            )
+        }
+        refreshDeviceCalendarState(context, herdEvents)
+    }
+
     fun refreshDeviceCalendarState(
         context: Context,
         herdEvents: List<HerdAgendaEvent> = emptyList()
@@ -77,6 +100,7 @@ class CalendarViewModel(
         _uiState.update {
             it.copy(
                 hasCalendarPermission = granted,
+                preferredGoogleEmail = profile.preferredGoogleEmail,
                 autoSyncDeviceCalendar = profile.autoSyncDeviceCalendar
             )
         }
@@ -433,7 +457,8 @@ class CalendarViewModel(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val friendly = if (com.example.calendar.isCalendarPlayServicesUnregisteredError(e)) {
+                val unregistered = com.example.calendar.isCalendarPlayServicesUnregisteredError(e)
+                val friendly = if (unregistered) {
                     com.example.calendar.CALENDAR_UNREGISTERED_APK_MESSAGE
                 } else {
                     e.localizedMessage ?: "Error al autorizar Google Calendar."
@@ -442,6 +467,7 @@ class CalendarViewModel(
                     it.copy(
                         isSyncing = false,
                         isLoadingEvents = false,
+                        isCloudOAuthUnregistered = unregistered,
                         errorMessage = friendly
                     )
                 }
@@ -458,7 +484,12 @@ class CalendarViewModel(
         return when (val outcome = repository.requestCalendarToken(context, preferredEmail)) {
             is CalendarAuthOutcome.Authorized -> {
                 cachedToken = outcome.accessToken
-                _uiState.update { it.copy(isAuthorized = true) }
+                _uiState.update {
+                    it.copy(
+                        isAuthorized = true,
+                        isCloudOAuthUnregistered = false
+                    )
+                }
                 outcome.accessToken
             }
             is CalendarAuthOutcome.NeedsResolution -> {
@@ -477,6 +508,7 @@ class CalendarViewModel(
                     it.copy(
                         isSyncing = false,
                         isLoadingEvents = false,
+                        isCloudOAuthUnregistered = outcome.isApiConsoleUnregistered,
                         errorMessage = outcome.message
                     )
                 }

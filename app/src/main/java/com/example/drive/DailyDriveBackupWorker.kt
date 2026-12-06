@@ -69,6 +69,13 @@ class DailyDriveBackupWorker(
             return Result.success()
         }
 
+        if (state.cloudOAuthBlocked) {
+            if (state.hasLinkedDeviceFile) {
+                syncLinkedDeviceDocumentsInWorker(state, payload)
+            }
+            return Result.success()
+        }
+
         val profile = FarmProfilePrefs.read(applicationContext)
         val repository = GoogleDriveBackupRepository()
         val token = when (val auth = repository.requestDriveToken(applicationContext, profile.preferredGoogleEmail)) {
@@ -83,6 +90,9 @@ class DailyDriveBackupWorker(
             }
             is DriveAuthOutcome.Failed -> {
                 Log.w(TAG, "Drive auth failed in worker: ${auth.message}")
+                if (auth.isApiConsoleUnregistered) {
+                    DriveBackupStore.setCloudOAuthBlocked(applicationContext, true)
+                }
                 if (syncLinkedDeviceDocumentsInWorker(state, payload)) {
                     return Result.success()
                 }
@@ -143,9 +153,17 @@ class DailyDriveBackupWorker(
 
     private suspend fun writeBytesToLinkedUri(uri: Uri, bytes: ByteArray) {
         withContext(Dispatchers.IO) {
-            val stream = runCatching {
-                applicationContext.contentResolver.openOutputStream(uri, "wt")
-            }.getOrNull() ?: applicationContext.contentResolver.openOutputStream(uri, "w")
+            var lastSecurityErr: SecurityException? = null
+            val stream = listOf("wt", "rwt", "w").firstNotNullOfOrNull { mode ->
+                try {
+                    applicationContext.contentResolver.openOutputStream(uri, mode)
+                } catch (sec: SecurityException) {
+                    lastSecurityErr = sec
+                    null
+                } catch (_: Exception) {
+                    null
+                }
+            } ?: lastSecurityErr?.let { throw it }
                 ?: throw IllegalStateException("No write permission for linked URI")
             stream.use { out ->
                 out.write(bytes)

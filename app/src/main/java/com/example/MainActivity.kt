@@ -938,7 +938,13 @@ private fun MainGanadoShell(
         AgendaCalendarSheet(
             herdEvents = herdAgendaEvents,
             calendarState = calendarState,
+            signedInEmail = rancherEmail,
             isOnline = isOnline,
+            onSelectGoogleAccount = { email ->
+                calendarViewModel.selectPreferredGoogleEmail(context, email, herdAgendaEvents)
+                driveBackupViewModel.setPreferredGoogleEmail(context, email)
+                farmProfile = FarmProfilePrefs.read(context)
+            },
             onRefreshDeviceCalendar = {
                 calendarViewModel.refreshDeviceCalendarState(context, herdAgendaEvents)
             },
@@ -970,6 +976,7 @@ private fun MainGanadoShell(
             isOnline = isOnline,
             onSelectGoogleAccount = { email ->
                 driveBackupViewModel.setPreferredGoogleEmail(context, email)
+                calendarViewModel.selectPreferredGoogleEmail(context, email, herdAgendaEvents)
                 farmProfile = FarmProfilePrefs.read(context)
             },
             onToggleAutoBackup = { enabled ->
@@ -1019,6 +1026,13 @@ private fun MainGanadoShell(
                         farmProfile = FarmProfilePrefs.read(context)
                         res
                     }
+                )
+            },
+            onRetryCloudBackup = {
+                driveBackupViewModel.retryCloudOAuthAndBackup(
+                    context = context,
+                    payload = currentBackupPayload,
+                    isOnline = isOnline
                 )
             },
             onDismiss = {

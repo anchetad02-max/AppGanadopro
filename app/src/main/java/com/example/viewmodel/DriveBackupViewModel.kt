@@ -112,7 +112,8 @@ class DriveBackupViewModel(
                 lastBackupDate = stored.lastBackupDate,
                 lastBackupRecordCount = stored.lastBackupRecordCount,
                 remoteFileInfo = stored.remoteJsonFile,
-                excelFileInfo = stored.remoteExcelFile
+                excelFileInfo = stored.remoteExcelFile,
+                isApiConsoleUnregistered = stored.cloudOAuthBlocked
             )
         }
     }
@@ -124,10 +125,9 @@ class DriveBackupViewModel(
             it.copy(
                 preferredGoogleEmail = email.trim(),
                 isAuthorizedSession = false,
-                isApiConsoleUnregistered = false,
                 errorMessage = null,
                 statusMessage = if (email.isNotBlank()) {
-                    "Cuenta seleccionada para respaldo: ${email.trim()}"
+                    "Cuenta Google seleccionada: ${email.trim()}"
                 } else null
             )
         }
@@ -241,8 +241,16 @@ class DriveBackupViewModel(
         if (payload.totalRecordCount() > 0) {
             DriveBackupStore.saveLatestSnapshot(context, payload)
         }
+        val state = _uiState.value
+        if (state.isApiConsoleUnregistered && state.hasLinkedDeviceFile) {
+            autoBackupJob?.cancel()
+            viewModelScope.launch {
+                syncLinkedDeviceDocuments(context, payload, silent = false)
+            }
+            return
+        }
         if (!isOnline) {
-            if (_uiState.value.hasLinkedDeviceFile) {
+            if (state.hasLinkedDeviceFile) {
                 viewModelScope.launch {
                     syncLinkedDeviceDocuments(context, payload, silent = false)
                 }
@@ -267,6 +275,23 @@ class DriveBackupViewModel(
                 allowResolutionPrompt = true
             )
         }
+    }
+
+    fun retryCloudOAuthAndBackup(
+        context: Context,
+        payload: GanadoDriveBackupPayload,
+        isOnline: Boolean
+    ) {
+        DriveBackupStore.setCloudOAuthBlocked(context, false)
+        cachedToken = null
+        _uiState.update {
+            it.copy(
+                isApiConsoleUnregistered = false,
+                errorMessage = null,
+                statusMessage = null
+            )
+        }
+        backupNow(context, payload, isOnline)
     }
 
     fun saveLinkedExcelToUri(
@@ -470,11 +495,16 @@ class DriveBackupViewModel(
             }
             true
         } else {
+            val friendlyErr = if (lastError is SecurityException) {
+                "El permiso sobre el archivo en Google Drive expiró. Toca \"Vincular Excel en Google Drive\" para seleccionarlo nuevamente."
+            } else {
+                lastError?.localizedMessage
+                    ?: "No se pudo actualizar el archivo vinculado. Vuelve a vincularlo en Drive o almacenamiento del teléfono."
+            }
             _uiState.update {
                 it.copy(
                     isBackingUp = false,
-                    errorMessage = if (silent) null else (lastError?.localizedMessage
-                        ?: "No se pudo actualizar el archivo vinculado. Vuelve a vincularlo en Drive o almacenamiento del teléfono.")
+                    errorMessage = if (silent) null else friendlyErr
                 )
             }
             false
@@ -483,9 +513,17 @@ class DriveBackupViewModel(
 
     private suspend fun writeBytesToUri(context: Context, uri: Uri, bytes: ByteArray) {
         withContext(Dispatchers.IO) {
-            val stream = runCatching {
-                context.contentResolver.openOutputStream(uri, "wt")
-            }.getOrNull() ?: context.contentResolver.openOutputStream(uri, "w")
+            var lastSecurityErr: SecurityException? = null
+            val stream = listOf("wt", "rwt", "w").firstNotNullOfOrNull { mode ->
+                try {
+                    context.contentResolver.openOutputStream(uri, mode)
+                } catch (sec: SecurityException) {
+                    lastSecurityErr = sec
+                    null
+                } catch (_: Exception) {
+                    null
+                }
+            } ?: lastSecurityErr?.let { throw it }
                 ?: throw IllegalStateException("No se tiene permiso de escritura sobre el archivo vinculado.")
             stream.use { out ->
                 out.write(bytes)
@@ -569,6 +607,7 @@ class DriveBackupViewModel(
                 cachedToken = token
                 DriveBackupStore.setConnected(context, true)
                 DriveBackupStore.setNeedsReauth(context, false)
+                DriveBackupStore.setCloudOAuthBlocked(context, false)
                 _uiState.update {
                     it.copy(
                         isConnected = true,
@@ -594,6 +633,9 @@ class DriveBackupViewModel(
                 throw e
             } catch (e: Exception) {
                 val unregistered = isPlayServicesUnregisteredError(e)
+                if (unregistered) {
+                    DriveBackupStore.setCloudOAuthBlocked(context, true)
+                }
                 if (unregistered &&
                     op is PendingDriveOp.UploadBackup &&
                     _uiState.value.hasLinkedDeviceFile
@@ -652,6 +694,7 @@ class DriveBackupViewModel(
                 cachedToken = outcome.accessToken
                 DriveBackupStore.setConnected(context, true)
                 DriveBackupStore.setNeedsReauth(context, false)
+                DriveBackupStore.setCloudOAuthBlocked(context, false)
                 _uiState.update {
                     it.copy(
                         isConnected = true,
@@ -688,6 +731,9 @@ class DriveBackupViewModel(
                 null
             }
             is DriveAuthOutcome.Failed -> {
+                if (outcome.isApiConsoleUnregistered) {
+                    DriveBackupStore.setCloudOAuthBlocked(context, true)
+                }
                 if (outcome.isApiConsoleUnregistered &&
                     op is PendingDriveOp.UploadBackup &&
                     _uiState.value.hasLinkedDeviceFile
@@ -914,6 +960,7 @@ class DriveBackupViewModel(
                 autoBackupEnabled = stored.autoBackupEnabled,
                 pendingBackup = stored.pendingBackup,
                 needsReauth = stored.needsReauth,
+                isApiConsoleUnregistered = stored.cloudOAuthBlocked,
                 preferredGoogleEmail = profile.preferredGoogleEmail,
                 linkedExcelDocUri = stored.linkedExcelDocUri,
                 linkedJsonDocUri = stored.linkedJsonDocUri,
