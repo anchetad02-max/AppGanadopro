@@ -206,6 +206,7 @@ fun buildHerdAgendaEvents(
         }
         .forEach { preg ->
             val cowLabel = formatAnimalLabel(preg.vacaArete, preg.vacaNombre)
+            val gestMonths = com.example.model.resolvePregnancyGestationMonths(preg, inseminations)
             val sireLabel = com.example.model.resolveBullDisplayWithPurity(preg.toroPadre, preg.toroPureza)
             val sireInfo = if (sireLabel.isNotBlank()) " Padre/Toro: $sireLabel." else ""
             events.add(
@@ -214,7 +215,7 @@ fun buildHerdAgendaEvents(
                     type = HerdAgendaType.PARTO_PROBABLE,
                     isoDate = preg.fechaProbableParto.trim(),
                     title = "Parto probable: $cowLabel",
-                    description = "Fecha estimada de parto (${preg.mesesGestacion} meses de gestación).$sireInfo ${preg.notas}".trim(),
+                    description = "Fecha estimada de parto ($gestMonths meses de gestación).$sireInfo ${preg.notas}".trim(),
                     animalLabel = cowLabel
                 )
             )

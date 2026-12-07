@@ -221,12 +221,12 @@ fun buildAnimalDetailedReport(
     val lostPregs = animalPregs.count { PregnancyStatus.fromRaw(it.estado) == PregnancyStatus.PERDIDA }
     val currentActive = activePregs.firstOrNull()
     val resolvedMonthsById = animalPregs.associate { p ->
-        p.id to resolvePregnancyGestationMonths(p, animalInsems)
+        p.id to resolvePregnancyGestationMonths(p, animalInsems, referenceDateIso)
     }
     val sirePurityById = animalPregs.associate { p ->
         p.id to resolvePregnancySirePurity(p, animalInsems, allAnimals)
     }
-    val activeMonths = currentActive?.let { resolvedMonthsById[it.id] ?: resolvePregnancyGestationMonths(it, animalInsems) } ?: 0L
+    val activeMonths = currentActive?.let { resolvedMonthsById[it.id] ?: resolvePregnancyGestationMonths(it, animalInsems, referenceDateIso) } ?: 0L
     val currentGestPct = if (currentActive != null) {
         ((activeMonths.toDouble() / 9.0) * 100.0).coerceIn(0.0, 100.0)
     } else 0.0

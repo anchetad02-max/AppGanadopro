@@ -371,14 +371,21 @@ fun addDaysIsoUtc(baseIso: String, days: Int): String {
     }.getOrDefault("")
 }
 
+fun currentIsoDateUtc(): String {
+    val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+        timeZone = java.util.TimeZone.getTimeZone("UTC")
+    }
+    return sdf.format(java.util.Date())
+}
+
 fun calculateGestationFromDates(
     serviceDateIso: String,
-    confirmationDateIso: String
+    referenceDateIso: String = currentIsoDateUtc()
 ): GestationCalculation? {
     val service = serviceDateIso.trim()
-    val confirmation = confirmationDateIso.trim()
-    if (service.isBlank() || confirmation.isBlank()) return null
-    val days = daysBetweenIsoUtc(service, confirmation) ?: return null
+    val reference = referenceDateIso.trim()
+    if (service.isBlank() || reference.isBlank()) return null
+    val days = daysBetweenIsoUtc(service, reference) ?: return null
     if (days < 0L) return null
     val months = kotlin.math.round(days.toDouble() / AVG_DAYS_PER_MONTH).toLong().coerceIn(1L, 10L)
     val calvingIso = addDaysIsoUtc(service, BOVINE_GESTATION_DAYS)
@@ -390,10 +397,19 @@ fun calculateGestationFromDates(
     )
 }
 
-fun formatGestationSummaryText(months: Long, daysSinceService: Long? = null): String {
+fun formatGestationSummaryText(
+    months: Long,
+    daysSinceService: Long? = null,
+    serviceType: ServiceType? = null
+): String {
     val unit = if (months == 1L) "mes" else "meses"
+    val originLabel = when (serviceType) {
+        ServiceType.ARTIFICIAL -> "la inseminación"
+        ServiceType.MONTA_NATURAL -> "la monta natural"
+        null -> "el servicio"
+    }
     return if (daysSinceService != null && daysSinceService >= 0L) {
-        "$months $unit ($daysSinceService días desde el servicio)"
+        "$months $unit ($daysSinceService días desde $originLabel)"
     } else {
         "$months $unit"
     }
@@ -433,10 +449,29 @@ fun resolvePregnancyServiceDate(
 
 fun resolvePregnancyGestationMonths(
     pregnancy: PregnancyRecord,
-    inseminations: List<InseminationRecord> = emptyList()
+    inseminations: List<InseminationRecord> = emptyList(),
+    referenceDateIso: String = currentIsoDateUtc()
 ): Long {
     val serviceDate = resolvePregnancyServiceDate(pregnancy, inseminations)
-    val calc = calculateGestationFromDates(serviceDate, pregnancy.fechaConfirmacion)
+    if (serviceDate.isBlank()) {
+        return pregnancy.mesesGestacion.coerceIn(1L, 10L)
+    }
+    val status = PregnancyStatus.fromRaw(pregnancy.estado)
+    val effectiveEndDate = when (status) {
+        PregnancyStatus.ACTIVA, PregnancyStatus.PROXIMA_PARTO -> referenceDateIso
+        PregnancyStatus.FINALIZADA -> {
+            val expected = pregnancy.fechaProbableParto.trim()
+            val afterService = expected.isNotBlank() && (daysBetweenIsoUtc(serviceDate, expected) ?: -1L) >= 0L
+            val beforeRef = expected.isNotBlank() && (daysBetweenIsoUtc(expected, referenceDateIso) ?: -1L) >= 0L
+            if (afterService && beforeRef) expected else referenceDateIso
+        }
+        PregnancyStatus.PERDIDA -> {
+            val conf = pregnancy.fechaConfirmacion.trim()
+            val afterService = conf.isNotBlank() && (daysBetweenIsoUtc(serviceDate, conf) ?: -1L) >= 0L
+            if (afterService) conf else referenceDateIso
+        }
+    }
+    val calc = calculateGestationFromDates(serviceDate, effectiveEndDate)
     return calc?.months ?: pregnancy.mesesGestacion.coerceIn(1L, 10L)
 }
 

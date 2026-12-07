@@ -918,6 +918,7 @@ private fun MainGanadoShell(
         is ActiveFormModal.PregnancyModal -> PregnancyFormSheet(
             females = femalesList,
             bulls = bullsList,
+            inseminations = inseminationsList,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
             onSave = { record ->

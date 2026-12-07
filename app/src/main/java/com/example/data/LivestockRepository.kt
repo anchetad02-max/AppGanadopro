@@ -445,7 +445,7 @@ class LivestockRepository(
             )
 
             if (newResult == InseminationResult.POSITIVA) {
-                val autoCalc = calculateGestationFromDates(record.fechaInseminacion, fechaConfirmacion)
+                val autoCalc = calculateGestationFromDates(record.fechaInseminacion)
                 val resolvedMonths = (autoCalc?.months ?: mesesGestacion).coerceIn(1L, 10L)
                 val resolvedExpected = fechaProbableParto.trim().ifBlank { autoCalc?.probableCalvingDateIso.orEmpty() }.take(20)
                 val pregRef = db.collection("users").document(uid).collection("pregnancies").document()
@@ -573,7 +573,7 @@ class LivestockRepository(
 
             val safeServiceDate = newServiceDate.trim().take(20)
             val safeConfDate = newConfirmationDate.trim().take(20)
-            val autoCalc = calculateGestationFromDates(safeServiceDate, safeConfDate)
+            val autoCalc = calculateGestationFromDates(safeServiceDate)
             val resolvedMonths = (autoCalc?.months ?: newMonths).coerceIn(1L, 10L)
 
             val updateMap = mutableMapOf<String, Any>(
@@ -946,7 +946,7 @@ class LivestockRepository(
     ).filterValues { it != null }
 
     private fun buildPregnancyPayload(uid: String, record: PregnancyRecord): Map<String, Any?> {
-        val autoCalc = calculateGestationFromDates(record.fechaInseminacion, record.fechaConfirmacion)
+        val autoCalc = calculateGestationFromDates(record.fechaInseminacion)
         val resolvedMonths = (autoCalc?.months ?: record.mesesGestacion).coerceIn(1L, 10L)
         return mapOf(
             "userId" to uid,

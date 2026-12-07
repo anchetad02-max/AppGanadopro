@@ -649,7 +649,7 @@ class LocalLivestockRepository(
         mesesGestacion: Long
     ): Result<Unit> = runSafely {
         if (newResult == InseminationResult.POSITIVA) {
-            val autoCalc = calculateGestationFromDates(record.fechaInseminacion, fechaConfirmacion)
+            val autoCalc = calculateGestationFromDates(record.fechaInseminacion)
             val resolvedMonths = (autoCalc?.months ?: mesesGestacion).coerceIn(1L, 10L)
             val resolvedExpected = fechaProbableParto.trim().ifBlank { autoCalc?.probableCalvingDateIso.orEmpty() }.take(20)
             val pregStatus = if (resolvedMonths >= 8L) {
@@ -694,7 +694,7 @@ class LocalLivestockRepository(
     }
 
     override suspend fun addPregnancy(record: PregnancyRecord): Result<Unit> = runSafely {
-        val autoCalc = calculateGestationFromDates(record.fechaInseminacion, record.fechaConfirmacion)
+        val autoCalc = calculateGestationFromDates(record.fechaInseminacion)
         val resolvedMonths = (autoCalc?.months ?: record.mesesGestacion).coerceIn(1L, 10L)
         val resolvedExpected = record.fechaProbableParto.trim().ifBlank { autoCalc?.probableCalvingDateIso.orEmpty() }.take(20)
         dao.insertPregnancyAndSyncCow(
@@ -729,7 +729,7 @@ class LocalLivestockRepository(
     ): Result<Unit> = runSafely {
         val safeServiceDate = newServiceDate.trim().take(20)
         val safeConfDate = newConfirmationDate.trim().take(20)
-        val autoCalc = calculateGestationFromDates(safeServiceDate, safeConfDate)
+        val autoCalc = calculateGestationFromDates(safeServiceDate)
         val resolvedMonths = (autoCalc?.months ?: newMonths).coerceIn(1L, 10L)
         dao.updatePregnancy(
             id = pregnancy.id,

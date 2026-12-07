@@ -18,6 +18,7 @@ import com.example.model.calculateGestationFromDates
 import com.example.model.daysBetweenIsoUtc
 import com.example.model.estimateOffspringPurityLabel
 import com.example.model.formatAnimalLabel
+import com.example.model.formatGestationSummaryText
 import com.example.model.resolveBullPurityDisplay
 import com.example.model.resolveDamPurity
 import com.example.model.resolvePregnancyGestationMonths
@@ -1032,11 +1033,20 @@ class ExampleUnitTest {
 
         assertNull(calculateGestationFromDates("2026-08-01", "2026-07-31"))
 
+        assertEquals(
+            "3 meses (92 días desde la inseminación)",
+            formatGestationSummaryText(3L, 92L, com.example.model.ServiceType.ARTIFICIAL)
+        )
+        assertEquals(
+            "3 meses (92 días desde la monta natural)",
+            formatGestationSummaryText(3L, 92L, com.example.model.ServiceType.MONTA_NATURAL)
+        )
+
         val insem = InseminationRecord(
             id = "ins_auto",
             vacaId = "v1",
             fechaInseminacion = "2026-03-01",
-            tipoServicio = ServiceType.MONTA_NATURAL.name,
+            tipoServicio = com.example.model.ServiceType.MONTA_NATURAL.name,
             toroRaza = "Brahman",
             toroPureza = BullPurityLevel.PURO_REGISTRO.name
         )
@@ -1044,21 +1054,34 @@ class ExampleUnitTest {
             id = "p_linked",
             vacaId = "v1",
             inseminationId = "ins_auto",
-            fechaConfirmacion = "2026-06-01",
+            fechaConfirmacion = "2026-05-01",
+            fechaProbableParto = "2026-12-09",
             mesesGestacion = 1L,
+            estado = PregnancyStatus.ACTIVA.name,
             toroPadre = "Brahman"
         )
-        assertEquals(3L, resolvePregnancyGestationMonths(pregLinked, listOf(insem)))
+        // Aunque se confirmó a los 2 meses (2026-05-01), al 2026-08-01 la gestación acumulada desde la monta es de 5 meses
+        assertEquals(5L, resolvePregnancyGestationMonths(pregLinked, listOf(insem), referenceDateIso = "2026-08-01"))
         assertEquals(BullPurityLevel.PURO_REGISTRO.name, resolvePregnancySirePurity(pregLinked, listOf(insem)))
 
         val pregDirect = PregnancyRecord(
             id = "p_direct",
             vacaId = "v1",
             fechaInseminacion = "2026-01-10",
-            fechaConfirmacion = "2026-06-15",
-            mesesGestacion = 2L
+            fechaConfirmacion = "2026-04-15",
+            fechaProbableParto = "2026-10-20",
+            mesesGestacion = 2L,
+            estado = PregnancyStatus.ACTIVA.name
         )
-        assertEquals(5L, resolvePregnancyGestationMonths(pregDirect))
+        assertEquals(6L, resolvePregnancyGestationMonths(pregDirect, referenceDateIso = "2026-07-12"))
+
+        // En preñez finalizada se respeta la fecha de parto esperado (máx ~9 meses)
+        val pregFinished = pregDirect.copy(estado = PregnancyStatus.FINALIZADA.name)
+        assertEquals(9L, resolvePregnancyGestationMonths(pregFinished, referenceDateIso = "2026-12-15"))
+
+        // En preñez perdida se detiene en la fecha de confirmación
+        val pregLost = pregDirect.copy(estado = PregnancyStatus.PERDIDA.name)
+        assertEquals(3L, resolvePregnancyGestationMonths(pregLost, referenceDateIso = "2026-12-15"))
     }
 
     @Test

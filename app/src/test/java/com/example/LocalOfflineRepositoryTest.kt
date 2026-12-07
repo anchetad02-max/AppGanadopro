@@ -17,6 +17,9 @@ import com.example.model.ReproductiveStatus
 import com.example.model.ServiceType
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
+import com.example.model.addDaysIsoUtc
+import com.example.model.calculateGestationFromDates
+import com.example.model.currentIsoDateUtc
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -196,23 +199,28 @@ class LocalOfflineRepositoryTest {
         assertEquals("Toro Externo 900", daughter.padreNombre)
         assertEquals("PURO_REGISTRO", daughter.padrePureza)
 
+        val serviceDate = addDaysIsoUtc(currentIsoDateUtc(), -92)
+        val confirmDate = addDaysIsoUtc(currentIsoDateUtc(), -30)
+        val expectedCalving = addDaysIsoUtc(serviceDate, 283)
+        val expectedMonths = calculateGestationFromDates(serviceDate)?.months ?: 3L
+
         repo.addPregnancy(
             PregnancyRecord(
                 vacaId = daughterId,
                 vacaArete = "ARE-02",
                 vacaNombre = "Princesa",
-                fechaInseminacion = "2026-06-01",
-                fechaConfirmacion = "2026-09-01",
-                fechaProbableParto = "2027-03-11",
+                fechaInseminacion = serviceDate,
+                fechaConfirmacion = confirmDate,
+                fechaProbableParto = expectedCalving,
                 toroPadre = "Toro Externo 900",
                 toroPureza = "PURO_REGISTRO",
-                mesesGestacion = 3L
+                mesesGestacion = 1L
             )
         ).getOrThrow()
 
         val savedPreg = repo.observePregnancies().first().first()
-        assertEquals("2026-06-01", savedPreg.fechaInseminacion)
+        assertEquals(serviceDate, savedPreg.fechaInseminacion)
         assertEquals("PURO_REGISTRO", savedPreg.toroPureza)
-        assertEquals(3L, savedPreg.mesesGestacion)
+        assertEquals(expectedMonths, savedPreg.mesesGestacion)
     }
 }
