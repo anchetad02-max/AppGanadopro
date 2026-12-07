@@ -206,7 +206,8 @@ fun buildHerdAgendaEvents(
         }
         .forEach { preg ->
             val cowLabel = formatAnimalLabel(preg.vacaArete, preg.vacaNombre)
-            val sireInfo = if (preg.toroPadre.isNotBlank()) " Padre/Toro: ${preg.toroPadre}." else ""
+            val sireLabel = com.example.model.resolveBullDisplayWithPurity(preg.toroPadre, preg.toroPureza)
+            val sireInfo = if (sireLabel.isNotBlank()) " Padre/Toro: $sireLabel." else ""
             events.add(
                 HerdAgendaEvent(
                     syncKey = "preg_${preg.id}",
@@ -229,13 +230,14 @@ fun buildHerdAgendaEvents(
             }
             if (isoRegex.matches(celoDate)) {
                 val cowLabel = formatAnimalLabel(insem.vacaArete, insem.vacaNombre)
+                val bullLabel = com.example.model.resolveBullDisplayWithPurity(insem.toroRaza, insem.toroPureza)
                 events.add(
                     HerdAgendaEvent(
                         syncKey = "insem_${insem.id}",
                         type = HerdAgendaType.CHEQUEO_PRENEZ,
                         isoDate = celoDate,
                         title = "Próximo celo: $cowLabel",
-                        description = "Revisar posible retorno a celo (+21 días desde inseminación del ${insem.fechaInseminacion}, toro: ${insem.toroRaza}).".trim(),
+                        description = "Revisar posible retorno a celo (+21 días desde inseminación del ${insem.fechaInseminacion}, toro: $bullLabel).".trim(),
                         animalLabel = cowLabel
                     )
                 )

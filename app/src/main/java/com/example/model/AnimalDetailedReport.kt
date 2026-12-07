@@ -45,7 +45,10 @@ data class AnimalPregnancyReport(
     val completedPercent: Double,
     val lostPercent: Double,
     val currentActivePregnancy: PregnancyRecord?,
+    val currentActiveGestationMonths: Long = 0L,
     val currentGestationPercent: Double,
+    val resolvedMonthsById: Map<String, Long> = emptyMap(),
+    val sirePurityById: Map<String, String> = emptyMap(),
     val records: List<PregnancyRecord>
 )
 
@@ -217,9 +220,16 @@ fun buildAnimalDetailedReport(
     val completedPregs = animalPregs.count { PregnancyStatus.fromRaw(it.estado) == PregnancyStatus.FINALIZADA }
     val lostPregs = animalPregs.count { PregnancyStatus.fromRaw(it.estado) == PregnancyStatus.PERDIDA }
     val currentActive = activePregs.firstOrNull()
-    val currentGestPct = currentActive?.let {
-        ((it.mesesGestacion.toDouble() / 9.0) * 100.0).coerceIn(0.0, 100.0)
-    } ?: 0.0
+    val resolvedMonthsById = animalPregs.associate { p ->
+        p.id to resolvePregnancyGestationMonths(p, animalInsems)
+    }
+    val sirePurityById = animalPregs.associate { p ->
+        p.id to resolvePregnancySirePurity(p, animalInsems, allAnimals)
+    }
+    val activeMonths = currentActive?.let { resolvedMonthsById[it.id] ?: resolvePregnancyGestationMonths(it, animalInsems) } ?: 0L
+    val currentGestPct = if (currentActive != null) {
+        ((activeMonths.toDouble() / 9.0) * 100.0).coerceIn(0.0, 100.0)
+    } else 0.0
 
     val pregnancyReport = AnimalPregnancyReport(
         totalPregnancies = totalPreg,
@@ -230,7 +240,10 @@ fun buildAnimalDetailedReport(
         completedPercent = pct(completedPregs, totalPreg),
         lostPercent = pct(lostPregs, totalPreg),
         currentActivePregnancy = currentActive,
+        currentActiveGestationMonths = activeMonths,
         currentGestationPercent = currentGestPct,
+        resolvedMonthsById = resolvedMonthsById,
+        sirePurityById = sirePurityById,
         records = animalPregs
     )
 

@@ -17,7 +17,13 @@ import com.example.model.ServiceType
 import com.example.model.buildEngordeAnimalReport
 import com.example.model.daysBetweenIsoUtc
 import com.example.model.formatAnimalLabel
+import com.example.model.resolveBullPurityDisplay
+import com.example.model.resolveDamPurity
+import com.example.model.resolvePregnancyGestationMonths
+import com.example.model.resolvePregnancyServiceDate
 import com.example.model.resolvePregnancyServiceType
+import com.example.model.resolvePregnancySirePurity
+import com.example.model.resolveSirePurity
 import com.example.model.todayIsoDateUtc
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -237,6 +243,9 @@ private fun buildInventorySheet(domain: BackupDomainLists): ExcelSheet {
         "Fecha Probable Parto",
         "Madre",
         "Padre",
+        "Nivel Pureza",
+        "Pureza Madre",
+        "Pureza Padre",
         "Notas"
     )
     val sorted = domain.animals.sortedBy {
@@ -260,6 +269,9 @@ private fun buildInventorySheet(domain: BackupDomainLists): ExcelSheet {
             val padreText = a.padreId.takeIf { it.isNotBlank() }?.let { id ->
                 animalById[id]?.let { formatAnimalLabel(it.arete, it.nombre) }
             } ?: a.padreNombre
+            val animalPurityText = resolveBullPurityDisplay(a.nivelPureza)
+            val motherPurityText = resolveBullPurityDisplay(resolveDamPurity(a, domain.animals))
+            val fatherPurityText = resolveBullPurityDisplay(resolveSirePurity(a, domain.animals))
             listOf(
                 ExcelCell.Text(a.id, ts),
                 ExcelCell.Text(formatAnimalLabel(a.arete, a.nombre), ts),
@@ -279,6 +291,9 @@ private fun buildInventorySheet(domain: BackupDomainLists): ExcelSheet {
                 ExcelCell.Text(a.fechaProbableParto, ts),
                 ExcelCell.Text(madreText, ts),
                 ExcelCell.Text(padreText, ts),
+                ExcelCell.Text(animalPurityText, ts),
+                ExcelCell.Text(motherPurityText, ts),
+                ExcelCell.Text(fatherPurityText, ts),
                 ExcelCell.Text(a.notas, ts)
             )
         }
@@ -427,6 +442,7 @@ private fun buildInseminationsSheet(domain: BackupDomainLists): ExcelSheet {
         "Fecha Inseminación",
         "Tipo Servicio",
         "Toro / Raza",
+        "Pureza Toro",
         "Código Pajilla",
         "Inseminador",
         "Fecha Chequeo Preñez",
@@ -445,6 +461,7 @@ private fun buildInseminationsSheet(domain: BackupDomainLists): ExcelSheet {
                 ExcelCell.Text(ins.fechaInseminacion, ts),
                 ExcelCell.Text(ServiceType.fromRaw(ins.tipoServicio).label, ts),
                 ExcelCell.Text(ins.toroRaza, ts),
+                ExcelCell.Text(resolveBullPurityDisplay(ins.toroPureza), ts),
                 ExcelCell.Text(ins.codigoPajilla, ts),
                 ExcelCell.Text(ins.inseminador, ts),
                 ExcelCell.Text(ins.fechaChequeoPrenez, ts),
@@ -460,11 +477,13 @@ private fun buildPregnanciesSheet(domain: BackupDomainLists): ExcelSheet {
     val headers = listOf(
         "ID",
         "Vaca / Novilla",
+        "Fecha Servicio",
         "Fecha Confirmación",
         "Fecha Probable Parto",
         "Meses Gestación",
         "Tipo Servicio",
         "Toro Padre",
+        "Pureza Toro",
         "Estado",
         "Notas"
     )
@@ -476,14 +495,21 @@ private fun buildPregnanciesSheet(domain: BackupDomainLists): ExcelSheet {
             val ts = if (idx % 2 == 1) 6 else 0
             val ws = if (idx % 2 == 1) 9 else 5
             val serviceLabel = resolvePregnancyServiceType(p, domain.inseminations)?.label.orEmpty()
+            val serviceDate = resolvePregnancyServiceDate(p, domain.inseminations)
+            val resolvedMonths = resolvePregnancyGestationMonths(p, domain.inseminations)
+            val sirePurity = resolveBullPurityDisplay(
+                resolvePregnancySirePurity(p, domain.inseminations, domain.animals)
+            )
             listOf(
                 ExcelCell.Text(p.id, ts),
                 ExcelCell.Text(formatAnimalLabel(p.vacaArete, p.vacaNombre), ts),
+                ExcelCell.Text(serviceDate, ts),
                 ExcelCell.Text(p.fechaConfirmacion, ts),
                 ExcelCell.Text(p.fechaProbableParto, ts),
-                ExcelCell.Whole(p.mesesGestacion, ws),
+                ExcelCell.Whole(resolvedMonths, ws),
                 ExcelCell.Text(serviceLabel, ts),
                 ExcelCell.Text(p.toroPadre, ts),
+                ExcelCell.Text(sirePurity, ts),
                 ExcelCell.Text(PregnancyStatus.fromRaw(p.estado).label, ts),
                 ExcelCell.Text(p.notas, ts)
             )

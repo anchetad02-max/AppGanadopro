@@ -153,7 +153,7 @@ class LocalOfflineRepositoryTest {
     }
 
     @Test
-    fun cowPersistsNumeroPartosAndParentLineageLocally() = runTest {
+    fun cowPersistsNumeroPartosPurityAndParentLineageLocally() = runTest {
         val motherId = repo.saveAnimal(
             Animal(
                 arete = "ARE-01",
@@ -161,6 +161,7 @@ class LocalOfflineRepositoryTest {
                 categoria = AnimalCategory.VACA.name,
                 raza = "Gyr",
                 sexo = AnimalSex.HEMBRA.name,
+                nivelPureza = "PURO_REGISTRO",
                 numeroPartos = 3L
             )
         ).getOrThrow()
@@ -172,10 +173,13 @@ class LocalOfflineRepositoryTest {
                 categoria = AnimalCategory.VACA.name,
                 raza = "Girolando",
                 sexo = AnimalSex.HEMBRA.name,
+                nivelPureza = "MEDIA_SANGRE",
                 numeroPartos = 2L,
                 madreId = motherId,
                 madreNombre = "ARE-01 • Reina",
-                padreNombre = "Toro Externo 900"
+                madrePureza = "PURO_REGISTRO",
+                padreNombre = "Toro Externo 900",
+                padrePureza = "PURO_REGISTRO"
             )
         ).getOrThrow()
 
@@ -183,9 +187,32 @@ class LocalOfflineRepositoryTest {
         val mother = all.first { it.id == motherId }
         val daughter = all.first { it.id == daughterId }
         assertEquals(3L, mother.numeroPartos)
+        assertEquals("PURO_REGISTRO", mother.nivelPureza)
         assertEquals(2L, daughter.numeroPartos)
+        assertEquals("MEDIA_SANGRE", daughter.nivelPureza)
         assertEquals(motherId, daughter.madreId)
         assertEquals("ARE-01 • Reina", daughter.madreNombre)
+        assertEquals("PURO_REGISTRO", daughter.madrePureza)
         assertEquals("Toro Externo 900", daughter.padreNombre)
+        assertEquals("PURO_REGISTRO", daughter.padrePureza)
+
+        repo.addPregnancy(
+            PregnancyRecord(
+                vacaId = daughterId,
+                vacaArete = "ARE-02",
+                vacaNombre = "Princesa",
+                fechaInseminacion = "2026-06-01",
+                fechaConfirmacion = "2026-09-01",
+                fechaProbableParto = "2027-03-11",
+                toroPadre = "Toro Externo 900",
+                toroPureza = "PURO_REGISTRO",
+                mesesGestacion = 3L
+            )
+        ).getOrThrow()
+
+        val savedPreg = repo.observePregnancies().first().first()
+        assertEquals("2026-06-01", savedPreg.fechaInseminacion)
+        assertEquals("PURO_REGISTRO", savedPreg.toroPureza)
+        assertEquals(3L, savedPreg.mesesGestacion)
     }
 }

@@ -53,8 +53,11 @@ service cloud.firestore {
              (!('numeroPartos' in data) || (data.numeroPartos is int && data.numeroPartos >= 0 && data.numeroPartos <= 50)) &&
              (!('madreId' in data) || (data.madreId is string && data.madreId.size() <= 128)) &&
              (!('madreNombre' in data) || (data.madreNombre is string && data.madreNombre.size() <= 80)) &&
+             (!('madrePureza' in data) || (data.madrePureza is string && data.madrePureza.size() <= 50)) &&
              (!('padreId' in data) || (data.padreId is string && data.padreId.size() <= 128)) &&
              (!('padreNombre' in data) || (data.padreNombre is string && data.padreNombre.size() <= 80)) &&
+             (!('nivelPureza' in data) || (data.nivelPureza is string && data.nivelPureza.size() <= 50)) &&
+             (!('padrePureza' in data) || (data.padrePureza is string && data.padrePureza.size() <= 50)) &&
              (!('notas' in data) || (data.notas is string && data.notas.size() <= 500));
     }
 
@@ -92,6 +95,7 @@ service cloud.firestore {
              data.tipoServicio in ['ARTIFICIAL', 'MONTA_NATURAL'] &&
              data.toroRaza is string && data.toroRaza.size() >= 1 && data.toroRaza.size() <= 80 &&
              data.resultado in ['PENDIENTE', 'POSITIVA', 'NEGATIVA'] &&
+             (!('toroPureza' in data) || (data.toroPureza is string && data.toroPureza.size() <= 50)) &&
              (!('codigoPajilla' in data) || (data.codigoPajilla is string && data.codigoPajilla.size() <= 40)) &&
              (!('inseminador' in data) || (data.inseminador is string && data.inseminador.size() <= 60)) &&
              (!('fechaChequeoPrenez' in data) || (data.fechaChequeoPrenez is string && data.fechaChequeoPrenez.size() <= 20)) &&
@@ -109,7 +113,9 @@ service cloud.firestore {
              data.estado in ['ACTIVA', 'PROXIMA_PARTO', 'FINALIZADA', 'PERDIDA'] &&
              (!('inseminationId' in data) || (data.inseminationId is string && data.inseminationId.size() <= 128)) &&
              (!('tipoServicio' in data) || data.tipoServicio in ['', 'ARTIFICIAL', 'MONTA_NATURAL']) &&
+             (!('fechaInseminacion' in data) || (data.fechaInseminacion is string && data.fechaInseminacion.size() <= 20)) &&
              (!('toroPadre' in data) || (data.toroPadre is string && data.toroPadre.size() <= 80)) &&
+             (!('toroPureza' in data) || (data.toroPureza is string && data.toroPureza.size() <= 50)) &&
              (!('notas' in data) || (data.notas is string && data.notas.size() <= 300));
     }
 
@@ -145,8 +151,9 @@ service cloud.firestore {
                            'userId', 'arete', 'nombre', 'categoria', 'clasificacionEngorde', 'raza',
                            'sexo', 'fechaRegistro', 'fechaNacimiento', 'lote', 'estadoSalud',
                            'estadoReproductivo', 'pesoActualKg', 'fechaUltimoPeso',
-                           'fechaProbableParto', 'numeroPartos', 'madreId', 'madreNombre',
-                           'padreId', 'padreNombre', 'notas', 'createdAt', 'updatedAt'
+                           'fechaProbableParto', 'numeroPartos', 'madreId', 'madreNombre', 'madrePureza',
+                           'padreId', 'padreNombre', 'nivelPureza', 'padrePureza', 'notas',
+                           'createdAt', 'updatedAt'
                          ]) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
@@ -164,8 +171,8 @@ service cloud.firestore {
                              'arete', 'nombre', 'categoria', 'clasificacionEngorde', 'raza', 'sexo',
                              'fechaRegistro', 'fechaNacimiento', 'lote', 'estadoSalud', 'estadoReproductivo',
                              'pesoActualKg', 'fechaUltimoPeso', 'fechaProbableParto',
-                             'numeroPartos', 'madreId', 'madreNombre', 'padreId', 'padreNombre',
-                             'notas', 'updatedAt'
+                             'numeroPartos', 'madreId', 'madreNombre', 'madrePureza', 'padreId', 'padreNombre',
+                             'nivelPureza', 'padrePureza', 'notas', 'updatedAt'
                            ]) ||
                            // Action: Weight sync from WeightRecord
                            incoming().diff(existing()).affectedKeys().hasOnly([
@@ -256,7 +263,7 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'userId', 'vacaId', 'vacaArete', 'vacaNombre',
-                           'fechaInseminacion', 'tipoServicio', 'toroRaza',
+                           'fechaInseminacion', 'tipoServicio', 'toroRaza', 'toroPureza',
                            'codigoPajilla', 'inseminador', 'fechaChequeoPrenez',
                            'resultado', 'notas', 'createdAt', 'updatedAt'
                          ]) &&
@@ -276,7 +283,7 @@ service cloud.firestore {
                          (
                            (existing().resultado == 'PENDIENTE' &&
                              incoming().diff(existing()).affectedKeys().hasOnly([
-                               'fechaInseminacion', 'tipoServicio', 'toroRaza', 'codigoPajilla',
+                               'fechaInseminacion', 'tipoServicio', 'toroRaza', 'toroPureza', 'codigoPajilla',
                                'inseminador', 'fechaChequeoPrenez', 'resultado', 'notas', 'updatedAt'
                              ])) ||
                            (existing().resultado != 'PENDIENTE' &&
@@ -300,8 +307,9 @@ service cloud.firestore {
                          ]) &&
                          incoming().keys().hasOnly([
                            'userId', 'vacaId', 'vacaArete', 'vacaNombre',
-                           'inseminationId', 'tipoServicio', 'fechaConfirmacion', 'fechaProbableParto',
-                           'toroPadre', 'mesesGestacion', 'estado', 'notas',
+                           'inseminationId', 'tipoServicio', 'fechaInseminacion',
+                           'fechaConfirmacion', 'fechaProbableParto',
+                           'toroPadre', 'toroPureza', 'mesesGestacion', 'estado', 'notas',
                            'createdAt', 'updatedAt'
                          ]) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
@@ -320,7 +328,8 @@ service cloud.firestore {
                            // Active pregnancies can update gestation progress, expected calving date, or transition state
                            (existing().estado in ['ACTIVA', 'PROXIMA_PARTO'] &&
                              incoming().diff(existing()).affectedKeys().hasOnly([
-                               'fechaProbableParto', 'toroPadre', 'mesesGestacion',
+                               'fechaInseminacion', 'fechaConfirmacion', 'fechaProbableParto',
+                               'toroPadre', 'toroPureza', 'mesesGestacion',
                                'estado', 'notas', 'updatedAt'
                              ])) ||
                            // Terminal states (FINALIZADA / PERDIDA) lock estado

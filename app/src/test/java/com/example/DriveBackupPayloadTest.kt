@@ -182,7 +182,7 @@ class DriveBackupPayloadTest {
     }
 
     @Test
-    fun numeroPartosAndLineageSurviveDriveBackupRoundTripAndRestore() = runTest {
+    fun numeroPartosLineageAndPuritySurviveDriveBackupRoundTripAndRestore() = runTest {
         val payload = buildDriveBackupPayload(
             animals = listOf(
                 Animal(
@@ -192,6 +192,7 @@ class DriveBackupPayloadTest {
                     categoria = AnimalCategory.VACA.name,
                     raza = "Holstein",
                     sexo = AnimalSex.HEMBRA.name,
+                    nivelPureza = "MEDIA_SANGRE",
                     numeroPartos = 5L
                 ),
                 Animal(
@@ -201,16 +202,37 @@ class DriveBackupPayloadTest {
                     categoria = AnimalCategory.VACA.name,
                     raza = "Holstein",
                     sexo = AnimalSex.HEMBRA.name,
+                    nivelPureza = "TRES_CUARTOS",
                     numeroPartos = 1L,
                     madreId = "cow_parent",
                     madreNombre = "V-01 • Madre Sol",
-                    padreNombre = "Toro Semental"
+                    madrePureza = "MEDIA_SANGRE",
+                    padreNombre = "Toro Semental",
+                    padrePureza = "PURO_REGISTRO"
                 )
             ),
             vaccinations = emptyList(),
             weights = emptyList(),
-            inseminations = emptyList(),
-            pregnancies = emptyList(),
+            inseminations = listOf(
+                InseminationRecord(
+                    id = "ins_1",
+                    vacaId = "cow_child",
+                    fechaInseminacion = "2026-08-01",
+                    toroRaza = "Toro Semental",
+                    toroPureza = "PURO_REGISTRO"
+                )
+            ),
+            pregnancies = listOf(
+                PregnancyRecord(
+                    id = "preg_1",
+                    vacaId = "cow_child",
+                    fechaInseminacion = "2026-08-01",
+                    fechaConfirmacion = "2026-11-01",
+                    toroPadre = "Toro Semental",
+                    toroPureza = "PURO_REGISTRO",
+                    mesesGestacion = 3L
+                )
+            ),
             calvings = emptyList(),
             sourceMode = "local"
         )
@@ -220,16 +242,26 @@ class DriveBackupPayloadTest {
             animals = lists.animals,
             vaccinations = emptyList(),
             weights = emptyList(),
-            inseminations = emptyList(),
-            pregnancies = emptyList(),
+            inseminations = lists.inseminations,
+            pregnancies = lists.pregnancies,
             calvings = emptyList()
         ).getOrThrow()
 
-        val restoredChild = repo.observeAnimals().first().first { it.id == "cow_child" }
+        val restoredAnimals = repo.observeAnimals().first()
+        val restoredParent = restoredAnimals.first { it.id == "cow_parent" }
+        val restoredChild = restoredAnimals.first { it.id == "cow_child" }
+        assertEquals("MEDIA_SANGRE", restoredParent.nivelPureza)
+        assertEquals("TRES_CUARTOS", restoredChild.nivelPureza)
         assertEquals(1L, restoredChild.numeroPartos)
         assertEquals("cow_parent", restoredChild.madreId)
         assertEquals("V-01 • Madre Sol", restoredChild.madreNombre)
+        assertEquals("MEDIA_SANGRE", restoredChild.madrePureza)
         assertEquals("Toro Semental", restoredChild.padreNombre)
+        assertEquals("PURO_REGISTRO", restoredChild.padrePureza)
+
+        val restoredPreg = repo.observePregnancies().first().first()
+        assertEquals("2026-08-01", restoredPreg.fechaInseminacion)
+        assertEquals("PURO_REGISTRO", restoredPreg.toroPureza)
     }
 
     @Test

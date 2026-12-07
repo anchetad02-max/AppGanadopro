@@ -60,6 +60,7 @@ import com.example.model.CalfSex
 import com.example.model.EngordeAnimalReport
 import com.example.model.PregnancyStatus
 import com.example.model.ServiceType
+import com.example.model.resolveBullDisplayWithPurity
 import com.example.ui.theme.AzureBlue
 import com.example.ui.theme.RanchBlue
 import com.example.ui.theme.RoyalBlue
@@ -850,8 +851,9 @@ private fun InseminationReportCard(report: AnimalInseminationReport) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    val bullLabel = resolveBullDisplayWithPurity(ins.toroRaza, ins.toroPureza).ifBlank { "Sin toro" }
                     Text(
-                        text = "${ServiceType.fromRaw(ins.tipoServicio).label} • ${ins.toroRaza}",
+                        text = "${ServiceType.fromRaw(ins.tipoServicio).label} • $bullLabel",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -898,8 +900,13 @@ private fun PregnancyReportCard(report: AnimalPregnancyReport) {
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val displayMonths = if (report.currentActiveGestationMonths > 0L) {
+                        report.currentActiveGestationMonths
+                    } else {
+                        active.mesesGestacion
+                    }
                     PercentageProgressRow(
-                        label = "Gestación actual (${active.mesesGestacion} de 9 meses)",
+                        label = "Gestación actual ($displayMonths de 9 meses)",
                         countText = "Parto ${formatDisplayDate(active.fechaProbableParto)}",
                         percent = report.currentGestationPercent,
                         barColor = StatusPregnancy
@@ -947,14 +954,19 @@ private fun PregnancyReportCard(report: AnimalPregnancyReport) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
+                    val months = report.resolvedMonthsById[p.id] ?: p.mesesGestacion
+                    val sireDisp = resolveBullDisplayWithPurity(
+                        p.toroPadre,
+                        report.sirePurityById[p.id].orEmpty()
+                    )
                     Text(
-                        text = "Conf. ${formatDisplayDate(p.fechaConfirmacion)} (${p.mesesGestacion}m)",
+                        text = "Conf. ${formatDisplayDate(p.fechaConfirmacion)} (${months}m)",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         text = "Parto est.: ${formatDisplayDate(p.fechaProbableParto)}" +
-                            if (p.toroPadre.isNotBlank()) " • Toro: ${p.toroPadre}" else "",
+                            if (sireDisp.isNotBlank()) " • Toro: $sireDisp" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

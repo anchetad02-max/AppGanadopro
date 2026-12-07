@@ -53,6 +53,7 @@ import com.example.model.InbreedingRiskLevel
 import com.example.model.PedigreeNode
 import com.example.model.PedigreeTreeData
 import com.example.model.formatAnimalLabel
+import com.example.model.resolveBullPurityDisplay
 import com.example.ui.theme.AzureBlue
 import com.example.ui.theme.RanchBlue
 import com.example.ui.theme.RoyalBlue
@@ -230,8 +231,14 @@ fun GenealogyReportCard(
                                         style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Bold
                                     )
+                                    val relPurity = resolveBullPurityDisplay(rel.animal.nivelPureza)
+                                    val relSub = listOfNotNull(
+                                        rel.relationshipLabel,
+                                        AnimalCategory.fromRaw(rel.animal.categoria).label,
+                                        relPurity.takeIf { it.isNotBlank() }?.let { "Pureza $it" }
+                                    ).joinToString(" • ")
                                     Text(
-                                        text = "${rel.relationshipLabel} • ${AnimalCategory.fromRaw(rel.animal.categoria).label}",
+                                        text = relSub,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -322,13 +329,29 @@ fun GenealogyReportCard(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    val candPurity = resolveBullPurityDisplay(rec.candidate.nivelPureza)
+                                    val candSub = buildList {
+                                        add(rec.relationshipLabel)
+                                        if (rec.candidate.raza.isNotBlank()) add(rec.candidate.raza)
+                                        if (candPurity.isNotBlank()) add("Pureza $candPurity")
+                                    }.joinToString(" • ")
                                     Text(
-                                        text = "${rec.relationshipLabel} • ${rec.candidate.raza}",
+                                        text = candSub,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (rec.expectedCalfPurityLabel.isNotBlank()) {
+                                        Text(
+                                            text = "Pureza est. cría: ${rec.expectedCalfPurityLabel}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = RoyalBlue,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                             Surface(
@@ -563,8 +586,14 @@ private fun PedigreeTreeDiagram(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val childPurity = resolveBullPurityDisplay(child.purity)
+                                val childMeta = buildList {
+                                    add(if (child.sex == AnimalSex.HEMBRA) "Hija" else "Hijo")
+                                    if (childPurity.isNotBlank()) add(childPurity)
+                                    add("F ${formatGeneticPct(child.inbreedingPercent)}")
+                                }.joinToString(" • ")
                                 Text(
-                                    text = "${if (child.sex == AnimalSex.HEMBRA) "Hija" else "Hijo"} • F ${formatGeneticPct(child.inbreedingPercent)}",
+                                    text = childMeta,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -620,6 +649,17 @@ private fun TreeCompactNodeBox(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            val purityDisp = node?.let { resolveBullPurityDisplay(it.purity) }.orEmpty()
+            if (purityDisp.isNotBlank()) {
+                Text(
+                    text = purityDisp,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -668,6 +708,17 @@ private fun TreeParentNodeBox(
                 overflow = TextOverflow.Ellipsis
             )
             if (node != null) {
+                val purityDisp = resolveBullPurityDisplay(node.purity)
+                if (purityDisp.isNotBlank()) {
+                    Text(
+                        text = "Pureza: $purityDisp",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 Text(
                     text = if (node.isRegisteredInHerd) {
                         "Afinidad ${formatGeneticPct(node.affinityPercent)} • F ${formatGeneticPct(node.inbreedingPercent)}"

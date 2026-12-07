@@ -27,7 +27,8 @@ data class PedigreeNode(
     val sex: AnimalSex?,
     val inbreedingPercent: Double,
     val affinityPercent: Double,
-    val isRegisteredInHerd: Boolean
+    val isRegisteredInHerd: Boolean,
+    val purity: String = ""
 )
 
 data class PedigreeTreeData(
@@ -62,7 +63,8 @@ data class MatingCompatibilityEntry(
     val geneticAffinityPercent: Double,
     val expectedCalfInbreedingPercent: Double,
     val riskLevel: InbreedingRiskLevel,
-    val isRecommended: Boolean
+    val isRecommended: Boolean,
+    val expectedCalfPurityLabel: String = ""
 )
 
 data class AnimalGenealogyReport(
@@ -227,7 +229,12 @@ fun buildAnimalGenealogyReport(
     val parentsCoancestry = coancestry(motherKey, fatherKey)
     val parentsAffinityPct = additiveRelationship(motherKey, fatherKey) * 100.0
 
-    fun buildPedigreeNode(key: String?, fallbackName: String, fallbackSex: AnimalSex?): PedigreeNode? {
+    fun buildPedigreeNode(
+        key: String?,
+        fallbackName: String,
+        fallbackSex: AnimalSex?,
+        fallbackPurity: String = ""
+    ): PedigreeNode? {
         if (key == null && fallbackName.isBlank()) return null
         val herdId = key?.removePrefix("id:")?.takeIf { key.startsWith("id:") }
         val registered = herdId?.let { animalsById[it] }
@@ -236,7 +243,9 @@ fun buildAnimalGenealogyReport(
             val affPct = if (key == subjectKey) 100.0 else additiveRelationship(subjectKey, key) * 100.0
             val catLabel = AnimalCategory.fromRaw(registered.categoria).label
             val breed = registered.raza.takeIf { it.isNotBlank() }
-            val sub = listOfNotNull(catLabel, breed, String.format(Locale.US, "F: %.1f%%", fPct))
+            val purityRaw = registered.nivelPureza.trim().ifBlank { fallbackPurity.trim() }
+            val purityShort = resolveBullPurityDisplay(purityRaw).takeIf { it.isNotBlank() }
+            val sub = listOfNotNull(catLabel, breed, purityShort, String.format(Locale.US, "F: %.1f%%", fPct))
                 .joinToString(" • ")
             PedigreeNode(
                 nodeKey = key,
@@ -246,7 +255,8 @@ fun buildAnimalGenealogyReport(
                 sex = AnimalSex.fromRaw(registered.sexo),
                 inbreedingPercent = fPct,
                 affinityPercent = affPct,
-                isRegisteredInHerd = true
+                isRegisteredInHerd = true,
+                purity = purityRaw
             )
         } else {
             val resolvedKey = key ?: if (fallbackSex == AnimalSex.MACHO) {
@@ -255,6 +265,11 @@ fun buildAnimalGenealogyReport(
                 externalMotherKey(fallbackName)
             }
             val affPct = additiveRelationship(subjectKey, resolvedKey) * 100.0
+            val purityShort = resolveBullPurityDisplay(fallbackPurity)
+            val extSubtitle = buildList {
+                add(if (fallbackSex == AnimalSex.MACHO) "Toro / Pajilla externa" else "Madre externa")
+                if (purityShort.isNotBlank()) add("Pureza: $purityShort")
+            }.joinToString(" • ")
             PedigreeNode(
                 nodeKey = resolvedKey,
                 animalId = null,
@@ -265,18 +280,24 @@ fun buildAnimalGenealogyReport(
                         null -> "Externo"
                     }
                 },
-                subtitle = if (fallbackSex == AnimalSex.MACHO) "Toro / Pajilla externa" else "Madre externa",
+                subtitle = extSubtitle,
                 sex = fallbackSex,
                 inbreedingPercent = 0.0,
                 affinityPercent = affPct,
-                isRegisteredInHerd = false
+                isRegisteredInHerd = false,
+                purity = fallbackPurity.trim()
             )
         }
     }
 
-    val subjectNode = buildPedigreeNode(subjectKey, resolveDisplayLabel(animal), AnimalSex.fromRaw(animal.sexo))!!
-    val motherNode = buildPedigreeNode(motherKey, animal.madreNombre, AnimalSex.HEMBRA)
-    val fatherNode = buildPedigreeNode(fatherKey, animal.padreNombre, AnimalSex.MACHO)
+    val subjectNode = buildPedigreeNode(
+        subjectKey,
+        resolveDisplayLabel(animal),
+        AnimalSex.fromRaw(animal.sexo),
+        animal.nivelPureza
+    )!!
+    val motherNode = buildPedigreeNode(motherKey, animal.madreNombre, AnimalSex.HEMBRA, animal.madrePureza)
+    val fatherNode = buildPedigreeNode(fatherKey, animal.padreNombre, AnimalSex.MACHO, animal.padrePureza)
 
     val (maternalGrandmotherKey, maternalGrandfatherKey) = motherKey?.let { safeParents[it] } ?: (null to null)
     val (paternalGrandmotherKey, paternalGrandfatherKey) = fatherKey?.let { safeParents[it] } ?: (null to null)
@@ -286,22 +307,26 @@ fun buildAnimalGenealogyReport(
     val maternalGrandmother = buildPedigreeNode(
         maternalGrandmotherKey,
         motherAnimal?.madreNombre.orEmpty(),
-        AnimalSex.HEMBRA
+        AnimalSex.HEMBRA,
+        motherAnimal?.madrePureza.orEmpty()
     )
     val maternalGrandfather = buildPedigreeNode(
         maternalGrandfatherKey,
         motherAnimal?.padreNombre.orEmpty(),
-        AnimalSex.MACHO
+        AnimalSex.MACHO,
+        motherAnimal?.padrePureza.orEmpty()
     )
     val paternalGrandmother = buildPedigreeNode(
         paternalGrandmotherKey,
         fatherAnimal?.madreNombre.orEmpty(),
-        AnimalSex.HEMBRA
+        AnimalSex.HEMBRA,
+        fatherAnimal?.madrePureza.orEmpty()
     )
     val paternalGrandfather = buildPedigreeNode(
         paternalGrandfatherKey,
         fatherAnimal?.padreNombre.orEmpty(),
-        AnimalSex.MACHO
+        AnimalSex.MACHO,
+        fatherAnimal?.padrePureza.orEmpty()
     )
 
     val offspringAnimals = distinctHerd.filter { cand ->
@@ -312,7 +337,12 @@ fun buildAnimalGenealogyReport(
     }.sortedBy { resolveDisplayLabel(it).lowercase(Locale.getDefault()) }
 
     val offspringNodes = offspringAnimals.mapNotNull { child ->
-        buildPedigreeNode(herdNodeKey(child.id), resolveDisplayLabel(child), AnimalSex.fromRaw(child.sexo))
+        buildPedigreeNode(
+            herdNodeKey(child.id),
+            resolveDisplayLabel(child),
+            AnimalSex.fromRaw(child.sexo),
+            child.nivelPureza
+        )
     }
 
     fun classifyRelationship(other: Animal): String {
@@ -388,13 +418,19 @@ fun buildAnimalGenealogyReport(
             } else {
                 classifyRelationship(cand)
             }
+            val expectedPurity = if (subjectSex == AnimalSex.HEMBRA) {
+                estimateOffspringPurityLabel(animal.nivelPureza, cand.nivelPureza)
+            } else {
+                estimateOffspringPurityLabel(cand.nivelPureza, animal.nivelPureza)
+            }
             MatingCompatibilityEntry(
                 candidate = cand,
                 relationshipLabel = relLabel,
                 geneticAffinityPercent = affinityPct,
                 expectedCalfInbreedingPercent = expectedPct,
                 riskLevel = risk,
-                isRecommended = expectedPct < 6.25
+                isRecommended = expectedPct < 6.25,
+                expectedCalfPurityLabel = expectedPurity
             )
         }
         .sortedWith(

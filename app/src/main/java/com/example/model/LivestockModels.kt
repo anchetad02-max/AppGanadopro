@@ -131,6 +131,29 @@ enum class CalfSex(val label: String) {
     }
 }
 
+enum class BullPurityLevel(val label: String, val shortLabel: String, val percentage: Double? = null) {
+    PURO_REGISTRO("Puro de Registro (100%)", "100% Puro", 100.0),
+    ALTA_PUREZA("7/8 • Alta pureza (87.5%)", "87.5% (7/8)", 87.5),
+    TRES_CUARTOS("3/4 Sangre (75%)", "75% (3/4)", 75.0),
+    CINCO_OCTAVOS("5/8 Sangre (62.5%)", "62.5% (5/8)", 62.5),
+    MEDIA_SANGRE("1/2 Sangre • F1 (50%)", "50% (F1)", 50.0),
+    COMERCIAL("Comercial / Mestizo", "Comercial", null);
+
+    companion object {
+        fun fromRaw(raw: String): BullPurityLevel? {
+            val clean = raw.trim()
+            if (clean.isEmpty()) return null
+            return entries.firstOrNull {
+                it.name.equals(clean, ignoreCase = true) ||
+                    it.label.equals(clean, ignoreCase = true) ||
+                    it.shortLabel.equals(clean, ignoreCase = true)
+            }
+        }
+    }
+}
+
+typealias AnimalPurityLevel = BullPurityLevel
+
 @Keep
 @IgnoreExtraProperties
 data class Animal(
@@ -153,8 +176,11 @@ data class Animal(
     val numeroPartos: Long = 0L,
     val madreId: String = "",
     val madreNombre: String = "",
+    val madrePureza: String = "",
     val padreId: String = "",
     val padreNombre: String = "",
+    val nivelPureza: String = "",
+    val padrePureza: String = "",
     val notas: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -171,6 +197,74 @@ fun formatAnimalLabel(arete: String, nombre: String): String {
         cleanArete.equals("s/n", ignoreCase = true) -> cleanNombre
         else -> "$cleanArete • $cleanNombre"
     }
+}
+
+fun resolveBullPurityDisplay(rawPurity: String): String {
+    val clean = rawPurity.trim()
+    if (clean.isEmpty()) return ""
+    return BullPurityLevel.fromRaw(clean)?.shortLabel ?: clean
+}
+
+fun resolveBullDisplayWithPurity(bullName: String, rawPurity: String): String {
+    val name = bullName.trim()
+    val purity = resolveBullPurityDisplay(rawPurity)
+    return when {
+        name.isBlank() -> ""
+        purity.isBlank() -> name
+        else -> "$name ($purity)"
+    }
+}
+
+fun resolveSirePurity(animal: Animal, allAnimals: List<Animal> = emptyList()): String {
+    if (animal.padreId.isNotBlank()) {
+        val linkedFather = allAnimals.firstOrNull { it.id == animal.padreId }
+        if (linkedFather != null && linkedFather.nivelPureza.isNotBlank()) {
+            return linkedFather.nivelPureza.trim()
+        }
+    }
+    return animal.padrePureza.trim()
+}
+
+fun resolveDamPurity(animal: Animal, allAnimals: List<Animal> = emptyList()): String {
+    if (animal.madreId.isNotBlank()) {
+        val linkedMother = allAnimals.firstOrNull { it.id == animal.madreId }
+        if (linkedMother != null && linkedMother.nivelPureza.isNotBlank()) {
+            return linkedMother.nivelPureza.trim()
+        }
+    }
+    return animal.madrePureza.trim()
+}
+
+fun parsePurityPercentage(rawPurity: String): Double? {
+    val clean = rawPurity.trim()
+    if (clean.isEmpty()) return null
+    BullPurityLevel.fromRaw(clean)?.percentage?.let { return it }
+    val match = Regex("""(\d{1,3}(?:[.,]\d+)?)\s*%""").find(clean)
+    return match?.groupValues?.getOrNull(1)?.replace(",", ".")?.toDoubleOrNull()?.coerceIn(0.0, 100.0)
+}
+
+fun estimateOffspringPurityLabel(motherPurity: String, fatherPurity: String): String {
+    val mDisp = resolveBullPurityDisplay(motherPurity)
+    val fDisp = resolveBullPurityDisplay(fatherPurity)
+    if (mDisp.isBlank() && fDisp.isBlank()) return ""
+    val mPct = parsePurityPercentage(motherPurity)
+    val fPct = parsePurityPercentage(fatherPurity)
+    if (mPct != null && fPct != null) {
+        val avg = (mPct + fPct) / 2.0
+        val matched = BullPurityLevel.entries.firstOrNull {
+            val pct = it.percentage
+            pct != null && kotlin.math.abs(pct - avg) < 0.05
+        }
+        return matched?.shortLabel ?: if (avg % 1.0 == 0.0) {
+            String.format(java.util.Locale.US, "%.0f%%", avg)
+        } else {
+            String.format(java.util.Locale.US, "%.1f%%", avg)
+        }
+    }
+    if (mDisp.isNotBlank() && fDisp.isNotBlank()) {
+        return "$mDisp × $fDisp"
+    }
+    return ""
 }
 
 @Keep
@@ -219,6 +313,7 @@ data class InseminationRecord(
     val fechaInseminacion: String = "",
     val tipoServicio: String = ServiceType.ARTIFICIAL.name,
     val toroRaza: String = "",
+    val toroPureza: String = "",
     val codigoPajilla: String = "",
     val inseminador: String = "",
     val fechaChequeoPrenez: String = "",
@@ -238,15 +333,71 @@ data class PregnancyRecord(
     val vacaNombre: String = "",
     val inseminationId: String = "",
     val tipoServicio: String = "",
+    val fechaInseminacion: String = "",
     val fechaConfirmacion: String = "",
     val fechaProbableParto: String = "",
     val toroPadre: String = "",
+    val toroPureza: String = "",
     val mesesGestacion: Long = 1L,
     val estado: String = PregnancyStatus.ACTIVA.name,
     val notas: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+const val BOVINE_GESTATION_DAYS = 283
+const val AVG_DAYS_PER_MONTH = 30.4375
+
+data class GestationCalculation(
+    val daysSinceService: Long,
+    val months: Long,
+    val probableCalvingDateIso: String
+)
+
+fun addDaysIsoUtc(baseIso: String, days: Int): String {
+    val clean = baseIso.trim()
+    if (clean.isBlank()) return ""
+    return runCatching {
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).apply {
+            isLenient = false
+            timeZone = java.util.TimeZone.getTimeZone("UTC")
+        }
+        val parsed = sdf.parse(clean) ?: return ""
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+            time = parsed
+            add(java.util.Calendar.DAY_OF_YEAR, days)
+        }
+        sdf.format(cal.time)
+    }.getOrDefault("")
+}
+
+fun calculateGestationFromDates(
+    serviceDateIso: String,
+    confirmationDateIso: String
+): GestationCalculation? {
+    val service = serviceDateIso.trim()
+    val confirmation = confirmationDateIso.trim()
+    if (service.isBlank() || confirmation.isBlank()) return null
+    val days = daysBetweenIsoUtc(service, confirmation) ?: return null
+    if (days < 0L) return null
+    val months = kotlin.math.round(days.toDouble() / AVG_DAYS_PER_MONTH).toLong().coerceIn(1L, 10L)
+    val calvingIso = addDaysIsoUtc(service, BOVINE_GESTATION_DAYS)
+    if (calvingIso.isBlank()) return null
+    return GestationCalculation(
+        daysSinceService = days,
+        months = months,
+        probableCalvingDateIso = calvingIso
+    )
+}
+
+fun formatGestationSummaryText(months: Long, daysSinceService: Long? = null): String {
+    val unit = if (months == 1L) "mes" else "meses"
+    return if (daysSinceService != null && daysSinceService >= 0L) {
+        "$months $unit ($daysSinceService días desde el servicio)"
+    } else {
+        "$months $unit"
+    }
+}
 
 fun resolvePregnancyServiceType(
     pregnancy: PregnancyRecord,
@@ -263,6 +414,57 @@ fun resolvePregnancyServiceType(
         }
     }
     return null
+}
+
+fun resolvePregnancyServiceDate(
+    pregnancy: PregnancyRecord,
+    inseminations: List<InseminationRecord> = emptyList()
+): String {
+    val direct = pregnancy.fechaInseminacion.trim()
+    if (direct.isNotEmpty()) return direct
+    if (pregnancy.inseminationId.isNotBlank()) {
+        val linked = inseminations.firstOrNull { it.id == pregnancy.inseminationId }
+        if (linked != null && linked.fechaInseminacion.isNotBlank()) {
+            return linked.fechaInseminacion.trim()
+        }
+    }
+    return ""
+}
+
+fun resolvePregnancyGestationMonths(
+    pregnancy: PregnancyRecord,
+    inseminations: List<InseminationRecord> = emptyList()
+): Long {
+    val serviceDate = resolvePregnancyServiceDate(pregnancy, inseminations)
+    val calc = calculateGestationFromDates(serviceDate, pregnancy.fechaConfirmacion)
+    return calc?.months ?: pregnancy.mesesGestacion.coerceIn(1L, 10L)
+}
+
+fun resolvePregnancySirePurity(
+    pregnancy: PregnancyRecord,
+    inseminations: List<InseminationRecord> = emptyList(),
+    allAnimals: List<Animal> = emptyList()
+): String {
+    val direct = pregnancy.toroPureza.trim()
+    if (direct.isNotEmpty()) return direct
+    if (pregnancy.inseminationId.isNotBlank()) {
+        val linked = inseminations.firstOrNull { it.id == pregnancy.inseminationId }
+        if (linked != null && linked.toroPureza.isNotBlank()) {
+            return linked.toroPureza.trim()
+        }
+    }
+    val bullName = pregnancy.toroPadre.trim()
+    if (bullName.isNotEmpty()) {
+        val matchedBull = allAnimals.firstOrNull { cand ->
+            cand.sexo == AnimalSex.MACHO.name &&
+                cand.nivelPureza.isNotBlank() &&
+                (formatAnimalLabel(cand.arete, cand.nombre).equals(bullName, ignoreCase = true) ||
+                    cand.nombre.equals(bullName, ignoreCase = true) ||
+                    cand.arete.equals(bullName, ignoreCase = true))
+        }
+        if (matchedBull != null) return matchedBull.nivelPureza.trim()
+    }
+    return ""
 }
 
 @Keep

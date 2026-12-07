@@ -342,6 +342,7 @@ private fun MainGanadoShell(
     val pregnanciesList = (pregnanciesState as? UiState.Success)?.data.orEmpty()
     val calvingsList = (calvingsState as? UiState.Success)?.data.orEmpty()
     val femalesList = remember(animalsList) { animalsList.filter { it.sexo == AnimalSex.HEMBRA.name } }
+    val bullsList = remember(animalsList) { animalsList.filter { it.sexo == AnimalSex.MACHO.name } }
     val herdAgendaEvents = remember(pregnanciesList, inseminationsList, vaccinationsList, calvingsList) {
         buildHerdAgendaEvents(
             pregnancies = pregnanciesList,
@@ -854,8 +855,8 @@ private fun MainGanadoShell(
                                 onConfirmInseminationOutcome = { rec, res, fConf, fParto, meses ->
                                     viewModel.confirmInseminationOutcome(rec, res, fConf, fParto, meses)
                                 },
-                                onUpdatePregnancy = { preg, meses, status, fecha, notas ->
-                                    viewModel.updatePregnancy(preg, meses, status, fecha, notas)
+                                onUpdatePregnancy = { preg, meses, status, fecha, notas, fInsem, fConf ->
+                                    viewModel.updatePregnancy(preg, meses, status, fecha, notas, fInsem, fConf)
                                 },
                                 onCompleteCalving = { calv, status, tipo, crias, sexo, peso, obs ->
                                     viewModel.completeCalving(calv, status, tipo, crias, sexo, peso, obs)
@@ -906,6 +907,7 @@ private fun MainGanadoShell(
         )
         is ActiveFormModal.InseminationModal -> InseminationFormSheet(
             females = femalesList,
+            bulls = bullsList,
             preselectedCow = modal.preselectedCow,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
@@ -915,6 +917,7 @@ private fun MainGanadoShell(
         )
         is ActiveFormModal.PregnancyModal -> PregnancyFormSheet(
             females = femalesList,
+            bulls = bullsList,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
             onSave = { record ->

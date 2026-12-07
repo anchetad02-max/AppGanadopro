@@ -79,6 +79,7 @@ import com.example.model.Animal
 import java.text.SimpleDateFormat
 import java.util.Locale
 import com.example.model.AnimalSex
+import com.example.model.BullPurityLevel
 import com.example.model.CalvingRecord
 import com.example.model.CalvingStatus
 import com.example.model.CalvingType
@@ -88,8 +89,15 @@ import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.ServiceType
+import com.example.model.calculateGestationFromDates
 import com.example.model.formatAnimalLabel
+import com.example.model.formatGestationSummaryText
+import com.example.model.resolveBullDisplayWithPurity
+import com.example.model.resolveBullPurityDisplay
+import com.example.model.resolvePregnancyGestationMonths
+import com.example.model.resolvePregnancyServiceDate
 import com.example.model.resolvePregnancyServiceType
+import com.example.model.resolvePregnancySirePurity
 import com.example.ui.components.AnimalPickerField
 import com.example.ui.components.CalvingStatusBadge
 import com.example.ui.components.DateFieldWithPicker
@@ -133,7 +141,7 @@ fun ReproduccionScreen(
     onOpenAddPregnancy: () -> Unit,
     onOpenAddCalving: (Animal?, PregnancyRecord?) -> Unit,
     onConfirmInseminationOutcome: (InseminationRecord, InseminationResult, String, String, Long) -> Unit,
-    onUpdatePregnancy: (PregnancyRecord, Long, PregnancyStatus, String, String) -> Unit,
+    onUpdatePregnancy: (PregnancyRecord, Long, PregnancyStatus, String, String, String, String) -> Unit,
     onCompleteCalving: (CalvingRecord, CalvingStatus, CalvingType, Long, CalfSex, Double, String) -> Unit,
     onDeleteInsemination: (String) -> Unit,
     onDeletePregnancy: (String) -> Unit,
@@ -225,6 +233,7 @@ fun ReproduccionScreen(
                 1 -> PregnanciesTab(
                     state = pregnanciesState,
                     inseminations = (inseminationsState as? UiState.Success)?.data.orEmpty(),
+                    allAnimals = animals,
                     females = females,
                     displayMode = displayMode,
                     isSaving = isSaving,
@@ -363,9 +372,10 @@ private fun InseminationsTab(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         InseminationResultBadge(item.resultado)
-                                        if (item.toroRaza.isNotBlank()) {
+                                        val bullDisplay = resolveBullDisplayWithPurity(item.toroRaza, item.toroPureza)
+                                        if (bullDisplay.isNotBlank()) {
                                             StatusBadge(
-                                                label = "Toro: ${item.toroRaza}",
+                                                label = "Toro: $bullDisplay",
                                                 textColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                                 backgroundColor = MaterialTheme.colorScheme.secondaryContainer
                                             )
@@ -582,7 +592,7 @@ private fun InseminationsTab(
                                     }
 
                                     Text(
-                                        text = item.toroRaza.ifBlank { "—" },
+                                        text = resolveBullDisplayWithPurity(item.toroRaza, item.toroPureza).ifBlank { "—" },
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 2,
@@ -705,8 +715,12 @@ private fun InseminationsTab(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     InseminationResultBadge(item.resultado)
-                    Text("Fecha de inseminación: ${formatDisplayDate(item.fechaInseminacion)}")
+                    Text("Fecha de servicio: ${formatDisplayDate(item.fechaInseminacion)}")
                     Text("Raza del toro: ${item.toroRaza.ifBlank { "—" }}")
+                    val bullPurityDisp = resolveBullPurityDisplay(item.toroPureza)
+                    if (bullPurityDisp.isNotBlank()) {
+                        Text("Pureza del toro: $bullPurityDisp")
+                    }
                     Text("Tipo de servicio: ${ServiceType.fromRaw(item.tipoServicio).label}")
                     if (item.fechaChequeoPrenez.isNotBlank()) {
                         Text("Próximo celo: ${formatDisplayDate(item.fechaChequeoPrenez)}")
@@ -849,9 +863,12 @@ private fun InseminationsTab(
     }
 
     confirmDialogTarget?.let { target ->
-        var fechaConf by remember { mutableStateOf(todayIsoDate()) }
-        var fechaParto by remember { mutableStateOf(addDaysIso(target.fechaInseminacion, 283)) }
-        var meses by remember { mutableLongStateOf(2L) }
+        var fechaConf by remember(target.id) { mutableStateOf(todayIsoDate()) }
+        var fechaParto by remember(target.id) { mutableStateOf(addDaysIso(target.fechaInseminacion, 283)) }
+        val autoCalc = remember(target.fechaInseminacion, fechaConf) {
+            calculateGestationFromDates(target.fechaInseminacion, fechaConf)
+        }
+        val bullDisplay = resolveBullDisplayWithPurity(target.toroRaza, target.toroPureza)
 
         AlertDialog(
             onDismissRequest = { confirmDialogTarget = null },
@@ -859,17 +876,67 @@ private fun InseminationsTab(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("${formatAnimalLabel(target.vacaArete, target.vacaNombre)} pasará automáticamente al seguimiento de Vacas en Preñez.")
-                    DateFieldWithPicker("Fecha de confirmación", fechaConf, { fechaConf = it })
-                    DateFieldWithPicker("Fecha probable de parto", fechaParto, { fechaParto = it })
-                    Text("Meses de gestación: $meses", style = MaterialTheme.typography.labelLarge)
-                    Row(
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Servicio (${ServiceType.fromRaw(target.tipoServicio).label}): ${formatDisplayDate(target.fechaInseminacion)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (bullDisplay.isNotBlank()) {
+                                Text(
+                                    text = "Toro padre: $bullDisplay",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    DateFieldWithPicker(
+                        label = "Fecha de confirmación",
+                        value = fechaConf,
+                        onValueChange = { fechaConf = it }
+                    )
+                    DateFieldWithPicker(
+                        label = "Fecha probable de parto",
+                        value = fechaParto,
+                        onValueChange = { fechaParto = it }
+                    )
+                    Surface(
+                        color = if (autoCalc != null) StatusPregnancyBg else StatusUrgentBg,
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .testTag("confirm_gestation_auto_summary")
                     ) {
-                        listOf(1L, 2L, 3L, 4L, 5L).forEach { m ->
-                            FilterChip(selected = meses == m, onClick = { meses = m }, label = { Text("${m}m") })
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (autoCalc != null) {
+                                    "Gestación calculada: ${formatGestationSummaryText(autoCalc.months, autoCalc.daysSinceService)}"
+                                } else {
+                                    "Fecha inválida: la confirmación debe ser igual o posterior al servicio."
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (autoCalc != null) StatusPregnancy else StatusUrgent
+                            )
+                            if (autoCalc != null) {
+                                Text(
+                                    text = "Calculado automáticamente desde el servicio",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -877,9 +944,11 @@ private fun InseminationsTab(
             confirmButton = {
                 Button(
                     onClick = {
-                        onConfirmOutcome(target, InseminationResult.POSITIVA, fechaConf, fechaParto, meses)
+                        val months = autoCalc?.months ?: 1L
+                        onConfirmOutcome(target, InseminationResult.POSITIVA, fechaConf, fechaParto, months)
                         confirmDialogTarget = null
-                    }
+                    },
+                    enabled = !isSaving && autoCalc != null
                 ) {
                     Text("Confirmar")
                 }
@@ -895,12 +964,13 @@ private fun InseminationsTab(
 private fun PregnanciesTab(
     state: UiState<List<PregnancyRecord>>,
     inseminations: List<InseminationRecord>,
+    allAnimals: List<Animal> = emptyList(),
     females: List<Animal>,
     displayMode: RecordDisplayMode,
     isSaving: Boolean,
     onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onAdd: () -> Unit,
-    onUpdatePregnancy: (PregnancyRecord, Long, PregnancyStatus, String, String) -> Unit,
+    onUpdatePregnancy: (PregnancyRecord, Long, PregnancyStatus, String, String, String, String) -> Unit,
     onStartCalving: (PregnancyRecord) -> Unit,
     onDelete: (String) -> Unit
 ) {
@@ -997,7 +1067,11 @@ private fun PregnanciesTab(
                             items(filteredList, key = { it.id }) { preg ->
                                 val isActive = preg.estado == PregnancyStatus.ACTIVA.name || preg.estado == PregnancyStatus.PROXIMA_PARTO.name
                                 val daysLeft = daysUntilIso(preg.fechaProbableParto)
-                                val progress = (preg.mesesGestacion.toFloat() / 9f).coerceIn(0.05f, 1f)
+                                val autoMonths = resolvePregnancyGestationMonths(preg, inseminations)
+                                val serviceDate = resolvePregnancyServiceDate(preg, inseminations)
+                                val sirePurity = resolvePregnancySirePurity(preg, inseminations, allAnimals)
+                                val sireDisplay = resolveBullDisplayWithPurity(preg.toroPadre, sirePurity)
+                                val progress = (autoMonths.toFloat() / 9f).coerceIn(0.05f, 1f)
                                 val serviceType = resolvePregnancyServiceType(preg, inseminations)
 
                         Card(
@@ -1019,9 +1093,13 @@ private fun PregnanciesTab(
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold
                                         )
+                                        val subLine = buildList {
+                                            if (serviceDate.isNotBlank()) add("Servicio: ${formatDisplayDate(serviceDate)}")
+                                            add("Conf.: ${formatDisplayDate(preg.fechaConfirmacion)}")
+                                            if (sireDisplay.isNotBlank()) add("Toro: $sireDisplay")
+                                        }.joinToString(" • ")
                                         Text(
-                                            "Confirmada: ${formatDisplayDate(preg.fechaConfirmacion)}" +
-                                                if (preg.toroPadre.isNotBlank()) " • Toro: ${preg.toroPadre}" else "",
+                                            text = subLine,
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1064,7 +1142,7 @@ private fun PregnanciesTab(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text("Gestación: ${preg.mesesGestacion} de 9 meses", style = MaterialTheme.typography.labelLarge)
+                                        Text("Gestación: $autoMonths de 9 meses", style = MaterialTheme.typography.labelLarge)
                                         Text("Parto est.: ${formatDisplayDate(preg.fechaProbableParto)}", style = MaterialTheme.typography.labelMedium)
                                     }
                                     LinearProgressIndicator(
@@ -1149,9 +1227,13 @@ private fun PregnanciesTab(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
+                                            val autoMonths = resolvePregnancyGestationMonths(preg, inseminations)
+                                            val sirePurity = resolvePregnancySirePurity(preg, inseminations, allAnimals)
+                                            val sireDisplay = resolveBullDisplayWithPurity(preg.toroPadre, sirePurity)
                                             val meta = buildList {
-                                                add("${preg.mesesGestacion}/9 meses")
+                                                add("$autoMonths/9 meses")
                                                 serviceType?.let { add(it.label) }
+                                                if (sireDisplay.isNotBlank()) add(sireDisplay)
                                                 add("Parto ${formatShortDate(preg.fechaProbableParto)}")
                                             }.joinToString(" • ")
                                             Text(
@@ -1189,28 +1271,78 @@ private fun PregnanciesTab(
     }
 
     editingPregnancy?.let { preg ->
-        var months by remember { mutableLongStateOf(preg.mesesGestacion) }
-        var status by remember { mutableStateOf(PregnancyStatus.fromRaw(preg.estado)) }
-        var expectedDate by remember { mutableStateOf(preg.fechaProbableParto) }
-        var notes by remember { mutableStateOf(preg.notas) }
+        var serviceDate by remember(preg.id) { mutableStateOf(resolvePregnancyServiceDate(preg, inseminations)) }
+        var confirmationDate by remember(preg.id) { mutableStateOf(preg.fechaConfirmacion) }
+        var status by remember(preg.id) { mutableStateOf(PregnancyStatus.fromRaw(preg.estado)) }
+        var expectedDate by remember(preg.id) { mutableStateOf(preg.fechaProbableParto) }
+        var notes by remember(preg.id) { mutableStateOf(preg.notas) }
+
+        val autoCalc = remember(serviceDate, confirmationDate) {
+            calculateGestationFromDates(serviceDate, confirmationDate)
+        }
+        val resolvedMonths = autoCalc?.months ?: preg.mesesGestacion
+        val hasInvalidOrder = serviceDate.isNotBlank() && confirmationDate.isNotBlank() && autoCalc == null
 
         AlertDialog(
             onDismissRequest = { editingPregnancy = null },
             title = { Text("Avance de gestación • ${formatAnimalLabel(preg.vacaArete, preg.vacaNombre)}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Mes de gestación: $months", style = MaterialTheme.typography.labelLarge)
-                    Row(
+                    DateFieldWithPicker(
+                        label = "Fecha de inseminación o monta",
+                        value = serviceDate,
+                        onValueChange = { newDate ->
+                            serviceDate = newDate
+                            calculateGestationFromDates(newDate, confirmationDate)?.let { calc ->
+                                expectedDate = calc.probableCalvingDateIso
+                                if (calc.months >= 8L && status == PregnancyStatus.ACTIVA) {
+                                    status = PregnancyStatus.PROXIMA_PARTO
+                                }
+                            }
+                        }
+                    )
+                    DateFieldWithPicker(
+                        label = "Fecha de confirmación",
+                        value = confirmationDate,
+                        onValueChange = { newConf ->
+                            confirmationDate = newConf
+                            calculateGestationFromDates(serviceDate, newConf)?.let { calc ->
+                                if (calc.months >= 8L && status == PregnancyStatus.ACTIVA) {
+                                    status = PregnancyStatus.PROXIMA_PARTO
+                                }
+                            }
+                        }
+                    )
+                    Surface(
+                        color = if (hasInvalidOrder) StatusUrgentBg else StatusPregnancyBg,
+                        shape = MaterialTheme.shapes.medium,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            .testTag("edit_gestation_auto_summary")
                     ) {
-                        listOf(2L, 4L, 6L, 8L, 9L).forEach { m ->
-                            FilterChip(selected = months == m, onClick = {
-                                months = m
-                                if (m >= 8L && status == PregnancyStatus.ACTIVA) status = PregnancyStatus.PROXIMA_PARTO
-                            }, label = { Text("${m}m") })
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (hasInvalidOrder) {
+                                    "La fecha de confirmación debe ser igual o posterior a la de servicio."
+                                } else {
+                                    "Gestación calculada: ${formatGestationSummaryText(resolvedMonths, autoCalc?.daysSinceService)}"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (hasInvalidOrder) StatusUrgent else StatusPregnancy
+                            )
+                            Text(
+                                text = if (autoCalc != null) {
+                                    "Cálculo automático entre fecha de servicio y confirmación"
+                                } else {
+                                    "Indica la fecha de inseminación o monta para recalcular automáticamente"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                     Text("Estado", style = MaterialTheme.typography.labelLarge)
@@ -1230,10 +1362,21 @@ private fun PregnanciesTab(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    onUpdatePregnancy(preg, months, status, expectedDate, notes)
-                    editingPregnancy = null
-                }) { Text("Guardar") }
+                Button(
+                    onClick = {
+                        onUpdatePregnancy(
+                            preg,
+                            resolvedMonths,
+                            status,
+                            expectedDate,
+                            notes,
+                            serviceDate.trim(),
+                            confirmationDate.trim()
+                        )
+                        editingPregnancy = null
+                    },
+                    enabled = !isSaving && !hasInvalidOrder
+                ) { Text("Guardar") }
             },
             dismissButton = {
                 TextButton(onClick = { editingPregnancy = null }) { Text("Cancelar") }
@@ -1521,6 +1664,7 @@ private fun CalvingsTab(
 @Composable
 fun InseminationFormSheet(
     females: List<Animal>,
+    bulls: List<Animal> = emptyList(),
     preselectedCow: Animal? = null,
     isSaving: Boolean,
     onDismiss: () -> Unit,
@@ -1538,6 +1682,7 @@ fun InseminationFormSheet(
     var fecha by remember { mutableStateOf(todayIsoDate()) }
     var tipoServicio by remember { mutableStateOf(ServiceType.ARTIFICIAL) }
     var toroRaza by remember { mutableStateOf("") }
+    var toroPureza by remember { mutableStateOf("") }
     var codigoPajilla by remember { mutableStateOf("") }
     var inseminador by remember { mutableStateOf("") }
     var fechaProximoCelo by remember { mutableStateOf(addDaysIso(todayIsoDate(), 21)) }
@@ -1589,6 +1734,36 @@ fun InseminationFormSheet(
                 onSelect = { tipoServicio = it }
             )
 
+            if (bulls.isNotEmpty()) {
+                Text(
+                    text = "Toro padre del hato (opcional)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    bulls.forEach { bull ->
+                        val bullLabel = formatAnimalLabel(bull.arete, bull.nombre)
+                        val isSelected = toroRaza.equals(bullLabel, ignoreCase = true)
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                toroRaza = bullLabel
+                                if (bull.nivelPureza.isNotBlank()) {
+                                    toroPureza = bull.nivelPureza
+                                }
+                            },
+                            label = { Text(resolveBullDisplayWithPurity(bullLabel, bull.nivelPureza)) },
+                            modifier = Modifier.testTag("insem_herd_bull_${bull.id}")
+                        )
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = toroRaza,
                 onValueChange = { if (it.length <= 80) toroRaza = it },
@@ -1597,6 +1772,25 @@ fun InseminationFormSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("insemination_bull_input")
             )
+
+            Text("Nivel de pureza del toro padre (opcional)", style = MaterialTheme.typography.labelLarge)
+            val selectedBullPurity = BullPurityLevel.fromRaw(toroPureza)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BullPurityLevel.entries.forEach { level ->
+                    val isSelected = selectedBullPurity == level
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { toroPureza = if (isSelected) "" else level.name },
+                        label = { Text(level.shortLabel) },
+                        modifier = Modifier.testTag("insem_bull_purity_${level.name}")
+                    )
+                }
+            }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -1616,7 +1810,7 @@ fun InseminationFormSheet(
             }
 
             DateFieldWithPicker(
-                label = "Fecha de inseminación *",
+                label = "Fecha de inseminación o monta *",
                 value = fecha,
                 onValueChange = { newDate ->
                     fecha = newDate
@@ -1631,7 +1825,7 @@ fun InseminationFormSheet(
                 label = "Próximo celo (+21 días)",
                 value = fechaProximoCelo,
                 onValueChange = { fechaProximoCelo = it },
-                supportingText = "Calculado automáticamente 21 días después de la inseminación"
+                supportingText = "Calculado automáticamente 21 días después del servicio"
             )
 
             OutlinedTextField(
@@ -1650,7 +1844,7 @@ fun InseminationFormSheet(
                     when {
                         cow == null -> errorMsg = "Selecciona una vaca o novilla."
                         toroRaza.isBlank() -> errorMsg = "Indica el toro o raza."
-                        fecha.isBlank() -> errorMsg = "Indica la fecha de inseminación."
+                        fecha.isBlank() -> errorMsg = "Indica la fecha de inseminación o monta."
                         else -> {
                             errorMsg = null
                             onSave(
@@ -1661,6 +1855,7 @@ fun InseminationFormSheet(
                                     fechaInseminacion = fecha.trim(),
                                     tipoServicio = tipoServicio.name,
                                     toroRaza = toroRaza.trim(),
+                                    toroPureza = toroPureza.trim(),
                                     codigoPajilla = codigoPajilla.trim(),
                                     inseminador = inseminador.trim(),
                                     fechaChequeoPrenez = fechaProximoCelo.trim(),
@@ -1689,6 +1884,7 @@ fun InseminationFormSheet(
 @Composable
 fun PregnancyFormSheet(
     females: List<Animal>,
+    bulls: List<Animal> = emptyList(),
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSave: (PregnancyRecord) -> Unit
@@ -1696,10 +1892,19 @@ fun PregnancyFormSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedCow by remember { mutableStateOf(females.firstOrNull()) }
     var tipoServicio by remember { mutableStateOf(ServiceType.ARTIFICIAL) }
+    var fechaInseminacion by remember { mutableStateOf(addDaysIso(todayIsoDate(), -60)) }
     var fechaConf by remember { mutableStateOf(todayIsoDate()) }
-    var meses by remember { mutableLongStateOf(3L) }
-    var fechaParto by remember { mutableStateOf(addDaysIso(todayIsoDate(), 190)) }
+    val gestationCalc = remember(fechaInseminacion, fechaConf) {
+        calculateGestationFromDates(fechaInseminacion, fechaConf)
+    }
+    var fechaParto by remember {
+        mutableStateOf(
+            calculateGestationFromDates(addDaysIso(todayIsoDate(), -60), todayIsoDate())
+                ?.probableCalvingDateIso ?: addDaysIso(todayIsoDate(), 223)
+        )
+    }
     var toroPadre by remember { mutableStateOf("") }
+    var toroPureza by remember { mutableStateOf("") }
     var notas by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -1730,28 +1935,97 @@ fun PregnancyFormSheet(
                 onSelect = { tipoServicio = it }
             )
 
-            Text("Meses de gestación actuales: $meses", style = MaterialTheme.typography.labelLarge)
-            Row(
+            DateFieldWithPicker(
+                label = "Fecha de inseminación o monta *",
+                value = fechaInseminacion,
+                onValueChange = { newDate ->
+                    fechaInseminacion = newDate
+                    calculateGestationFromDates(newDate, fechaConf)?.let { calc ->
+                        fechaParto = calc.probableCalvingDateIso
+                    }
+                },
+                modifier = Modifier.testTag("pregnancy_service_date_input")
+            )
+
+            DateFieldWithPicker(
+                label = "Fecha de confirmación *",
+                value = fechaConf,
+                onValueChange = { newConf ->
+                    fechaConf = newConf
+                    calculateGestationFromDates(fechaInseminacion, newConf)?.let { calc ->
+                        fechaParto = calc.probableCalvingDateIso
+                    }
+                },
+                modifier = Modifier.testTag("pregnancy_confirm_date_input")
+            )
+
+            Surface(
+                color = if (gestationCalc != null) StatusPregnancyBg else StatusUrgentBg,
+                shape = MaterialTheme.shapes.medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .testTag("new_pregnancy_gestation_auto_summary")
             ) {
-                listOf(1L, 3L, 5L, 7L, 8L, 9L).forEach { m ->
-                    FilterChip(
-                        selected = meses == m,
-                        onClick = {
-                            meses = m
-                            val remainingDays = ((9 - m) * 30).toInt().coerceAtLeast(10)
-                            fechaParto = addDaysIso(todayIsoDate(), remainingDays)
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = if (gestationCalc != null) {
+                            "Gestación calculada: ${formatGestationSummaryText(gestationCalc.months, gestationCalc.daysSinceService)}"
+                        } else {
+                            "Fechas inválidas: la confirmación debe ser igual o posterior al servicio."
                         },
-                        label = { Text("${m}m") }
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (gestationCalc != null) StatusPregnancy else StatusUrgent
                     )
+                    if (gestationCalc != null) {
+                        Text(
+                            text = "Calculado automáticamente desde fecha de servicio y confirmación",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
 
-            DateFieldWithPicker("Fecha de confirmación *", fechaConf, { fechaConf = it })
-            DateFieldWithPicker("Fecha probable de parto *", fechaParto, { fechaParto = it })
+            DateFieldWithPicker(
+                label = "Fecha probable de parto *",
+                value = fechaParto,
+                onValueChange = { fechaParto = it },
+                supportingText = "Calculada automáticamente (+283 días desde el servicio)"
+            )
+
+            if (bulls.isNotEmpty()) {
+                Text(
+                    text = "Toro padre del hato (opcional)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    bulls.forEach { bull ->
+                        val bullLabel = formatAnimalLabel(bull.arete, bull.nombre)
+                        val isSelected = toroPadre.equals(bullLabel, ignoreCase = true)
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                toroPadre = bullLabel
+                                if (bull.nivelPureza.isNotBlank()) {
+                                    toroPureza = bull.nivelPureza
+                                }
+                            },
+                            label = { Text(resolveBullDisplayWithPurity(bullLabel, bull.nivelPureza)) },
+                            modifier = Modifier.testTag("preg_herd_bull_${bull.id}")
+                        )
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = toroPadre,
@@ -1760,6 +2034,26 @@ fun PregnancyFormSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            Text("Nivel de pureza del toro padre (opcional)", style = MaterialTheme.typography.labelLarge)
+            val selectedBullPurity = BullPurityLevel.fromRaw(toroPureza)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BullPurityLevel.entries.forEach { level ->
+                    val isSelected = selectedBullPurity == level
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { toroPureza = if (isSelected) "" else level.name },
+                        label = { Text(level.shortLabel) },
+                        modifier = Modifier.testTag("preg_bull_purity_${level.name}")
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = notas,
                 onValueChange = { if (it.length <= 300) notas = it },
@@ -1773,20 +2067,27 @@ fun PregnancyFormSheet(
             Button(
                 onClick = {
                     val cow = selectedCow
+                    val calc = gestationCalc
                     when {
                         cow == null -> errorMsg = "Selecciona una vaca."
-                        fechaConf.isBlank() || fechaParto.isBlank() -> errorMsg = "Completa las fechas."
+                        fechaInseminacion.isBlank() || fechaConf.isBlank() || fechaParto.isBlank() ->
+                            errorMsg = "Completa las fechas de servicio, confirmación y parto."
+                        calc == null ->
+                            errorMsg = "La fecha de confirmación debe ser igual o posterior a la de inseminación o monta."
                         else -> {
                             errorMsg = null
+                            val meses = calc.months
                             val status = if (meses >= 8L) PregnancyStatus.PROXIMA_PARTO else PregnancyStatus.ACTIVA
                             onSave(
                                 PregnancyRecord(
                                     vacaId = cow.id,
                                     vacaArete = cow.arete,
                                     vacaNombre = cow.nombre,
+                                    fechaInseminacion = fechaInseminacion.trim(),
                                     fechaConfirmacion = fechaConf.trim(),
                                     fechaProbableParto = fechaParto.trim(),
                                     toroPadre = toroPadre.trim(),
+                                    toroPureza = toroPureza.trim(),
                                     tipoServicio = tipoServicio.name,
                                     mesesGestacion = meses,
                                     estado = status.name,

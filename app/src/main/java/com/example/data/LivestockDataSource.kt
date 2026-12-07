@@ -46,7 +46,9 @@ interface LivestockDataSource {
         newMonths: Long,
         newStatus: PregnancyStatus,
         newExpectedDate: String,
-        newNotes: String
+        newNotes: String,
+        newServiceDate: String = pregnancy.fechaInseminacion,
+        newConfirmationDate: String = pregnancy.fechaConfirmacion
     ): Result<Unit>
     suspend fun deletePregnancy(pregnancyId: String): Result<Unit>
 

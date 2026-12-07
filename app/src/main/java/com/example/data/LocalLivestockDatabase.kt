@@ -29,6 +29,7 @@ import com.example.model.ReproductiveStatus
 import com.example.model.ServiceType
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
+import com.example.model.calculateGestationFromDates
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -57,8 +58,11 @@ data class LocalAnimalEntity(
     val numeroPartos: Long = 0L,
     val madreId: String = "",
     val madreNombre: String = "",
+    val madrePureza: String = "",
     val padreId: String = "",
     val padreNombre: String = "",
+    val nivelPureza: String = "",
+    val padrePureza: String = "",
     val notas: String,
     val updatedAtMillis: Long
 )
@@ -101,6 +105,7 @@ data class LocalInseminationEntity(
     val fechaInseminacion: String,
     val tipoServicio: String,
     val toroRaza: String,
+    val toroPureza: String = "",
     val codigoPajilla: String,
     val inseminador: String,
     val fechaChequeoPrenez: String,
@@ -117,9 +122,11 @@ data class LocalPregnancyEntity(
     val vacaNombre: String,
     val inseminationId: String,
     val tipoServicio: String = "",
+    val fechaInseminacion: String = "",
     val fechaConfirmacion: String,
     val fechaProbableParto: String,
     val toroPadre: String,
+    val toroPureza: String = "",
     val mesesGestacion: Long,
     val estado: String,
     val notas: String,
@@ -230,8 +237,16 @@ interface LocalGanadoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPregnancy(entity: LocalPregnancyEntity)
 
-    @Query("UPDATE local_pregnancies SET mesesGestacion = :meses, estado = :estado, fechaProbableParto = :fechaParto, notas = :notas WHERE id = :id")
-    suspend fun updatePregnancy(id: String, meses: Long, estado: String, fechaParto: String, notas: String)
+    @Query("UPDATE local_pregnancies SET mesesGestacion = :meses, estado = :estado, fechaProbableParto = :fechaParto, notas = :notas, fechaInseminacion = :fechaInsem, fechaConfirmacion = :fechaConf WHERE id = :id")
+    suspend fun updatePregnancy(
+        id: String,
+        meses: Long,
+        estado: String,
+        fechaParto: String,
+        notas: String,
+        fechaInsem: String,
+        fechaConf: String
+    )
 
     @Query("UPDATE local_pregnancies SET estado = :estado WHERE id = :id")
     suspend fun updatePregnancyStatus(id: String, estado: String)
@@ -384,7 +399,7 @@ interface LocalGanadoDao {
         LocalPregnancyEntity::class,
         LocalCalvingEntity::class
     ],
-    version = 5,
+    version = 7,
     exportSchema = false
 )
 abstract class LocalLivestockDatabase : RoomDatabase() {
@@ -422,13 +437,36 @@ abstract class LocalLivestockDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN nivelPureza TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN padrePureza TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_inseminations ADD COLUMN toroPureza TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_pregnancies ADD COLUMN fechaInseminacion TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_pregnancies ADD COLUMN toroPureza TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN madrePureza TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getInstance(context: Context): LocalLivestockDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     LocalLivestockDatabase::class.java,
                     "ganadopro_local.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
+                ).addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7
+                ).build().also { INSTANCE = it }
             }
         }
     }
@@ -494,6 +532,9 @@ class LocalLivestockRepository(
         }
         val safeMadreId = animal.madreId.trim().take(128).takeIf { it != id }.orEmpty()
         val safePadreId = animal.padreId.trim().take(128).takeIf { it != id }.orEmpty()
+        val safeNivelPureza = animal.nivelPureza.trim().take(50)
+        val safeMadrePureza = animal.madrePureza.trim().take(50)
+        val safePadrePureza = animal.padrePureza.trim().take(50)
         val entity = LocalAnimalEntity(
             id = id,
             arete = animal.arete.trim().take(30),
@@ -513,8 +554,11 @@ class LocalLivestockRepository(
             numeroPartos = resolvedPartos,
             madreId = safeMadreId,
             madreNombre = animal.madreNombre.trim().take(80),
+            madrePureza = safeMadrePureza,
             padreId = safePadreId,
             padreNombre = animal.padreNombre.trim().take(80),
+            nivelPureza = safeNivelPureza,
+            padrePureza = safePadrePureza,
             notas = animal.notas.trim().take(500),
             updatedAtMillis = System.currentTimeMillis()
         )
@@ -585,6 +629,7 @@ class LocalLivestockRepository(
                 fechaInseminacion = record.fechaInseminacion.trim().take(20),
                 tipoServicio = ServiceType.fromRaw(record.tipoServicio).name,
                 toroRaza = record.toroRaza.trim().take(80),
+                toroPureza = record.toroPureza.trim().take(50),
                 codigoPajilla = record.codigoPajilla.trim().take(40),
                 inseminador = record.inseminador.trim().take(60),
                 fechaChequeoPrenez = record.fechaChequeoPrenez.trim().take(20),
@@ -604,7 +649,10 @@ class LocalLivestockRepository(
         mesesGestacion: Long
     ): Result<Unit> = runSafely {
         if (newResult == InseminationResult.POSITIVA) {
-            val pregStatus = if (mesesGestacion >= 8L) {
+            val autoCalc = calculateGestationFromDates(record.fechaInseminacion, fechaConfirmacion)
+            val resolvedMonths = (autoCalc?.months ?: mesesGestacion).coerceIn(1L, 10L)
+            val resolvedExpected = fechaProbableParto.trim().ifBlank { autoCalc?.probableCalvingDateIso.orEmpty() }.take(20)
+            val pregStatus = if (resolvedMonths >= 8L) {
                 PregnancyStatus.PROXIMA_PARTO.name
             } else {
                 PregnancyStatus.ACTIVA.name
@@ -618,10 +666,12 @@ class LocalLivestockRepository(
                     vacaNombre = record.vacaNombre,
                     inseminationId = record.id,
                     tipoServicio = ServiceType.fromRaw(record.tipoServicio).name,
+                    fechaInseminacion = record.fechaInseminacion.trim().take(20),
                     fechaConfirmacion = fechaConfirmacion.trim().take(20),
-                    fechaProbableParto = fechaProbableParto.trim().take(20),
+                    fechaProbableParto = resolvedExpected,
                     toroPadre = record.toroRaza.trim().take(80),
-                    mesesGestacion = mesesGestacion.coerceIn(1L, 10L),
+                    toroPureza = record.toroPureza.trim().take(50),
+                    mesesGestacion = resolvedMonths,
                     estado = pregStatus,
                     notas = "Confirmada desde servicio (${record.fechaInseminacion})",
                     createdAtMillis = System.currentTimeMillis()
@@ -644,6 +694,9 @@ class LocalLivestockRepository(
     }
 
     override suspend fun addPregnancy(record: PregnancyRecord): Result<Unit> = runSafely {
+        val autoCalc = calculateGestationFromDates(record.fechaInseminacion, record.fechaConfirmacion)
+        val resolvedMonths = (autoCalc?.months ?: record.mesesGestacion).coerceIn(1L, 10L)
+        val resolvedExpected = record.fechaProbableParto.trim().ifBlank { autoCalc?.probableCalvingDateIso.orEmpty() }.take(20)
         dao.insertPregnancyAndSyncCow(
             LocalPregnancyEntity(
                 id = record.id.ifBlank { newLocalId() },
@@ -652,10 +705,12 @@ class LocalLivestockRepository(
                 vacaNombre = record.vacaNombre.trim().take(60),
                 inseminationId = record.inseminationId.trim().take(128),
                 tipoServicio = record.tipoServicio.trim().take(40).ifBlank { ServiceType.ARTIFICIAL.name },
+                fechaInseminacion = record.fechaInseminacion.trim().take(20),
                 fechaConfirmacion = record.fechaConfirmacion.trim().take(20),
-                fechaProbableParto = record.fechaProbableParto.trim().take(20),
+                fechaProbableParto = resolvedExpected,
                 toroPadre = record.toroPadre.trim().take(80),
-                mesesGestacion = record.mesesGestacion.coerceIn(1L, 10L),
+                toroPureza = record.toroPureza.trim().take(50),
+                mesesGestacion = resolvedMonths,
                 estado = PregnancyStatus.fromRaw(record.estado).name,
                 notas = record.notas.trim().take(300),
                 createdAtMillis = System.currentTimeMillis()
@@ -668,14 +723,22 @@ class LocalLivestockRepository(
         newMonths: Long,
         newStatus: PregnancyStatus,
         newExpectedDate: String,
-        newNotes: String
+        newNotes: String,
+        newServiceDate: String,
+        newConfirmationDate: String
     ): Result<Unit> = runSafely {
+        val safeServiceDate = newServiceDate.trim().take(20)
+        val safeConfDate = newConfirmationDate.trim().take(20)
+        val autoCalc = calculateGestationFromDates(safeServiceDate, safeConfDate)
+        val resolvedMonths = (autoCalc?.months ?: newMonths).coerceIn(1L, 10L)
         dao.updatePregnancy(
             id = pregnancy.id,
-            meses = newMonths.coerceIn(1L, 10L),
+            meses = resolvedMonths,
             estado = newStatus.name,
             fechaParto = newExpectedDate.trim().take(20),
-            notas = newNotes.trim().take(300)
+            notas = newNotes.trim().take(300),
+            fechaInsem = safeServiceDate,
+            fechaConf = safeConfDate
         )
         val cowRepro = when (newStatus) {
             PregnancyStatus.ACTIVA, PregnancyStatus.PROXIMA_PARTO -> ReproductiveStatus.PRENADA.name
@@ -797,8 +860,11 @@ class LocalLivestockRepository(
                     numeroPartos = a.numeroPartos.coerceIn(0L, 50L),
                     madreId = a.madreId.trim().take(128),
                     madreNombre = a.madreNombre.trim().take(80),
+                    madrePureza = a.madrePureza.trim().take(50),
                     padreId = a.padreId.trim().take(128),
                     padreNombre = a.padreNombre.trim().take(80),
+                    nivelPureza = a.nivelPureza.trim().take(50),
+                    padrePureza = a.padrePureza.trim().take(50),
                     notas = a.notas.trim().take(500),
                     updatedAtMillis = now
                 )
@@ -841,6 +907,7 @@ class LocalLivestockRepository(
                     fechaInseminacion = ins.fechaInseminacion.trim().take(20),
                     tipoServicio = ServiceType.fromRaw(ins.tipoServicio).name,
                     toroRaza = ins.toroRaza.trim().take(80),
+                    toroPureza = ins.toroPureza.trim().take(50),
                     codigoPajilla = ins.codigoPajilla.trim().take(40),
                     inseminador = ins.inseminador.trim().take(60),
                     fechaChequeoPrenez = ins.fechaChequeoPrenez.trim().take(20),
@@ -857,9 +924,11 @@ class LocalLivestockRepository(
                     vacaNombre = p.vacaNombre.trim().take(60),
                     inseminationId = p.inseminationId.trim().take(128),
                     tipoServicio = p.tipoServicio.trim().take(40),
+                    fechaInseminacion = p.fechaInseminacion.trim().take(20),
                     fechaConfirmacion = p.fechaConfirmacion.trim().take(20),
                     fechaProbableParto = p.fechaProbableParto.trim().take(20),
                     toroPadre = p.toroPadre.trim().take(80),
+                    toroPureza = p.toroPureza.trim().take(50),
                     mesesGestacion = p.mesesGestacion.coerceIn(1L, 10L),
                     estado = PregnancyStatus.fromRaw(p.estado).name,
                     notas = p.notas.trim().take(300),
@@ -920,8 +989,11 @@ private fun LocalAnimalEntity.toDomain() = Animal(
     numeroPartos = numeroPartos,
     madreId = madreId,
     madreNombre = madreNombre,
+    madrePureza = madrePureza,
     padreId = padreId,
     padreNombre = padreNombre,
+    nivelPureza = nivelPureza,
+    padrePureza = padrePureza,
     notas = notas
 )
 
@@ -958,6 +1030,7 @@ private fun LocalInseminationEntity.toDomain() = InseminationRecord(
     fechaInseminacion = fechaInseminacion,
     tipoServicio = tipoServicio,
     toroRaza = toroRaza,
+    toroPureza = toroPureza,
     codigoPajilla = codigoPajilla,
     inseminador = inseminador,
     fechaChequeoPrenez = fechaChequeoPrenez,
@@ -972,9 +1045,11 @@ private fun LocalPregnancyEntity.toDomain() = PregnancyRecord(
     vacaNombre = vacaNombre,
     inseminationId = inseminationId,
     tipoServicio = tipoServicio,
+    fechaInseminacion = fechaInseminacion,
     fechaConfirmacion = fechaConfirmacion,
     fechaProbableParto = fechaProbableParto,
     toroPadre = toroPadre,
+    toroPureza = toroPureza,
     mesesGestacion = mesesGestacion,
     estado = estado,
     notas = notas

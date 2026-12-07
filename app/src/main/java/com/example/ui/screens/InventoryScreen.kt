@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.example.model.Animal
 import com.example.model.AnimalCategory
 import com.example.model.AnimalSex
+import com.example.model.BullPurityLevel
 import com.example.model.CalvingRecord
 import com.example.model.EngordeClassification
 import com.example.model.HealthStatus
@@ -83,6 +84,9 @@ import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.example.model.buildAnimalDetailedReport
 import com.example.model.formatAnimalLabel
+import com.example.model.resolveBullPurityDisplay
+import com.example.model.resolveDamPurity
+import com.example.model.resolveSirePurity
 import com.example.ui.components.AnimalDetailedReportSection
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
@@ -363,8 +367,14 @@ private fun AnimalInventoryCard(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
+                        val purityShort = resolveBullPurityDisplay(animal.nivelPureza)
+                        val cardSub = listOfNotNull(
+                            category.label,
+                            animal.raza.takeIf { it.isNotBlank() },
+                            purityShort.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
                         Text(
-                            text = "${category.label} • ${animal.raza}",
+                            text = cardSub,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -449,6 +459,8 @@ private fun AnimalInventoryListRow(
                         add(EngordeClassification.fromRaw(animal.clasificacionEngorde).label)
                     }
                     if (animal.raza.isNotBlank()) add(animal.raza)
+                    val purityShort = resolveBullPurityDisplay(animal.nivelPureza)
+                    if (purityShort.isNotBlank()) add(purityShort)
                     if (animal.sexo == AnimalSex.HEMBRA.name &&
                         category != AnimalCategory.ENGORDE &&
                         animal.estadoReproductivo != ReproductiveStatus.NO_APLICA.name
@@ -598,17 +610,29 @@ private fun AnimalDetailSheet(
                     if (animal.fechaProbableParto.isNotBlank()) {
                         DetailLine("Parto probable", formatDisplayDate(animal.fechaProbableParto))
                     }
+                    val animalPurityDisp = resolveBullPurityDisplay(animal.nivelPureza)
+                    if (animalPurityDisp.isNotBlank()) {
+                        DetailLine("Nivel de pureza", animalPurityDisp)
+                    }
                     val madreDisplay = animal.madreId.takeIf { it.isNotBlank() }?.let { id ->
                         allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
                     } ?: animal.madreNombre
+                    val damPurityDisp = resolveBullPurityDisplay(resolveDamPurity(animal, allAnimals))
                     val padreDisplay = animal.padreId.takeIf { it.isNotBlank() }?.let { id ->
                         allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
                     } ?: animal.padreNombre
+                    val sirePurityDisp = resolveBullPurityDisplay(resolveSirePurity(animal, allAnimals))
                     if (madreDisplay.isNotBlank()) {
                         DetailLine("Madre", madreDisplay)
                     }
+                    if (damPurityDisp.isNotBlank()) {
+                        DetailLine("Pureza madre", damPurityDisp)
+                    }
                     if (padreDisplay.isNotBlank()) {
                         DetailLine("Padre", padreDisplay)
+                    }
+                    if (sirePurityDisp.isNotBlank()) {
+                        DetailLine("Pureza padre", sirePurityDisp)
                     }
                     if (animal.notas.isNotBlank()) {
                         DetailLine("Notas", animal.notas)
@@ -752,6 +776,7 @@ fun AnimalFormSheet(
             } else "0"
         )
     }
+    var nivelPureza by remember(initialAnimal) { mutableStateOf(initialAnimal?.nivelPureza.orEmpty()) }
     var madreId by remember(initialAnimal) { mutableStateOf(initialAnimal?.madreId.orEmpty()) }
     var madreNombre by remember(initialAnimal) {
         val resolved = initialAnimal?.madreId?.takeIf { it.isNotBlank() }?.let { id ->
@@ -759,6 +784,7 @@ fun AnimalFormSheet(
         } ?: initialAnimal?.madreNombre.orEmpty()
         mutableStateOf(resolved)
     }
+    var madrePureza by remember(initialAnimal) { mutableStateOf(initialAnimal?.madrePureza.orEmpty()) }
     var padreId by remember(initialAnimal) { mutableStateOf(initialAnimal?.padreId.orEmpty()) }
     var padreNombre by remember(initialAnimal) {
         val resolved = initialAnimal?.padreId?.takeIf { it.isNotBlank() }?.let { id ->
@@ -766,6 +792,7 @@ fun AnimalFormSheet(
         } ?: initialAnimal?.padreNombre.orEmpty()
         mutableStateOf(resolved)
     }
+    var padrePureza by remember(initialAnimal) { mutableStateOf(initialAnimal?.padrePureza.orEmpty()) }
     var notas by remember { mutableStateOf(initialAnimal?.notas ?: "") }
     var validationError by remember { mutableStateOf<String?>(null) }
 
@@ -859,6 +886,60 @@ fun AnimalFormSheet(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("animal_raza_input")
             )
+
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val selectedPurityEnum = BullPurityLevel.fromRaw(nivelPureza)
+                    val purityTitle = if (sexo == AnimalSex.MACHO) {
+                        "Nivel de pureza del toro (opcional)"
+                    } else {
+                        "Nivel de pureza de la vaca / ejemplar (opcional)"
+                    }
+                    Text(
+                        text = purityTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        BullPurityLevel.entries.forEach { level ->
+                            val isSelected = selectedPurityEnum == level
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = {
+                                    nivelPureza = if (isSelected) "" else level.name
+                                },
+                                label = { Text(level.shortLabel) },
+                                modifier = Modifier.testTag("animal_purity_chip_${level.name}")
+                            )
+                        }
+                    }
+                    if (nivelPureza.isNotBlank()) {
+                        Text(
+                            text = "Pureza seleccionada: ${BullPurityLevel.fromRaw(nivelPureza)?.label ?: nivelPureza} (se usará en el árbol genealógico)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = "Indica el porcentaje racial para calcular la pureza heredada en el árbol genealógico.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
 
             if (categoria == AnimalCategory.ENGORDE) {
                 Surface(
@@ -1030,6 +1111,7 @@ fun AnimalFormSheet(
                         onSelectCandidate = { selected ->
                             madreId = selected.id
                             madreNombre = formatAnimalLabel(selected.arete, selected.nombre)
+                            madrePureza = selected.nivelPureza
                         },
                         onCustomTextChange = { text ->
                             madreNombre = text.take(80)
@@ -1038,8 +1120,43 @@ fun AnimalFormSheet(
                         onClear = {
                             madreId = ""
                             madreNombre = ""
+                            madrePureza = ""
                         }
                     )
+                    val linkedMother = remember(madreId, allAnimals) {
+                        madreId.takeIf { it.isNotBlank() }?.let { id -> allAnimals.firstOrNull { it.id == id } }
+                    }
+                    if (linkedMother != null && linkedMother.nivelPureza.isNotBlank()) {
+                        Text(
+                            text = "Pureza de madre en hato: ${BullPurityLevel.fromRaw(linkedMother.nivelPureza)?.label ?: linkedMother.nivelPureza}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else if (linkedMother == null && madreNombre.isNotBlank()) {
+                        Text(
+                            text = "Pureza de madre externa (opcional)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val selectedDamPurity = BullPurityLevel.fromRaw(madrePureza)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BullPurityLevel.entries.forEach { level ->
+                                val isSelected = selectedDamPurity == level
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { madrePureza = if (isSelected) "" else level.name },
+                                    label = { Text(level.shortLabel) },
+                                    modifier = Modifier.testTag("madre_purity_chip_${level.name}")
+                                )
+                            }
+                        }
+                    }
+
                     ParentLineageField(
                         label = "Padre (Toro / Pajilla)",
                         placeholder = "Seleccionar del hato o escribir nombre/pajilla",
@@ -1050,6 +1167,7 @@ fun AnimalFormSheet(
                         onSelectCandidate = { selected ->
                             padreId = selected.id
                             padreNombre = formatAnimalLabel(selected.arete, selected.nombre)
+                            padrePureza = selected.nivelPureza
                         },
                         onCustomTextChange = { text ->
                             padreNombre = text.take(80)
@@ -1058,8 +1176,42 @@ fun AnimalFormSheet(
                         onClear = {
                             padreId = ""
                             padreNombre = ""
+                            padrePureza = ""
                         }
                     )
+                    val linkedFather = remember(padreId, allAnimals) {
+                        padreId.takeIf { it.isNotBlank() }?.let { id -> allAnimals.firstOrNull { it.id == id } }
+                    }
+                    if (linkedFather != null && linkedFather.nivelPureza.isNotBlank()) {
+                        Text(
+                            text = "Pureza de toro padre en hato: ${BullPurityLevel.fromRaw(linkedFather.nivelPureza)?.label ?: linkedFather.nivelPureza}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else if (linkedFather == null && padreNombre.isNotBlank()) {
+                        Text(
+                            text = "Pureza de toro padre externo / pajilla (opcional)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        val selectedSirePurity = BullPurityLevel.fromRaw(padrePureza)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BullPurityLevel.entries.forEach { level ->
+                                val isSelected = selectedSirePurity == level
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { padrePureza = if (isSelected) "" else level.name },
+                                    label = { Text(level.shortLabel) },
+                                    modifier = Modifier.testTag("padre_purity_chip_${level.name}")
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1100,6 +1252,8 @@ fun AnimalFormSheet(
                             validationError = null
                             val cleanIdentificador = identificador.trim()
                             val selfId = initialAnimal?.id.orEmpty()
+                            val cleanMadreId = madreId.takeIf { it.isNotBlank() && it != selfId }.orEmpty()
+                            val cleanPadreId = padreId.takeIf { it.isNotBlank() && it != selfId }.orEmpty()
                             val updated = (initialAnimal ?: Animal()).copy(
                                 arete = cleanIdentificador.take(30),
                                 nombre = cleanIdentificador.take(60),
@@ -1109,6 +1263,7 @@ fun AnimalFormSheet(
                                 } else "",
                                 raza = raza.trim(),
                                 sexo = sexo.name,
+                                nivelPureza = nivelPureza.trim().take(50),
                                 fechaRegistro = if (categoria == AnimalCategory.ENGORDE) fechaRegistro.trim().take(20) else "",
                                 fechaNacimiento = fechaNacimiento.trim().take(20),
                                 lote = "",
@@ -1125,10 +1280,12 @@ fun AnimalFormSheet(
                                     initialAnimal?.fechaUltimoPeso ?: ""
                                 },
                                 numeroPartos = partosParsed,
-                                madreId = madreId.takeIf { it.isNotBlank() && it != selfId }.orEmpty(),
+                                madreId = cleanMadreId,
                                 madreNombre = madreNombre.trim().take(80),
-                                padreId = padreId.takeIf { it.isNotBlank() && it != selfId }.orEmpty(),
+                                madrePureza = if (cleanMadreId.isBlank() && madreNombre.isNotBlank()) madrePureza.trim().take(50) else "",
+                                padreId = cleanPadreId,
                                 padreNombre = padreNombre.trim().take(80),
+                                padrePureza = if (cleanPadreId.isBlank() && padreNombre.isNotBlank()) padrePureza.trim().take(50) else "",
                                 notas = notas.trim()
                             )
                             onSave(updated)

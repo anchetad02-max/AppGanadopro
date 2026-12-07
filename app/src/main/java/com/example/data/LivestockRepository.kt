@@ -19,6 +19,7 @@ import com.example.model.ReproductiveStatus
 import com.example.model.ServiceType
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
+import com.example.model.calculateGestationFromDates
 import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -189,8 +190,11 @@ class LivestockRepository(
             }
             val safeMadreId = animal.madreId.trim().take(128).takeIf { it != docRef.id }.orEmpty()
             val safeMadreNombre = animal.madreNombre.trim().take(80)
+            val safeMadrePureza = animal.madrePureza.trim().take(50)
             val safePadreId = animal.padreId.trim().take(128).takeIf { it != docRef.id }.orEmpty()
             val safePadreNombre = animal.padreNombre.trim().take(80)
+            val safeNivelPureza = animal.nivelPureza.trim().take(50)
+            val safePadrePureza = animal.padrePureza.trim().take(50)
 
             if (isNew) {
                 val payload = mapOf(
@@ -211,8 +215,11 @@ class LivestockRepository(
                     "numeroPartos" to numeroPartos,
                     "madreId" to safeMadreId.takeIf { it.isNotEmpty() },
                     "madreNombre" to safeMadreNombre.takeIf { it.isNotEmpty() },
+                    "madrePureza" to safeMadrePureza.takeIf { it.isNotEmpty() },
                     "padreId" to safePadreId.takeIf { it.isNotEmpty() },
                     "padreNombre" to safePadreNombre.takeIf { it.isNotEmpty() },
+                    "nivelPureza" to safeNivelPureza.takeIf { it.isNotEmpty() },
+                    "padrePureza" to safePadrePureza.takeIf { it.isNotEmpty() },
                     "notas" to animal.notas.trim().take(500).takeIf { it.isNotEmpty() },
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -237,8 +244,11 @@ class LivestockRepository(
                     "numeroPartos" to numeroPartos,
                     "madreId" to safeMadreId,
                     "madreNombre" to safeMadreNombre,
+                    "madrePureza" to safeMadrePureza,
                     "padreId" to safePadreId,
                     "padreNombre" to safePadreNombre,
+                    "nivelPureza" to safeNivelPureza,
+                    "padrePureza" to safePadrePureza,
                     "notas" to animal.notas.trim().take(500),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -435,8 +445,11 @@ class LivestockRepository(
             )
 
             if (newResult == InseminationResult.POSITIVA) {
+                val autoCalc = calculateGestationFromDates(record.fechaInseminacion, fechaConfirmacion)
+                val resolvedMonths = (autoCalc?.months ?: mesesGestacion).coerceIn(1L, 10L)
+                val resolvedExpected = fechaProbableParto.trim().ifBlank { autoCalc?.probableCalvingDateIso.orEmpty() }.take(20)
                 val pregRef = db.collection("users").document(uid).collection("pregnancies").document()
-                val pregStatus = if (mesesGestacion >= 8L) {
+                val pregStatus = if (resolvedMonths >= 8L) {
                     PregnancyStatus.PROXIMA_PARTO.name
                 } else {
                     PregnancyStatus.ACTIVA.name
@@ -448,10 +461,12 @@ class LivestockRepository(
                     "vacaNombre" to record.vacaNombre,
                     "inseminationId" to record.id,
                     "tipoServicio" to ServiceType.fromRaw(record.tipoServicio).name,
+                    "fechaInseminacion" to record.fechaInseminacion.trim().take(20).takeIf { it.isNotEmpty() },
                     "fechaConfirmacion" to fechaConfirmacion.trim().take(20),
-                    "fechaProbableParto" to fechaProbableParto.trim().take(20),
+                    "fechaProbableParto" to resolvedExpected,
                     "toroPadre" to record.toroRaza.trim().take(80).takeIf { it.isNotEmpty() },
-                    "mesesGestacion" to mesesGestacion.coerceIn(1L, 10L),
+                    "toroPureza" to record.toroPureza.trim().take(50).takeIf { it.isNotEmpty() },
+                    "mesesGestacion" to resolvedMonths,
                     "estado" to pregStatus,
                     "notas" to "Confirmada desde servicio (${record.fechaInseminacion})",
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -462,7 +477,7 @@ class LivestockRepository(
                     animalRef,
                     mapOf(
                         "estadoReproductivo" to ReproductiveStatus.PRENADA.name,
-                        "fechaProbableParto" to fechaProbableParto.trim().take(20),
+                        "fechaProbableParto" to resolvedExpected,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -544,7 +559,9 @@ class LivestockRepository(
         newMonths: Long,
         newStatus: PregnancyStatus,
         newExpectedDate: String,
-        newNotes: String
+        newNotes: String,
+        newServiceDate: String,
+        newConfirmationDate: String
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/pregnancies/${pregnancy.id}"
         return try {
@@ -554,17 +571,24 @@ class LivestockRepository(
             val animalRef = db.collection("users").document(uid).collection("animals").document(pregnancy.vacaId)
             docPath = pregRef.path
 
-            val batch = db.batch()
-            batch.update(
-                pregRef,
-                mapOf(
-                    "mesesGestacion" to newMonths.coerceIn(1L, 10L),
-                    "estado" to newStatus.name,
-                    "fechaProbableParto" to newExpectedDate.trim().take(20),
-                    "notas" to newNotes.trim().take(300),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+            val safeServiceDate = newServiceDate.trim().take(20)
+            val safeConfDate = newConfirmationDate.trim().take(20)
+            val autoCalc = calculateGestationFromDates(safeServiceDate, safeConfDate)
+            val resolvedMonths = (autoCalc?.months ?: newMonths).coerceIn(1L, 10L)
+
+            val updateMap = mutableMapOf<String, Any>(
+                "mesesGestacion" to resolvedMonths,
+                "estado" to newStatus.name,
+                "fechaInseminacion" to safeServiceDate,
+                "fechaProbableParto" to newExpectedDate.trim().take(20),
+                "notas" to newNotes.trim().take(300),
+                "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (safeConfDate.isNotEmpty()) {
+                updateMap["fechaConfirmacion"] = safeConfDate
+            }
+            val batch = db.batch()
+            batch.update(pregRef, updateMap)
             val cowRepro = when (newStatus) {
                 PregnancyStatus.ACTIVA, PregnancyStatus.PROXIMA_PARTO -> ReproductiveStatus.PRENADA.name
                 PregnancyStatus.FINALIZADA, PregnancyStatus.PERDIDA -> ReproductiveStatus.VACIA.name
@@ -826,8 +850,11 @@ class LivestockRepository(
                     "numeroPartos" to animal.numeroPartos.coerceIn(0L, 50L),
                     "madreId" to animal.madreId.trim().take(128).takeIf { it.isNotEmpty() && it != animal.id },
                     "madreNombre" to animal.madreNombre.trim().take(80).takeIf { it.isNotEmpty() },
+                    "madrePureza" to animal.madrePureza.trim().take(50).takeIf { it.isNotEmpty() },
                     "padreId" to animal.padreId.trim().take(128).takeIf { it.isNotEmpty() && it != animal.id },
                     "padreNombre" to animal.padreNombre.trim().take(80).takeIf { it.isNotEmpty() },
+                    "nivelPureza" to animal.nivelPureza.trim().take(50).takeIf { it.isNotEmpty() },
+                    "padrePureza" to animal.padrePureza.trim().take(50).takeIf { it.isNotEmpty() },
                     "notas" to animal.notas.trim().take(500).takeIf { it.isNotEmpty() },
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -908,6 +935,7 @@ class LivestockRepository(
         "fechaInseminacion" to record.fechaInseminacion.trim().take(20),
         "tipoServicio" to ServiceType.fromRaw(record.tipoServicio).name,
         "toroRaza" to record.toroRaza.trim().take(80),
+        "toroPureza" to record.toroPureza.trim().take(50).takeIf { it.isNotEmpty() },
         "codigoPajilla" to record.codigoPajilla.trim().take(40).takeIf { it.isNotEmpty() },
         "inseminador" to record.inseminador.trim().take(60).takeIf { it.isNotEmpty() },
         "fechaChequeoPrenez" to record.fechaChequeoPrenez.trim().take(20).takeIf { it.isNotEmpty() },
@@ -917,22 +945,28 @@ class LivestockRepository(
         "updatedAt" to FieldValue.serverTimestamp()
     ).filterValues { it != null }
 
-    private fun buildPregnancyPayload(uid: String, record: PregnancyRecord): Map<String, Any?> = mapOf(
-        "userId" to uid,
-        "vacaId" to record.vacaId,
-        "vacaArete" to record.vacaArete.trim().take(30),
-        "vacaNombre" to record.vacaNombre.trim().take(60),
-        "inseminationId" to record.inseminationId.trim().take(128).takeIf { it.isNotEmpty() },
-        "tipoServicio" to record.tipoServicio.trim().take(40).ifBlank { ServiceType.ARTIFICIAL.name },
-        "fechaConfirmacion" to record.fechaConfirmacion.trim().take(20),
-        "fechaProbableParto" to record.fechaProbableParto.trim().take(20),
-        "toroPadre" to record.toroPadre.trim().take(80).takeIf { it.isNotEmpty() },
-        "mesesGestacion" to record.mesesGestacion.coerceIn(1L, 10L),
-        "estado" to PregnancyStatus.fromRaw(record.estado).name,
-        "notas" to record.notas.trim().take(300).takeIf { it.isNotEmpty() },
-        "createdAt" to FieldValue.serverTimestamp(),
-        "updatedAt" to FieldValue.serverTimestamp()
-    ).filterValues { it != null }
+    private fun buildPregnancyPayload(uid: String, record: PregnancyRecord): Map<String, Any?> {
+        val autoCalc = calculateGestationFromDates(record.fechaInseminacion, record.fechaConfirmacion)
+        val resolvedMonths = (autoCalc?.months ?: record.mesesGestacion).coerceIn(1L, 10L)
+        return mapOf(
+            "userId" to uid,
+            "vacaId" to record.vacaId,
+            "vacaArete" to record.vacaArete.trim().take(30),
+            "vacaNombre" to record.vacaNombre.trim().take(60),
+            "inseminationId" to record.inseminationId.trim().take(128).takeIf { it.isNotEmpty() },
+            "tipoServicio" to record.tipoServicio.trim().take(40).ifBlank { ServiceType.ARTIFICIAL.name },
+            "fechaInseminacion" to record.fechaInseminacion.trim().take(20).takeIf { it.isNotEmpty() },
+            "fechaConfirmacion" to record.fechaConfirmacion.trim().take(20),
+            "fechaProbableParto" to record.fechaProbableParto.trim().take(20),
+            "toroPadre" to record.toroPadre.trim().take(80).takeIf { it.isNotEmpty() },
+            "toroPureza" to record.toroPureza.trim().take(50).takeIf { it.isNotEmpty() },
+            "mesesGestacion" to resolvedMonths,
+            "estado" to PregnancyStatus.fromRaw(record.estado).name,
+            "notas" to record.notas.trim().take(300).takeIf { it.isNotEmpty() },
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        ).filterValues { it != null }
+    }
 
     private fun buildCalvingPayload(uid: String, record: CalvingRecord): Map<String, Any?> = mapOf(
         "userId" to uid,

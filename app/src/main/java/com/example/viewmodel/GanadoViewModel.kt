@@ -450,11 +450,21 @@ class GanadoViewModel(
         newStatus: PregnancyStatus,
         newExpectedDate: String,
         newNotes: String,
+        newServiceDate: String = pregnancy.fechaInseminacion,
+        newConfirmationDate: String = pregnancy.fechaConfirmacion,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
             _isSaving.value = true
-            val res = dataSource.updatePregnancy(pregnancy, newMonths, newStatus, newExpectedDate, newNotes)
+            val res = dataSource.updatePregnancy(
+                pregnancy = pregnancy,
+                newMonths = newMonths,
+                newStatus = newStatus,
+                newExpectedDate = newExpectedDate,
+                newNotes = newNotes,
+                newServiceDate = newServiceDate,
+                newConfirmationDate = newConfirmationDate
+            )
             _isSaving.value = false
             res.onSuccess {
                 _feedbackMessage.value = "Seguimiento de preñez actualizado"

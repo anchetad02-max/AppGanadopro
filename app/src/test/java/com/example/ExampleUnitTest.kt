@@ -5,6 +5,7 @@ import org.junit.Test
 import com.example.model.Animal
 import com.example.model.AnimalCategory
 import com.example.model.AnimalSex
+import com.example.model.BullPurityLevel
 import com.example.model.CalvingStatus
 import com.example.model.INITIAL_ENGORDE_WEIGHT_NOTE
 import com.example.model.InseminationResult
@@ -13,8 +14,15 @@ import com.example.model.ReproductiveStatus
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.example.model.buildEngordeAnimalReport
+import com.example.model.calculateGestationFromDates
 import com.example.model.daysBetweenIsoUtc
+import com.example.model.estimateOffspringPurityLabel
 import com.example.model.formatAnimalLabel
+import com.example.model.resolveBullPurityDisplay
+import com.example.model.resolveDamPurity
+import com.example.model.resolvePregnancyGestationMonths
+import com.example.model.resolvePregnancySirePurity
+import com.example.model.resolveSirePurity
 import com.example.ui.components.addDaysIso
 
 import com.example.drive.DRIVE_BACKUP_FILE_NAME
@@ -998,10 +1006,119 @@ class ExampleUnitTest {
         }
         val inventorySheetXml = entries.getValue("xl/worksheets/sheet2.xml").toString(Charsets.UTF_8)
         assertTrue(inventorySheetXml.contains("N° Partos"))
+        assertTrue(inventorySheetXml.contains("Nivel Pureza"))
+        assertTrue(inventorySheetXml.contains("Pureza Madre"))
+        assertTrue(inventorySheetXml.contains("Pureza Padre"))
         assertTrue(inventorySheetXml.contains("Madre"))
         assertTrue(inventorySheetXml.contains("Padre"))
         assertTrue(inventorySheetXml.contains("Abuela Sol"))
         assertTrue(inventorySheetXml.contains("Toro Imperio"))
         assertTrue(inventorySheetXml.contains(">4<"))
+    }
+
+    @Test
+    fun automaticGestationCalculationUsesServiceAndConfirmationDates() {
+        val sameDay = calculateGestationFromDates("2026-06-01", "2026-06-01")
+        assertEquals(0L, sameDay?.daysSinceService)
+        assertEquals(1L, sameDay?.months)
+        assertEquals("2027-03-11", sameDay?.probableCalvingDateIso)
+
+        val twoMonths = calculateGestationFromDates("2026-06-01", "2026-08-01")
+        assertEquals(61L, twoMonths?.daysSinceService)
+        assertEquals(2L, twoMonths?.months)
+
+        val eightMonths = calculateGestationFromDates("2026-01-01", "2026-09-02")
+        assertEquals(8L, eightMonths?.months)
+
+        assertNull(calculateGestationFromDates("2026-08-01", "2026-07-31"))
+
+        val insem = InseminationRecord(
+            id = "ins_auto",
+            vacaId = "v1",
+            fechaInseminacion = "2026-03-01",
+            tipoServicio = ServiceType.MONTA_NATURAL.name,
+            toroRaza = "Brahman",
+            toroPureza = BullPurityLevel.PURO_REGISTRO.name
+        )
+        val pregLinked = PregnancyRecord(
+            id = "p_linked",
+            vacaId = "v1",
+            inseminationId = "ins_auto",
+            fechaConfirmacion = "2026-06-01",
+            mesesGestacion = 1L,
+            toroPadre = "Brahman"
+        )
+        assertEquals(3L, resolvePregnancyGestationMonths(pregLinked, listOf(insem)))
+        assertEquals(BullPurityLevel.PURO_REGISTRO.name, resolvePregnancySirePurity(pregLinked, listOf(insem)))
+
+        val pregDirect = PregnancyRecord(
+            id = "p_direct",
+            vacaId = "v1",
+            fechaInseminacion = "2026-01-10",
+            fechaConfirmacion = "2026-06-15",
+            mesesGestacion = 2L
+        )
+        assertEquals(5L, resolvePregnancyGestationMonths(pregDirect))
+    }
+
+    @Test
+    fun purityForCowsAndBullsFlowsIntoPedigreeTreeAndExpectedCalfPurity() {
+        assertEquals("75% (3/4)", estimateOffspringPurityLabel(BullPurityLevel.MEDIA_SANGRE.name, BullPurityLevel.PURO_REGISTRO.name))
+        assertEquals("87.5% (7/8)", estimateOffspringPurityLabel(BullPurityLevel.TRES_CUARTOS.name, BullPurityLevel.PURO_REGISTRO.name))
+        assertEquals("62.5% (5/8)", estimateOffspringPurityLabel(BullPurityLevel.MEDIA_SANGRE.name, BullPurityLevel.TRES_CUARTOS.name))
+
+        val sireBull = Animal(
+            id = "bull_puro",
+            arete = "T-100",
+            nombre = "Rey Puro",
+            categoria = AnimalCategory.TORO.name,
+            sexo = AnimalSex.MACHO.name,
+            raza = "Gyr",
+            nivelPureza = BullPurityLevel.PURO_REGISTRO.name
+        )
+        val damCow = Animal(
+            id = "cow_f1",
+            arete = "V-50",
+            nombre = "Lucero",
+            categoria = AnimalCategory.VACA.name,
+            sexo = AnimalSex.HEMBRA.name,
+            raza = "Girolando",
+            nivelPureza = BullPurityLevel.MEDIA_SANGRE.name,
+            madreNombre = "Abuela Externa",
+            madrePureza = BullPurityLevel.COMERCIAL.name,
+            padreNombre = "Toro Fundador",
+            padrePureza = BullPurityLevel.PURO_REGISTRO.name
+        )
+        val daughter = Animal(
+            id = "heifer_34",
+            arete = "H-75",
+            nombre = "Estrella 3/4",
+            categoria = AnimalCategory.NOVILLA.name,
+            sexo = AnimalSex.HEMBRA.name,
+            raza = "Girolando",
+            nivelPureza = BullPurityLevel.TRES_CUARTOS.name,
+            madreId = "cow_f1",
+            padreId = "bull_puro"
+        )
+        val herd = listOf(sireBull, damCow, daughter)
+
+        assertEquals(BullPurityLevel.MEDIA_SANGRE.name, resolveDamPurity(daughter, herd))
+        assertEquals(BullPurityLevel.PURO_REGISTRO.name, resolveSirePurity(daughter, herd))
+        assertEquals(BullPurityLevel.COMERCIAL.name, resolveDamPurity(damCow, herd))
+        assertEquals(BullPurityLevel.PURO_REGISTRO.name, resolveSirePurity(damCow, herd))
+
+        val report = buildAnimalGenealogyReport(daughter, herd)
+        assertEquals(BullPurityLevel.TRES_CUARTOS.name, report.pedigreeTree.subject.purity)
+        assertEquals(BullPurityLevel.MEDIA_SANGRE.name, report.pedigreeTree.mother?.purity)
+        assertEquals(BullPurityLevel.PURO_REGISTRO.name, report.pedigreeTree.father?.purity)
+        assertEquals(BullPurityLevel.COMERCIAL.name, report.pedigreeTree.maternalGrandmother?.purity)
+        assertEquals(BullPurityLevel.PURO_REGISTRO.name, report.pedigreeTree.maternalGrandfather?.purity)
+        assertTrue(report.pedigreeTree.subject.subtitle.contains("75% (3/4)"))
+
+        val damReport = buildAnimalGenealogyReport(damCow, herd)
+        val recForDamWithBull = damReport.matingRecommendations.first { it.candidate.id == "bull_puro" }
+        assertEquals("75% (3/4)", recForDamWithBull.expectedCalfPurityLabel)
+        assertEquals("100% Puro", resolveBullPurityDisplay(damReport.pedigreeTree.father?.purity.orEmpty()))
+        assertEquals(BullPurityLevel.TRES_CUARTOS.name, damReport.pedigreeTree.offspring.first().purity)
     }
 }

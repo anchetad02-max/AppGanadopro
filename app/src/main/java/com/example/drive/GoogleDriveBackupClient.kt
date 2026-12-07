@@ -92,8 +92,11 @@ data class AnimalBackupDto(
     val numeroPartos: Long = 0L,
     val madreId: String = "",
     val madreNombre: String = "",
+    val madrePureza: String = "",
     val padreId: String = "",
     val padreNombre: String = "",
+    val nivelPureza: String = "",
+    val padrePureza: String = "",
     val notas: String = ""
 )
 
@@ -133,6 +136,7 @@ data class InseminationBackupDto(
     val fechaInseminacion: String = "",
     val tipoServicio: String = "",
     val toroRaza: String = "",
+    val toroPureza: String = "",
     val codigoPajilla: String = "",
     val inseminador: String = "",
     val fechaChequeoPrenez: String = "",
@@ -148,9 +152,11 @@ data class PregnancyBackupDto(
     val vacaNombre: String = "",
     val inseminationId: String = "",
     val tipoServicio: String = "",
+    val fechaInseminacion: String = "",
     val fechaConfirmacion: String = "",
     val fechaProbableParto: String = "",
     val toroPadre: String = "",
+    val toroPureza: String = "",
     val mesesGestacion: Long = 1L,
     val estado: String = "",
     val notas: String = ""
@@ -331,8 +337,11 @@ fun buildDriveBackupPayload(
                 numeroPartos = it.numeroPartos,
                 madreId = it.madreId,
                 madreNombre = it.madreNombre,
+                madrePureza = it.madrePureza,
                 padreId = it.padreId,
                 padreNombre = it.padreNombre,
+                nivelPureza = it.nivelPureza,
+                padrePureza = it.padrePureza,
                 notas = it.notas
             )
         },
@@ -372,6 +381,7 @@ fun buildDriveBackupPayload(
                 fechaInseminacion = it.fechaInseminacion,
                 tipoServicio = it.tipoServicio,
                 toroRaza = it.toroRaza,
+                toroPureza = it.toroPureza,
                 codigoPajilla = it.codigoPajilla,
                 inseminador = it.inseminador,
                 fechaChequeoPrenez = it.fechaChequeoPrenez,
@@ -387,9 +397,11 @@ fun buildDriveBackupPayload(
                 vacaNombre = it.vacaNombre,
                 inseminationId = it.inseminationId,
                 tipoServicio = it.tipoServicio,
+                fechaInseminacion = it.fechaInseminacion,
                 fechaConfirmacion = it.fechaConfirmacion,
                 fechaProbableParto = it.fechaProbableParto,
                 toroPadre = it.toroPadre,
+                toroPureza = it.toroPureza,
                 mesesGestacion = it.mesesGestacion,
                 estado = it.estado,
                 notas = it.notas
@@ -435,8 +447,11 @@ fun GanadoDriveBackupPayload.toDomainLists(): BackupDomainLists = BackupDomainLi
             numeroPartos = it.numeroPartos,
             madreId = it.madreId,
             madreNombre = it.madreNombre,
+            madrePureza = it.madrePureza,
             padreId = it.padreId,
             padreNombre = it.padreNombre,
+            nivelPureza = it.nivelPureza,
+            padrePureza = it.padrePureza,
             notas = it.notas
         )
     },
@@ -476,6 +491,7 @@ fun GanadoDriveBackupPayload.toDomainLists(): BackupDomainLists = BackupDomainLi
             fechaInseminacion = it.fechaInseminacion,
             tipoServicio = it.tipoServicio,
             toroRaza = it.toroRaza,
+            toroPureza = it.toroPureza,
             codigoPajilla = it.codigoPajilla,
             inseminador = it.inseminador,
             fechaChequeoPrenez = it.fechaChequeoPrenez,
@@ -491,9 +507,11 @@ fun GanadoDriveBackupPayload.toDomainLists(): BackupDomainLists = BackupDomainLi
             vacaNombre = it.vacaNombre,
             inseminationId = it.inseminationId,
             tipoServicio = it.tipoServicio,
+            fechaInseminacion = it.fechaInseminacion,
             fechaConfirmacion = it.fechaConfirmacion,
             fechaProbableParto = it.fechaProbableParto,
             toroPadre = it.toroPadre,
+            toroPureza = it.toroPureza,
             mesesGestacion = it.mesesGestacion,
             estado = it.estado,
             notas = it.notas

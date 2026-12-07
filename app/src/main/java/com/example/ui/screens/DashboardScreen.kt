@@ -65,6 +65,7 @@ import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.VaccinationRecord
 import com.example.model.formatAnimalLabel
+import com.example.model.resolvePregnancyGestationMonths
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.addDaysIso
@@ -475,11 +476,12 @@ fun DashboardScreen(
                                     days == 0L -> "Parto probable hoy"
                                     else -> "Faltan $days días"
                                 }
+                                val gestMonths = resolvePregnancyGestationMonths(preg, inseminations)
                                 AgendaRow(
                                     iconPainter = painterResource(R.drawable.ic_cow_pregnant),
                                     tint = StatusPregnancy,
                                     bg = StatusPregnancyBg,
-                                    title = "${formatAnimalLabel(preg.vacaArete, preg.vacaNombre)} (${preg.mesesGestacion}m)",
+                                    title = "${formatAnimalLabel(preg.vacaArete, preg.vacaNombre)} (${gestMonths}m)",
                                     subtitle = "Parto est.: ${formatDisplayDate(preg.fechaProbableParto)} • $daysLabel",
                                     isSynced = "preg_${preg.id}" in syncedCalendarKeys,
                                     onClick = onNavigateToPregnancy
