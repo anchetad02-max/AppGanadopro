@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -96,10 +97,12 @@ import com.example.ui.components.ReproductiveBadge
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.todayIsoDate
+import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.StatusHealthy
 import com.example.ui.theme.StatusHealthyBg
 import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.StatusWarningBg
+import com.example.ui.theme.TelemetryValueStyle
 import com.example.viewmodel.RecordDisplayMode
 import com.example.viewmodel.UiState
 import java.util.Locale
@@ -128,6 +131,7 @@ fun InventoryScreen(
     var selectedAnimal by remember { mutableStateOf<Animal?>(null) }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = onOpenAddAnimal,
@@ -326,6 +330,7 @@ private fun AnimalInventoryCard(
             .clickable(onClick = onClick)
             .testTag("animal_card_${animal.arete}"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.large
     ) {
         Column(
@@ -349,12 +354,12 @@ private fun AnimalInventoryCard(
                     if (hasSeparateArete) {
                         Surface(
                             color = MaterialTheme.colorScheme.primaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                             shape = MaterialTheme.shapes.small
                         ) {
                             Text(
                                 text = cleanArete,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
+                                style = MonoCodeStyle,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
@@ -385,8 +390,7 @@ private fun AnimalInventoryCard(
                         text = if (animal.pesoActualKg > 0.0) {
                             String.format(Locale.US, "%.1f kg", animal.pesoActualKg)
                         } else "Sin peso",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        style = TelemetryValueStyle,
                         color = MaterialTheme.colorScheme.primary
                     )
                     if (animal.fechaRegistro.isNotBlank()) {

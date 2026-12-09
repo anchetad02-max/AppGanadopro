@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,10 +56,13 @@ import com.example.model.PedigreeTreeData
 import com.example.model.formatAnimalLabel
 import com.example.model.resolveBullPurityDisplay
 import com.example.ui.theme.AzureBlue
+import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.RanchBlue
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.StatusHealthy
 import com.example.ui.theme.StatusHealthyBg
+import com.example.ui.theme.StatusInseminated
+import com.example.ui.theme.StatusInseminatedBg
 import com.example.ui.theme.StatusPregnancy
 import com.example.ui.theme.StatusUrgent
 import com.example.ui.theme.StatusUrgentBg
@@ -68,7 +72,7 @@ import java.util.Locale
 
 private fun riskColors(risk: InbreedingRiskLevel): Pair<Color, Color> = when (risk) {
     InbreedingRiskLevel.NULA -> StatusHealthy to StatusHealthyBg
-    InbreedingRiskLevel.BAJA -> RoyalBlue to Color(0xFFE3F2FD)
+    InbreedingRiskLevel.BAJA -> StatusInseminated to StatusInseminatedBg
     InbreedingRiskLevel.MODERADA -> StatusWarning to StatusWarningBg
     InbreedingRiskLevel.ALTA -> StatusUrgent to StatusUrgentBg
 }
@@ -86,6 +90,7 @@ fun GenealogyReportCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.large,
         modifier = modifier
             .fillMaxWidth()
@@ -534,12 +539,12 @@ private fun PedigreeTreeDiagram(
                     }
                     Surface(
                         color = subjectBg,
+                        border = BorderStroke(1.dp, subjectFg.copy(alpha = 0.35f)),
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
                             text = "F ${formatGeneticPct(tree.subject.inbreedingPercent)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = MonoCodeStyle,
                             color = subjectFg,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                         )

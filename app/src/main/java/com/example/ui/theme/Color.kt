@@ -2,48 +2,50 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Azul Ganadero — Modern Cobalt & Sky Blue Ranching Palette
-val RanchBlue = Color(0xFF0F4C81)
-val RoyalBlue = Color(0xFF1967D2)
-val AzureBlue = Color(0xFF0284C7)
-val SkyBlueTint = Color(0xFFD6E6FF)
-val IceBlueContainer = Color(0xFFE0F2FE)
+// Obsidiana Ganadera — Dark-First Precision Ranching Palette
+val ObsidianBg = Color(0xFF0A0E14)
+val ObsidianSurface = Color(0xFF10161F)
+val ObsidianCard = Color(0xFF161E2A)
+val ObsidianElevated = Color(0xFF1C2636)
+val ObsidianHighest = Color(0xFF243145)
+val ObsidianBorder = Color(0xFF2A394E)
+val ObsidianHairline = Color(0xFF1E2A3B)
 
-val SaddleAmber = Color(0xFFB85D19)
-val GoldenWheat = Color(0xFFE9A825)
-val WarmSand = Color(0xFFF6E7CB)
+val ObsidianInk = Color(0xFFF1F5F9)
+val ObsidianMutedInk = Color(0xFF94A3B8)
 
-val TerracottaRed = Color(0xFFC1392B)
-val SoftRose = Color(0xFFFDE2DF)
+// Signature Accents
+val PastureEmerald = Color(0xFF34D399)
+val PastureEmeraldDark = Color(0xFF0F3D2E)
+val PastureEmeraldMint = Color(0xFFA7F3D0)
 
-val IceSlateBackground = Color(0xFFF4F8FC)
-val SoftBlueLinen = Color(0xFFE9F1FA)
-val PureWhiteCard = Color(0xFFFFFFFF)
-val DeepNavyInk = Color(0xFF0E1B2A)
-val MutedNavyInk = Color(0xFF4A5D73)
-val OutlineBlueStone = Color(0xFFCBD8E6)
+val RanchGold = Color(0xFFE5A93C)
+val RanchGoldContainer = Color(0xFF2E230E)
+val RanchGoldLight = Color(0xFFFDE68A)
 
-// Dark Theme Tokens
-val NightNavyBg = Color(0xFF09111E)
-val NightNavySurface = Color(0xFF101B2D)
-val NightNavyCard = Color(0xFF17253B)
-val NightSkyBlue = Color(0xFF8AB4F8)
-val NightCyanBlue = Color(0xFF7CC4FA)
-val NightAmber = Color(0xFFF3B749)
-val NightInk = Color(0xFFEEF4FB)
-val NightMutedInk = Color(0xFFA2B5CA)
-val NightOutline = Color(0xFF2B3E59)
+val SlateCyan = Color(0xFF38BDF8)
+val SlateCyanContainer = Color(0xFF0E2A3F)
+val SlateCyanLight = Color(0xFFBAE6FD)
 
-// Semantic Status & Chart Colors
-val StatusHealthy = Color(0xFF0F766E)
-val StatusHealthyBg = Color(0xFFDDF5F2)
-val StatusWarning = Color(0xFFB86B00)
-val StatusWarningBg = Color(0xFFFFF0D6)
-val StatusUrgent = Color(0xFFC62828)
-val StatusUrgentBg = Color(0xFFFCE3E2)
-val StatusPregnancy = Color(0xFF5B4BDB)
-val StatusPregnancyBg = Color(0xFFECE9FE)
-val StatusCalving = Color(0xFFB85D19)
-val StatusCalvingBg = Color(0xFFFCECE0)
-val StatusInseminated = Color(0xFF1565C0)
-val StatusInseminatedBg = Color(0xFFE3F0FF)
+val CoralError = Color(0xFFFB7185)
+val CoralErrorBg = Color(0xFF38141F)
+val CoralErrorLight = Color(0xFFFFD9DF)
+
+// Compatibility luminous accents for charts & lineage nodes on dark surfaces
+val RanchBlue = PastureEmerald
+val RoyalBlue = SlateCyan
+val AzureBlue = Color(0xFF60A5FA)
+
+// Dark-Calibrated Semantic Status Tokens (jewel-tinted dark backgrounds + luminous text)
+val StatusHealthy = Color(0xFF34D399)
+val StatusHealthyBg = Color(0xFF0E2B22)
+val StatusWarning = Color(0xFFFBBF24)
+val StatusWarningBg = Color(0xFF2D210B)
+val StatusUrgent = Color(0xFFFB7185)
+val StatusUrgentBg = Color(0xFF34131D)
+val StatusPregnancy = Color(0xFFA78BFA)
+val StatusPregnancyBg = Color(0xFF20183A)
+val StatusCalving = Color(0xFFFB923C)
+val StatusCalvingBg = Color(0xFF321B0D)
+val StatusInseminated = Color(0xFF38BDF8)
+val StatusInseminatedBg = Color(0xFF0E263A)

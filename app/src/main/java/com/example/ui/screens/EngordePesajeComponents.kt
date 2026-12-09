@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -79,6 +80,7 @@ import com.example.ui.theme.StatusUrgent
 import com.example.ui.theme.StatusUrgentBg
 import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.StatusWarningBg
+import com.example.ui.theme.TelemetryValueStyle
 import java.util.Locale
 
 private fun formatKg(value: Double): String = String.format(Locale.US, "%.1f kg", value)
@@ -119,6 +121,7 @@ fun EngordeAnimalCard(
             .clickable(onClick = onClick)
             .testTag("engorde_animal_card_${animal.id}"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.large
     ) {
         Column(
@@ -152,12 +155,12 @@ fun EngordeAnimalCard(
                 Spacer(modifier = Modifier.width(10.dp))
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                     shape = MaterialTheme.shapes.small
                 ) {
                     Text(
                         text = if (report.currentWeightKg > 0.0) formatKg(report.currentWeightKg) else "Sin peso",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        style = TelemetryValueStyle,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )

@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -62,6 +63,7 @@ import com.example.model.PregnancyStatus
 import com.example.model.ServiceType
 import com.example.model.resolveBullDisplayWithPurity
 import com.example.ui.theme.AzureBlue
+import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.RanchBlue
 import com.example.ui.theme.RoyalBlue
 import com.example.ui.theme.StatusCalving
@@ -70,6 +72,7 @@ import com.example.ui.theme.StatusInseminated
 import com.example.ui.theme.StatusPregnancy
 import com.example.ui.theme.StatusUrgent
 import com.example.ui.theme.StatusWarning
+import com.example.ui.theme.TelemetryValueStyle
 import java.util.Locale
 
 data class DonutChartSlice(
@@ -186,8 +189,7 @@ fun PercentageDonutChart(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = formatReportPercent(slice.percent),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
+                        style = MonoCodeStyle,
                         color = slice.color
                     )
                 }
@@ -618,6 +620,7 @@ private fun ReportSectionCard(
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         shape = MaterialTheme.shapes.large,
         modifier = Modifier.fillMaxWidth()
     ) {

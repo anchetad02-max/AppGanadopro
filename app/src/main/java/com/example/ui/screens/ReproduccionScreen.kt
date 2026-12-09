@@ -152,6 +152,7 @@ fun ReproduccionScreen(
     val females = remember(animals) { animals.filter { it.sexo == AnimalSex.HEMBRA.name } }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
@@ -329,6 +330,7 @@ private fun InseminationsTab(
                             val cowFailures = failedByCow[item.vacaId] ?: 0
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 shape = MaterialTheme.shapes.large,
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1087,6 +1089,7 @@ private fun PregnanciesTab(
 
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             shape = MaterialTheme.shapes.large
                         ) {
                             Column(
@@ -1471,6 +1474,10 @@ private fun CalvingsTab(
                         Card(
                             colors = CardDefaults.cardColors(
                                 containerColor = if (inLabor) StatusCalvingBg else MaterialTheme.colorScheme.surfaceContainerLowest
+                            ),
+                            border = BorderStroke(
+                                1.dp,
+                                if (inLabor) StatusCalving.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant
                             ),
                             shape = MaterialTheme.shapes.large
                         ) {

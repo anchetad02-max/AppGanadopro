@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -10,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,13 +52,16 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -126,6 +131,7 @@ import com.example.ui.screens.SanidadPesoScreen
 import com.example.ui.screens.VaccinationFormSheet
 import com.example.ui.screens.WeightFormSheet
 import com.example.ui.theme.GanadoProTheme
+import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.StatusHealthy
 import com.example.ui.theme.StatusHealthyBg
 import com.example.ui.theme.StatusWarning
@@ -176,7 +182,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         isFirebaseConfigured(applicationContext)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         setContent {
             GanadoProTheme {
                 AppContent()
@@ -499,6 +508,7 @@ private fun MainGanadoShell(
         Row(modifier = Modifier.fillMaxSize()) {
             if (useRail) {
                 NavigationRail(
+                    containerColor = MaterialTheme.colorScheme.surface,
                     modifier = Modifier
                         .fillMaxHeight()
                         .windowInsetsPadding(WindowInsets.navigationBars)
@@ -508,6 +518,13 @@ private fun MainGanadoShell(
                         NavigationRailItem(
                             selected = selected,
                             onClick = { currentTab = tab },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.primary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            ),
                             icon = {
                                 val iconRes = tab.customIconRes
                                 if (iconRes != null) {
@@ -534,130 +551,148 @@ private fun MainGanadoShell(
 
             Scaffold(
                 modifier = Modifier.weight(1f),
+                containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    TopAppBar(
-                        title = {
-                            Column {
-                                Text(
-                                    text = buildHeaderDisplayTitle(
-                                        farmName = farmProfile.farmName,
-                                        fallbackAppName = stringResource(R.string.app_name)
-                                    ),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("top_bar_farm_title")
+                    Column {
+                        TopAppBar(
+                            title = {
+                                Column {
+                                    Text(
+                                        text = buildHeaderDisplayTitle(
+                                            farmName = farmProfile.farmName,
+                                            fallbackAppName = stringResource(R.string.app_name)
+                                        ),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.testTag("top_bar_farm_title")
+                                    )
+                                    Text(
+                                        text = buildHeaderSubtitle(
+                                            ownerName = farmProfile.ownerName,
+                                            tabLabel = stringResource(currentTab.labelRes)
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            },
+                            actions = {
+                                IconButton(
+                                    onClick = { showDriveSheet = true },
+                                    modifier = Modifier.testTag("open_drive_backup_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Backup,
+                                        contentDescription = stringResource(R.string.drive_backup_title),
+                                        tint = if (driveState.pendingBackup) {
+                                            StatusWarning
+                                        } else if (driveState.isConnected) {
+                                            StatusHealthy
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showCalendarSheet = true },
+                                    modifier = Modifier.testTag("open_calendar_agenda_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarMonth,
+                                        contentDescription = stringResource(R.string.calendar_title),
+                                        tint = if (calendarState.isIntegrated) {
+                                            StatusHealthy
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                                ConnectivityStatusChip(
+                                    isCloudSession = isCloudSession,
+                                    isOnline = isOnline,
+                                    onClick = { showAccountDialog = true }
                                 )
-                                Text(
-                                    text = buildHeaderSubtitle(
-                                        ownerName = farmProfile.ownerName,
-                                        tabLabel = stringResource(currentTab.labelRes)
-                                    ),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        },
-                        actions = {
-                            IconButton(
-                                onClick = { showDriveSheet = true },
-                                modifier = Modifier.testTag("open_drive_backup_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Backup,
-                                    contentDescription = stringResource(R.string.drive_backup_title),
-                                    tint = if (driveState.pendingBackup) {
-                                        StatusWarning
-                                    } else if (driveState.isConnected) {
-                                        StatusHealthy
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                            IconButton(
-                                onClick = { showCalendarSheet = true },
-                                modifier = Modifier.testTag("open_calendar_agenda_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = stringResource(R.string.calendar_title),
-                                    tint = if (calendarState.isIntegrated) {
-                                        StatusHealthy
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
-                            }
-                            ConnectivityStatusChip(
-                                isCloudSession = isCloudSession,
-                                isOnline = isOnline,
-                                onClick = { showAccountDialog = true }
+                                Spacer(modifier = Modifier.width(4.dp))
+                                IconButton(
+                                    onClick = { showAccountDialog = true },
+                                    modifier = Modifier.testTag("account_action_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isCloudSession) {
+                                            Icons.AutoMirrored.Filled.Logout
+                                        } else {
+                                            Icons.Default.CloudUpload
+                                        },
+                                        contentDescription = if (isCloudSession) {
+                                            stringResource(R.string.sign_out)
+                                        } else {
+                                            "Conectar con Google"
+                                        }
+                                    )
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = MaterialTheme.colorScheme.surface
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            IconButton(
-                                onClick = { showAccountDialog = true },
-                                modifier = Modifier.testTag("account_action_button")
-                            ) {
-                                Icon(
-                                    imageVector = if (isCloudSession) {
-                                        Icons.AutoMirrored.Filled.Logout
-                                    } else {
-                                        Icons.Default.CloudUpload
-                                    },
-                                    contentDescription = if (isCloudSession) {
-                                        stringResource(R.string.sign_out)
-                                    } else {
-                                        "Conectar con Google"
-                                    }
-                                )
-                            }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.background
                         )
-                    )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    }
                 },
                 bottomBar = {
                     if (!useRail) {
-                        NavigationBar {
-                            GanadoTab.entries.forEach { tab ->
-                                val selected = currentTab == tab
-                                val label = stringResource(tab.labelRes)
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { currentTab = tab },
-                                    icon = {
-                                        val iconRes = tab.customIconRes
-                                        if (iconRes != null) {
-                                            Icon(
-                                                painter = painterResource(iconRes),
-                                                contentDescription = label,
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        } else {
-                                            val vector = if (selected) tab.selectedIcon else tab.unselectedIcon
-                                            if (vector != null) {
+                        Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 0.dp
+                            ) {
+                                GanadoTab.entries.forEach { tab ->
+                                    val selected = currentTab == tab
+                                    val label = stringResource(tab.labelRes)
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { currentTab = tab },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        icon = {
+                                            val iconRes = tab.customIconRes
+                                            if (iconRes != null) {
                                                 Icon(
-                                                    imageVector = vector,
-                                                    contentDescription = label
+                                                    painter = painterResource(iconRes),
+                                                    contentDescription = label,
+                                                    modifier = Modifier.size(24.dp)
                                                 )
+                                            } else {
+                                                val vector = if (selected) tab.selectedIcon else tab.unselectedIcon
+                                                if (vector != null) {
+                                                    Icon(
+                                                        imageVector = vector,
+                                                        contentDescription = label
+                                                    )
+                                                }
                                             }
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    },
-                                    modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
-                                )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
+                                    )
+                                }
                             }
                         }
                     }
@@ -1276,7 +1311,8 @@ private fun ConnectivityStatusChip(
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.small,
-        color = bg
+        color = bg,
+        border = BorderStroke(1.dp, fg.copy(alpha = 0.4f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1286,8 +1322,7 @@ private fun ConnectivityStatusChip(
             Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = MonoCodeStyle,
                 color = fg
             )
         }
