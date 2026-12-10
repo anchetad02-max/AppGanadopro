@@ -38,7 +38,6 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
@@ -625,12 +624,12 @@ private fun MainGanadoShell(
                                         imageVector = if (isCloudSession) {
                                             Icons.AutoMirrored.Filled.Logout
                                         } else {
-                                            Icons.Default.CloudUpload
+                                            Icons.Default.Person
                                         },
                                         contentDescription = if (isCloudSession) {
                                             stringResource(R.string.sign_out)
                                         } else {
-                                            "Conectar con Google"
+                                            "Finca y cuenta"
                                         }
                                     )
                                 }
@@ -808,8 +807,6 @@ private fun MainGanadoShell(
                                 herdAgendaCount = herdAgendaEvents.size,
                                 syncedCalendarKeys = calendarState.syncedKeys,
                                 isCalendarConnected = calendarState.isIntegrated,
-                                driveState = driveState,
-                                isOnline = isOnline,
                                 onQuickAddAnimal = { activeModal = ActiveFormModal.AnimalModal() },
                                 onQuickAddVaccination = { activeModal = ActiveFormModal.VaccinationModal() },
                                 onQuickAddWeight = { activeModal = ActiveFormModal.WeightModal() },
@@ -827,8 +824,7 @@ private fun MainGanadoShell(
                                     sanidadSubTab = 0
                                     currentTab = GanadoTab.SANIDAD
                                 },
-                                onOpenCalendarAgenda = { showCalendarSheet = true },
-                                onOpenDriveBackup = { showDriveSheet = true }
+                                onOpenCalendarAgenda = { showCalendarSheet = true }
                             )
 
                             GanadoTab.INVENTARIO -> InventoryScreen(

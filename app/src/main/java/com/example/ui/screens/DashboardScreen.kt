@@ -30,11 +30,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Science
@@ -101,7 +98,6 @@ import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.StatusWarningBg
 import com.example.ui.theme.TelemetryHeroNumberStyle
 import com.example.ui.theme.TelemetryValueStyle
-import com.example.viewmodel.DriveBackupUiState
 import com.example.viewmodel.HerdKpis
 import com.example.viewmodel.UiState
 import java.util.Locale
@@ -121,8 +117,6 @@ fun DashboardScreen(
     herdAgendaCount: Int = 0,
     syncedCalendarKeys: Set<String> = emptySet(),
     isCalendarConnected: Boolean = false,
-    driveState: DriveBackupUiState = DriveBackupUiState(),
-    isOnline: Boolean = true,
     onQuickAddAnimal: () -> Unit,
     onQuickAddVaccination: () -> Unit,
     onQuickAddWeight: () -> Unit,
@@ -131,8 +125,7 @@ fun DashboardScreen(
     onNavigateToPregnancy: () -> Unit,
     onNavigateToCalving: () -> Unit,
     onNavigateToVaccinations: () -> Unit,
-    onOpenCalendarAgenda: () -> Unit = {},
-    onOpenDriveBackup: () -> Unit = {}
+    onOpenCalendarAgenda: () -> Unit = {}
 ) {
     val animals = (animalsState as? UiState.Success)?.data.orEmpty()
     val vaccinations = (vaccinationsState as? UiState.Success)?.data.orEmpty()
@@ -528,102 +521,6 @@ fun DashboardScreen(
                 }
             }
         }
-
-        // Google Drive Sync Dock
-        item {
-            val (driveIcon, driveTint, driveBg, driveSubtitle) = when {
-                driveState.isBackingUp -> QuadrupleDrive(
-                    Icons.Default.Backup,
-                    StatusInseminated,
-                    StatusInseminatedBg,
-                    "Subiendo libro Excel y respaldo en Drive..."
-                )
-                driveState.pendingBackup && !isOnline -> QuadrupleDrive(
-                    Icons.Default.CloudOff,
-                    StatusWarning,
-                    StatusWarningBg,
-                    "Cambios pendientes • Se actualizará el archivo único al recuperar señal."
-                )
-                driveState.isConnected && driveState.autoBackupEnabled -> QuadrupleDrive(
-                    Icons.Default.CloudDone,
-                    StatusHealthy,
-                    StatusHealthyBg,
-                    when {
-                        driveState.isBackedUpToday ->
-                            "Actualizado hoy • Libro Excel y respaldo únicos (${driveState.lastBackupRecordCount} reg.)"
-                        driveState.lastBackupMillis > 0L ->
-                            "Sincronización automática activa (${driveState.lastBackupRecordCount} reg.)"
-                        else ->
-                            "Drive conectado • Libro único listo para respaldar"
-                    }
-                )
-                else -> QuadrupleDrive(
-                    Icons.Default.Backup,
-                    StatusInseminated,
-                    StatusInseminatedBg,
-                    "Conecta Google Drive para respaldar tu libro Excel y copia de seguridad."
-                )
-            }
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                shape = MaterialTheme.shapes.large,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(MaterialTheme.shapes.large)
-                    .clickable(onClick = onOpenDriveBackup)
-                    .testTag("dashboard_drive_card")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = driveBg,
-                        border = BorderStroke(1.dp, driveTint.copy(alpha = 0.35f)),
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = driveIcon,
-                                contentDescription = null,
-                                tint = driveTint,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Libro Excel y Respaldo Drive",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = driveSubtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenDriveBackup,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        modifier = Modifier
-                            .heightIn(min = 44.dp)
-                            .testTag("dashboard_drive_button")
-                    ) {
-                        Text(
-                            text = if (driveState.isConnected) "Drive" else "Conectar",
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -938,13 +835,6 @@ private fun HerdCompositionStrip(
         }
     }
 }
-
-private data class QuadrupleDrive(
-    val icon: ImageVector,
-    val tint: Color,
-    val bg: Color,
-    val subtitle: String
-)
 
 @Composable
 private fun QuickActionChipTile(
