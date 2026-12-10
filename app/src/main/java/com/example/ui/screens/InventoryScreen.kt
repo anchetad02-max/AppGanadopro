@@ -89,6 +89,8 @@ import com.example.model.resolveBullPurityDisplay
 import com.example.model.resolveDamPurity
 import com.example.model.resolveSirePurity
 import com.example.ui.components.AnimalDetailedReportSection
+import com.example.ui.components.CompactFilterPill
+import com.example.ui.components.CompactSearchField
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EnumChipsRow
@@ -147,39 +149,49 @@ fun InventoryScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 14.dp)
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                placeholder = { Text("Buscar por nombre, código, arete o raza...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth().testTag("inventory_search_input")
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactSearchField(
+                    query = searchQuery,
+                    onQueryChange = onSearchChange,
+                    placeholder = "Buscar nombre, código o raza...",
+                    modifier = Modifier.weight(1f),
+                    inputTestTag = "inventory_search_input"
+                )
+                RecordDisplayModeToggle(
+                    mode = displayMode,
+                    onModeChange = onDisplayModeChange
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            val allAnimalsCount = (animalsState as? UiState.Success)?.data?.size
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                FilterChip(
+                CompactFilterPill(
                     selected = selectedCategory == null,
                     onClick = { onCategoryChange(null) },
-                    label = { Text("Todos") }
+                    label = if (allAnimalsCount != null) "Todos ($allAnimalsCount)" else "Todos"
                 )
                 AnimalCategory.entries.forEach { cat ->
-                    FilterChip(
+                    val catCount = (animalsState as? UiState.Success)?.data?.count { it.categoria == cat.name }
+                    CompactFilterPill(
                         selected = selectedCategory == cat,
                         onClick = { onCategoryChange(if (selectedCategory == cat) null else cat) },
-                        label = { Text(cat.label) }
+                        label = if (catCount != null && catCount > 0) "${cat.label} ($catCount)" else cat.label
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             when (animalsState) {
                 is UiState.Loading -> {
@@ -221,21 +233,12 @@ fun InventoryScreen(
                             onAction = if (animalsState.data.isEmpty()) onOpenAddAnimal else null
                         )
                     } else {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        if (searchQuery.isNotBlank()) {
                             Text(
-                                text = "${filtered.size} animal(es)",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            RecordDisplayModeToggle(
-                                mode = displayMode,
-                                onModeChange = onDisplayModeChange
+                                text = "${filtered.size} coincidencia(s)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(bottom = 4.dp)
                             )
                         }
 

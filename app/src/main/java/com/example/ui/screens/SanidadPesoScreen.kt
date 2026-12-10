@@ -40,9 +40,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -69,6 +66,9 @@ import com.example.model.buildEngordeAnimalReport
 import com.example.model.filterPesajeAnimals
 import com.example.model.formatAnimalLabel
 import com.example.ui.components.AnimalPickerField
+import com.example.ui.components.CompactFilterPill
+import com.example.ui.components.CompactSearchField
+import com.example.ui.components.CompactSubTabBar
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
 import androidx.compose.foundation.clickable
@@ -77,6 +77,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.draw.clip
 import com.example.ui.components.RecordDisplayModeToggle
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.SubTabOption
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.todayIsoDate
 import com.example.ui.theme.StatusHealthy
@@ -142,38 +143,18 @@ fun SanidadPesoScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 14.dp)
         ) {
+            Spacer(modifier = Modifier.height(6.dp))
+            CompactSubTabBar(
+                options = listOf(
+                    SubTabOption("Vacunación", Icons.Default.Vaccines),
+                    SubTabOption("Pesaje", Icons.Default.MonitorWeight)
+                ),
+                selectedIndex = selectedSubTab,
+                onSelect = { selectedSubTab = it }
+            )
             Spacer(modifier = Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = selectedSubTab == 0,
-                    onClick = { selectedSubTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = { Icon(Icons.Default.Vaccines, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                ) {
-                    Text(
-                        text = "Vacunación",
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                SegmentedButton(
-                    selected = selectedSubTab == 1,
-                    onClick = { selectedSubTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = { Icon(Icons.Default.MonitorWeight, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                ) {
-                    Text(
-                        text = "Pesaje",
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
 
             if (selectedSubTab == 0) {
                 VaccinationsContent(
@@ -496,50 +477,44 @@ private fun WeightControlContent(
 
                 Column(
                     modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = onSearchQueryChange,
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { onSearchQueryChange("") }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Limpiar búsqueda")
-                                }
-                            }
-                        },
-                        placeholder = {
-                            Text(
-                                text = "Buscar en pesaje (nombre, arete o categoría)",
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pesaje_search_input")
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CompactSearchField(
+                            query = searchQuery,
+                            onQueryChange = onSearchQueryChange,
+                            placeholder = "Buscar en pesaje (nombre o arete)",
+                            modifier = Modifier.weight(1f),
+                            inputTestTag = "pesaje_search_input"
+                        )
+                        RecordDisplayModeToggle(
+                            mode = displayMode,
+                            onModeChange = onDisplayModeChange
+                        )
+                    }
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        FilterChip(
+                        CompactFilterPill(
                             selected = selectedCategory == null,
                             onClick = { onCategoryChange(null) },
-                            label = { Text("Todos (${animals.size})") },
+                            label = "Todos (${animals.size})",
                             modifier = Modifier.testTag("pesaje_cat_all")
                         )
                         AnimalCategory.entries.forEach { cat ->
                             val count = categoryCounts[cat] ?: 0
-                            FilterChip(
+                            CompactFilterPill(
                                 selected = selectedCategory == cat,
                                 onClick = { onCategoryChange(cat) },
-                                label = { Text("${cat.label} ($count)") },
+                                label = "${cat.label} ($count)",
                                 modifier = Modifier.testTag("pesaje_cat_${cat.name.lowercase()}")
                             )
                         }
@@ -550,24 +525,24 @@ private fun WeightControlContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            FilterChip(
+                            CompactFilterPill(
                                 selected = selectedClassification == null,
                                 onClick = { onClassificationChange(null) },
-                                label = { Text("Todos (${engordeAnimals.size})") },
+                                label = "Todos (${engordeAnimals.size})",
                                 modifier = Modifier.testTag("pesaje_filter_todos")
                             )
-                            FilterChip(
+                            CompactFilterPill(
                                 selected = selectedClassification == EngordeClassification.PROPIOS,
                                 onClick = { onClassificationChange(EngordeClassification.PROPIOS) },
-                                label = { Text("Propios ($propiosCount)") },
+                                label = "Propios ($propiosCount)",
                                 modifier = Modifier.testTag("pesaje_filter_propios")
                             )
-                            FilterChip(
+                            CompactFilterPill(
                                 selected = selectedClassification == EngordeClassification.NEGOCIO,
                                 onClick = { onClassificationChange(EngordeClassification.NEGOCIO) },
-                                label = { Text("Negocio ($negocioCount)") },
+                                label = "Negocio ($negocioCount)",
                                 modifier = Modifier.testTag("pesaje_filter_negocio")
                             )
                         }
@@ -585,24 +560,11 @@ private fun WeightControlContent(
                             }
                         )
                     } else {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val countLabel = if (selectedCategory == null) {
-                                "${filteredAnimals.size} animal(es)"
-                            } else {
-                                "${filteredAnimals.size} en ${selectedCategory.label}"
-                            }
+                        if (searchQuery.isNotBlank()) {
                             Text(
-                                text = countLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            RecordDisplayModeToggle(
-                                mode = displayMode,
-                                onModeChange = onDisplayModeChange
+                                text = "${filteredAnimals.size} coincidencia(s)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
                             )
                         }
 

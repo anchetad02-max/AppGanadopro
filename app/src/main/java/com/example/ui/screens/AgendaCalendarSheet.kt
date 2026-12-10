@@ -5,6 +5,8 @@ import android.accounts.AccountManager
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,16 +32,16 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.EventAvailable
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Science
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -77,6 +78,7 @@ import com.example.calendar.openDeviceCalendarInsertIntent
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.daysUntilIso
 import com.example.ui.components.formatDisplayDate
+import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.StatusCalving
 import com.example.ui.theme.StatusCalvingBg
 import com.example.ui.theme.StatusHealthy
@@ -109,7 +111,9 @@ fun AgendaCalendarSheet(
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var permissionDeniedNotice by remember { mutableStateOf(false) }
+    var showCalendarSettings by remember { mutableStateOf(false) }
     val activeAccountLabel = calendarState.preferredGoogleEmail.ifBlank { signedInEmail }
+    val isRefreshing = calendarState.isLoadingEvents || calendarState.isSyncing
 
     val accountChooserLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -139,7 +143,8 @@ fun AgendaCalendarSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
     ) {
         LazyColumn(
             modifier = Modifier
@@ -147,6 +152,7 @@ fun AgendaCalendarSheet(
                 .padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Compact Header with Single Update Button
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -156,340 +162,85 @@ fun AgendaCalendarSheet(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Agenda integrada y Calendario",
-                            style = MaterialTheme.typography.headlineSmall
+                            style = MaterialTheme.typography.titleLarge
                         )
                         Text(
-                            text = "${herdEvents.size} fecha(s) del hato • ${calendarState.upcomingEvents.size} evento(s) del calendario",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = "${herdEvents.size} fecha(s) del hato • ${calendarState.upcomingEvents.size} del calendario",
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (calendarState.isIntegrated) {
-                        StatusBadge(
-                            label = "Integrado",
-                            textColor = StatusHealthy,
-                            backgroundColor = StatusHealthyBg
+                    Spacer(modifier = Modifier.width(10.dp))
+                    FilledTonalButton(
+                        onClick = {
+                            if (!calendarState.hasCalendarPermission) {
+                                calendarPermissionLauncher.launch(
+                                    arrayOf(
+                                        Manifest.permission.READ_CALENDAR,
+                                        Manifest.permission.WRITE_CALENDAR
+                                    )
+                                )
+                            } else if (calendarState.selectedCalendarId > 0L) {
+                                onSyncAllToDeviceCalendar()
+                            } else {
+                                onRefreshDeviceCalendar()
+                            }
+                        },
+                        enabled = !isRefreshing,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 44.dp)
+                            .testTag("refresh_device_calendar_button")
+                    ) {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Actualizando", maxLines = 1, softWrap = false)
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Actualizar", maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+
+            // Transient Status / Error Feedback (only shown when relevant)
+            if (permissionDeniedNotice || calendarState.statusMessage != null || calendarState.errorMessage != null) {
+                item {
+                    val isError = permissionDeniedNotice || calendarState.errorMessage != null
+                    val messageText = when {
+                        permissionDeniedNotice -> "Permiso de calendario denegado. Puedes usar el botón en cada fecha o activar el permiso en Ajustes."
+                        calendarState.errorMessage != null -> calendarState.errorMessage
+                        else -> calendarState.statusMessage.orEmpty()
+                    }
+                    Surface(
+                        color = if (isError) StatusWarningBg else StatusHealthyBg,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(
+                            1.dp,
+                            (if (isError) StatusWarning else StatusHealthy).copy(alpha = 0.35f)
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = messageText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isError) StatusWarning else StatusHealthy,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                         )
                     }
                 }
             }
 
-            // Device Calendar Integration Card (Works on ANY phone and ANY registered account)
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    ),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.PhoneAndroid,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Agenda del teléfono y cuenta registrada",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.AccountCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Cuenta Google preferida",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = activeAccountLabel.ifBlank { "Cualquier cuenta registrada en este teléfono" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        val intent = AccountManager.newChooseAccountIntent(
-                                            null,
-                                            null,
-                                            arrayOf("com.google"),
-                                            null,
-                                            null,
-                                            null,
-                                            null
-                                        )
-                                        accountChooserLauncher.launch(intent)
-                                    }.onFailure {
-                                        onShowLocalMessage("No hay cuentas Google disponibles en Ajustes de este teléfono.")
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                                modifier = Modifier
-                                    .heightIn(min = 44.dp)
-                                    .testTag("calendar_choose_account_button")
-                            ) {
-                                Text(
-                                    text = if (activeAccountLabel.isBlank()) "Elegir" else "Cambiar",
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        if (!calendarState.hasCalendarPermission) {
-                            Text(
-                                text = "Conecta el calendario de este dispositivo para ver tus citas del teléfono dentro de GanadoPro y guardar automáticamente partos, celos y vacunas en la cuenta Google o agenda del teléfono.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (permissionDeniedNotice) {
-                                Surface(
-                                    color = StatusWarningBg,
-                                    shape = MaterialTheme.shapes.small,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "Permiso de calendario denegado. Puedes otorgarlo arriba o usar el botón en cada fecha para agregarla manualmente.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = StatusWarning,
-                                        modifier = Modifier.padding(10.dp)
-                                    )
-                                }
-                            }
-                            Button(
-                                onClick = {
-                                    calendarPermissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.READ_CALENDAR,
-                                            Manifest.permission.WRITE_CALENDAR
-                                        )
-                                    )
-                                },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("grant_device_calendar_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CalendarMonth,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Conectar agenda del teléfono")
-                            }
-                        } else {
-                            if (calendarState.deviceCalendars.isNotEmpty()) {
-                                Text(
-                                    text = "Calendario vinculado (cuenta del dispositivo):",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    calendarState.deviceCalendars.forEach { cal ->
-                                        val selected = cal.id == calendarState.selectedCalendarId
-                                        FilterChip(
-                                            selected = selected,
-                                            onClick = { onSelectDeviceCalendar(cal.id) },
-                                            label = {
-                                                Text(
-                                                    text = cal.label,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            },
-                                            leadingIcon = if (selected) {
-                                                {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            } else null
-                                        )
-                                    }
-                                }
-                                calendarState.selectedCalendar?.let { selectedCal ->
-                                    if (selectedCal.isGoogleAccount) {
-                                        Text(
-                                            text = "Sincronización activa con Google Calendar (${selectedCal.accountName.ifBlank { selectedCal.displayName }}).",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = StatusHealthy
-                                        )
-                                    }
-                                }
-                            } else {
-                                Text(
-                                    text = "No se detectaron calendarios editables en este teléfono. Abre la app Calendario una vez o verifica tu cuenta Google.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                OutlinedButton(
-                                    onClick = {
-                                        if (!openDeviceCalendarAppIntent(context)) {
-                                            onShowLocalMessage("No se encontró app de Calendario instalada en este teléfono.")
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                    modifier = Modifier.heightIn(min = 44.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Abrir app Calendario")
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Sincronización automática con el teléfono",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = "Envía nuevas fechas con recordatorio 1 día antes.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Switch(
-                                    checked = calendarState.autoSyncDeviceCalendar,
-                                    onCheckedChange = onToggleAutoSyncDevice,
-                                    modifier = Modifier.testTag("device_calendar_auto_sync_switch")
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Button(
-                                    onClick = onSyncAllToDeviceCalendar,
-                                    enabled = !calendarState.isSyncing && calendarState.selectedCalendarId > 0L,
-                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("sync_device_calendar_button")
-                                ) {
-                                    if (calendarState.isSyncing) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text("Sincronizando...", maxLines = 1)
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.Sync,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Sincronizar con teléfono",
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                OutlinedButton(
-                                    onClick = onRefreshDeviceCalendar,
-                                    enabled = !calendarState.isLoadingEvents && !calendarState.isSyncing,
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                                    modifier = Modifier
-                                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                        .testTag("refresh_device_calendar_button")
-                                ) {
-                                    if (calendarState.isLoadingEvents) {
-                                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.Refresh,
-                                            contentDescription = "Actualizar agenda del teléfono",
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        if (isOnline &&
-                            !calendarState.isCloudOAuthUnregistered &&
-                            calendarState.selectedCalendar?.isGoogleAccount != true
-                        ) {
-                            TextButton(
-                                onClick = onSyncAllToGoogleCloud,
-                                enabled = !calendarState.isSyncing,
-                                modifier = Modifier.align(Alignment.End)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.CloudSync,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Respaldar también en API Google Calendar")
-                            }
-                        }
-
-                        calendarState.statusMessage?.let { msg ->
-                            Text(
-                                text = msg,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = StatusHealthy
-                            )
-                        }
-                        calendarState.errorMessage?.let { err ->
-                            Text(
-                                text = err,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Section 1: Herd Agenda Dates
+            // Section 1: Herd Agenda Dates (Primary Content Immediately Visible)
             item {
                 Text(
                     text = "Fechas de agenda ganadera",
@@ -500,11 +251,11 @@ fun AgendaCalendarSheet(
 
             if (herdEvents.isEmpty()) {
                 item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
-                        ),
-                        shape = MaterialTheme.shapes.medium
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = "No tienes partos probables, próximos celos ni refuerzos pendientes registrados.",
@@ -532,11 +283,11 @@ fun AgendaCalendarSheet(
                 }
             }
 
-            // Section 2: Phone & Google Calendar Upcoming Events integrated into the app agenda
+            // Section 2: Phone & Google Calendar Upcoming Events
             if (calendarState.upcomingEvents.isNotEmpty() || calendarState.isIntegrated) {
                 item {
                     Spacer(modifier = Modifier.height(4.dp))
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Eventos próximos de tu calendario del teléfono",
@@ -556,6 +307,270 @@ fun AgendaCalendarSheet(
                 } else {
                     items(calendarState.upcomingEvents, key = { it.id.ifBlank { it.title + it.dateIso } }) { gEvent ->
                         GoogleCalendarEventCard(event = gEvent)
+                    }
+                }
+            }
+
+            // Section 3: Hidden-by-default Phone & Account Calendar Configuration (Collapsed at Bottom)
+            item {
+                Spacer(modifier = Modifier.height(4.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Spacer(modifier = Modifier.height(8.dp))
+                Surface(
+                    onClick = { showCalendarSettings = !showCalendarSettings },
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("toggle_calendar_settings_button")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhoneAndroid,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Configuración de cuenta y calendario",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = activeAccountLabel.ifBlank {
+                                    calendarState.selectedCalendar?.label ?: "Cuenta y calendario del dispositivo"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showCalendarSettings) {
+                                Icons.Default.KeyboardArrowUp
+                            } else {
+                                Icons.Default.KeyboardArrowDown
+                            },
+                            contentDescription = if (showCalendarSettings) "Ocultar configuración" else "Mostrar configuración",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = showCalendarSettings) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        shape = MaterialTheme.shapes.large,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AccountCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Cuenta Google preferida",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = activeAccountLabel.ifBlank { "Cualquier cuenta registrada en este teléfono" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            val intent = AccountManager.newChooseAccountIntent(
+                                                null,
+                                                null,
+                                                arrayOf("com.google"),
+                                                null,
+                                                null,
+                                                null,
+                                                null
+                                            )
+                                            accountChooserLauncher.launch(intent)
+                                        }.onFailure {
+                                            onShowLocalMessage("No hay cuentas Google disponibles en Ajustes de este teléfono.")
+                                        }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 44.dp)
+                                        .testTag("calendar_choose_account_button")
+                                ) {
+                                    Text(
+                                        text = if (activeAccountLabel.isBlank()) "Elegir" else "Cambiar",
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            if (!calendarState.hasCalendarPermission) {
+                                Text(
+                                    text = "Conecta el calendario del dispositivo para sincronizar automáticamente partos, celos y vacunas.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Button(
+                                    onClick = {
+                                        calendarPermissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.READ_CALENDAR,
+                                                Manifest.permission.WRITE_CALENDAR
+                                            )
+                                        )
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("grant_device_calendar_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CalendarMonth,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Conectar agenda del teléfono")
+                                }
+                            } else {
+                                if (calendarState.deviceCalendars.isNotEmpty()) {
+                                    Text(
+                                        text = "Calendario vinculado:",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        calendarState.deviceCalendars.forEach { cal ->
+                                            val selected = cal.id == calendarState.selectedCalendarId
+                                            FilterChip(
+                                                selected = selected,
+                                                onClick = { onSelectDeviceCalendar(cal.id) },
+                                                label = {
+                                                    Text(
+                                                        text = cal.label,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                },
+                                                leadingIcon = if (selected) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = Icons.Default.Check,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                } else null
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        text = "No se detectaron calendarios editables en este teléfono.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (!openDeviceCalendarAppIntent(context)) {
+                                                onShowLocalMessage("No se encontró app de Calendario instalada en este teléfono.")
+                                            }
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                        modifier = Modifier.heightIn(min = 44.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Abrir app Calendario")
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Sincronización automática",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Recordatorio automático 1 día antes.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = calendarState.autoSyncDeviceCalendar,
+                                        onCheckedChange = onToggleAutoSyncDevice,
+                                        modifier = Modifier.testTag("device_calendar_auto_sync_switch")
+                                    )
+                                }
+                            }
+
+                            if (isOnline &&
+                                !calendarState.isCloudOAuthUnregistered &&
+                                calendarState.selectedCalendar?.isGoogleAccount != true
+                            ) {
+                                TextButton(
+                                    onClick = onSyncAllToGoogleCloud,
+                                    enabled = !calendarState.isSyncing,
+                                    modifier = Modifier.align(Alignment.End)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CloudSync,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Respaldar también en API Google Calendar")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -582,16 +597,15 @@ private fun HerdAgendaItemCard(
     val days = daysUntilIso(event.isoDate)
     val daysLabel = when {
         days == null -> ""
-        days < 0 -> " • Hace ${-days} d"
-        days == 0L -> " • Hoy"
-        else -> " • En $days d"
+        days < 0 -> "Hace ${-days} d"
+        days == 0L -> "Hoy"
+        else -> "En $days d"
     }
 
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
-        ),
-        shape = MaterialTheme.shapes.medium
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
@@ -602,6 +616,7 @@ private fun HerdAgendaItemCard(
             Surface(
                 shape = CircleShape,
                 color = bg,
+                border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
                 modifier = Modifier.size(40.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -634,17 +649,36 @@ private fun HerdAgendaItemCard(
                 }
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = event.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                Text(
-                    text = "${formatDisplayDate(event.isoDate)}$daysLabel",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = formatDisplayDate(event.isoDate),
+                        style = MonoCodeStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (daysLabel.isNotBlank()) {
+                        Surface(
+                            shape = MaterialTheme.shapes.extraSmall,
+                            color = bg
+                        ) {
+                            Text(
+                                text = daysLabel,
+                                style = MonoCodeStyle,
+                                color = tint,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
                 if (isSynced) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
@@ -684,11 +718,10 @@ private fun HerdAgendaItemCard(
 
 @Composable
 private fun GoogleCalendarEventCard(event: CalendarEventUi) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        ),
-        shape = MaterialTheme.shapes.medium
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(
             modifier = Modifier
@@ -699,12 +732,13 @@ private fun GoogleCalendarEventCard(event: CalendarEventUi) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = event.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = "${formatDisplayDate(event.dateIso)} • ${event.dateTimeLabel}",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MonoCodeStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }

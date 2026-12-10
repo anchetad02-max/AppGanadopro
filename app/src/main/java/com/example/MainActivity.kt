@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,13 +25,16 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Agriculture
@@ -55,9 +59,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -69,8 +70,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -83,6 +82,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -92,6 +93,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -553,16 +555,30 @@ private fun MainGanadoShell(
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
-                    Column {
-                        TopAppBar(
-                            title = {
-                                Column {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .windowInsetsPadding(WindowInsets.statusBars)
+                                    .height(48.dp)
+                                    .padding(start = 14.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(0.dp)
+                                ) {
                                     Text(
                                         text = buildHeaderDisplayTitle(
                                             farmName = farmProfile.farmName,
                                             fallbackAppName = stringResource(R.string.app_name)
                                         ),
-                                        style = MaterialTheme.typography.titleLarge,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.testTag("top_bar_farm_title")
@@ -572,21 +588,22 @@ private fun MainGanadoShell(
                                             ownerName = farmProfile.ownerName,
                                             tabLabel = stringResource(currentTab.labelRes)
                                         ),
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
-                            },
-                            actions = {
                                 IconButton(
                                     onClick = { showDriveSheet = true },
-                                    modifier = Modifier.testTag("open_drive_backup_button")
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .testTag("open_drive_backup_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.Backup,
                                         contentDescription = stringResource(R.string.drive_backup_title),
+                                        modifier = Modifier.size(20.dp),
                                         tint = if (driveState.pendingBackup) {
                                             StatusWarning
                                         } else if (driveState.isConnected) {
@@ -598,11 +615,14 @@ private fun MainGanadoShell(
                                 }
                                 IconButton(
                                     onClick = { showCalendarSheet = true },
-                                    modifier = Modifier.testTag("open_calendar_agenda_button")
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .testTag("open_calendar_agenda_button")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.CalendarMonth,
                                         contentDescription = stringResource(R.string.calendar_title),
+                                        modifier = Modifier.size(20.dp),
                                         tint = if (calendarState.isIntegrated) {
                                             StatusHealthy
                                         } else {
@@ -615,10 +635,11 @@ private fun MainGanadoShell(
                                     isOnline = isOnline,
                                     onClick = { showAccountDialog = true }
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
                                 IconButton(
                                     onClick = { showAccountDialog = true },
-                                    modifier = Modifier.testTag("account_action_button")
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .testTag("account_action_button")
                                 ) {
                                     Icon(
                                         imageVector = if (isCloudSession) {
@@ -630,67 +651,92 @@ private fun MainGanadoShell(
                                             stringResource(R.string.sign_out)
                                         } else {
                                             "Finca y cuenta"
-                                        }
+                                        },
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-                            },
-                            colors = TopAppBarDefaults.topAppBarColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        }
                     }
                 },
                 bottomBar = {
                     if (!useRail) {
-                        Column {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            NavigationBar(
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                tonalElevation = 0.dp
-                            ) {
-                                GanadoTab.entries.forEach { tab ->
-                                    val selected = currentTab == tab
-                                    val label = stringResource(tab.labelRes)
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { currentTab = tab },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = MaterialTheme.colorScheme.primary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        icon = {
-                                            val iconRes = tab.customIconRes
-                                            if (iconRes != null) {
-                                                Icon(
-                                                    painter = painterResource(iconRes),
-                                                    contentDescription = label,
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                            } else {
-                                                val vector = if (selected) tab.selectedIcon else tab.unselectedIcon
-                                                if (vector != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .windowInsetsPadding(WindowInsets.navigationBars)
+                                        .height(54.dp)
+                                        .padding(horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    GanadoTab.entries.forEach { tab ->
+                                        val selected = currentTab == tab
+                                        val label = stringResource(tab.labelRes)
+                                        val tint = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .clickable { currentTab = tab }
+                                                .testTag("nav_${tab.name.lowercase()}"),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .width(42.dp)
+                                                    .height(24.dp)
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(
+                                                        if (selected) MaterialTheme.colorScheme.primaryContainer
+                                                        else Color.Transparent
+                                                    ),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                val iconRes = tab.customIconRes
+                                                if (iconRes != null) {
                                                     Icon(
-                                                        imageVector = vector,
-                                                        contentDescription = label
+                                                        painter = painterResource(iconRes),
+                                                        contentDescription = label,
+                                                        tint = tint,
+                                                        modifier = Modifier.size(19.dp)
                                                     )
+                                                } else {
+                                                    val vector = if (selected) tab.selectedIcon else tab.unselectedIcon
+                                                    if (vector != null) {
+                                                        Icon(
+                                                            imageVector = vector,
+                                                            contentDescription = label,
+                                                            tint = tint,
+                                                            modifier = Modifier.size(19.dp)
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        },
-                                        label = {
+                                            Spacer(modifier = Modifier.height(2.dp))
                                             Text(
                                                 text = label,
-                                                style = MaterialTheme.typography.labelMedium,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = tint,
                                                 maxLines = 1,
                                                 softWrap = false,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                        },
-                                        modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
-                                    )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -999,7 +1045,10 @@ private fun MainGanadoShell(
                 calendarViewModel.syncAllHerdEvents(context, herdAgendaEvents, isOnline)
             },
             onShowLocalMessage = { msg -> viewModel.showFeedback(msg) },
-            onDismiss = { showCalendarSheet = false }
+            onDismiss = {
+                calendarViewModel.clearMessages()
+                showCalendarSheet = false
+            }
         )
     }
 
@@ -1311,11 +1360,11 @@ private fun ConnectivityStatusChip(
         border = BorderStroke(1.dp, fg.copy(alpha = 0.4f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
-            Spacer(modifier = Modifier.width(5.dp))
+            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(13.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = label,
                 style = MonoCodeStyle,

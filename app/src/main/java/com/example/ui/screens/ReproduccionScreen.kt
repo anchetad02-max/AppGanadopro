@@ -50,9 +50,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -101,6 +98,8 @@ import com.example.model.resolvePregnancyServiceType
 import com.example.model.resolvePregnancySirePurity
 import com.example.ui.components.AnimalPickerField
 import com.example.ui.components.CalvingStatusBadge
+import com.example.ui.components.CompactFilterPill
+import com.example.ui.components.CompactSubTabBar
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EnumChipsRow
@@ -109,6 +108,7 @@ import com.example.ui.components.PregnancyStatusBadge
 import androidx.compose.material.icons.filled.Edit
 import com.example.ui.components.RecordDisplayModeToggle
 import com.example.ui.components.StatusBadge
+import com.example.ui.components.SubTabOption
 import com.example.ui.components.addDaysIso
 import com.example.ui.components.daysUntilIso
 import com.example.ui.components.formatDisplayDate
@@ -174,51 +174,19 @@ fun ReproduccionScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 14.dp)
         ) {
+            Spacer(modifier = Modifier.height(6.dp))
+            CompactSubTabBar(
+                options = listOf(
+                    SubTabOption("Insem.", icon = Icons.Default.Science),
+                    SubTabOption("Preñez", iconPainter = painterResource(R.drawable.ic_cow_pregnant)),
+                    SubTabOption("Partos", iconPainter = painterResource(R.drawable.ic_cow_calving))
+                ),
+                selectedIndex = selectedSubTab,
+                onSelect = { selectedSubTab = it }
+            )
             Spacer(modifier = Modifier.height(8.dp))
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = selectedSubTab == 0,
-                    onClick = { selectedSubTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                    icon = { Icon(Icons.Default.Science, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                ) {
-                    Text(
-                        text = "Insem.",
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                SegmentedButton(
-                    selected = selectedSubTab == 1,
-                    onClick = { selectedSubTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                    icon = { Icon(painter = painterResource(R.drawable.ic_cow_pregnant), contentDescription = null, modifier = Modifier.size(18.dp)) }
-                ) {
-                    Text(
-                        text = "Preñez",
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                SegmentedButton(
-                    selected = selectedSubTab == 2,
-                    onClick = { selectedSubTab = 2 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                    icon = { Icon(painter = painterResource(R.drawable.ic_cow_calving), contentDescription = null, modifier = Modifier.size(18.dp)) }
-                ) {
-                    Text(
-                        text = "Partos",
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
 
             when (selectedSubTab) {
                 0 -> InseminationsTab(
@@ -1024,25 +992,25 @@ private fun PregnanciesTab(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState())
-                            .padding(bottom = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        FilterChip(
+                        CompactFilterPill(
                             selected = selectedServiceFilter == null,
                             onClick = { selectedServiceFilter = null },
-                            label = { Text("Todos (${list.size})") },
+                            label = "Todos (${list.size})",
                             modifier = Modifier.testTag("pregnancy_filter_all")
                         )
-                        FilterChip(
+                        CompactFilterPill(
                             selected = selectedServiceFilter == ServiceType.ARTIFICIAL,
                             onClick = { selectedServiceFilter = ServiceType.ARTIFICIAL },
-                            label = { Text("Inseminación Artificial ($iaCount)") },
+                            label = "Inseminación Artificial ($iaCount)",
                             modifier = Modifier.testTag("pregnancy_filter_artificial")
                         )
-                        FilterChip(
+                        CompactFilterPill(
                             selected = selectedServiceFilter == ServiceType.MONTA_NATURAL,
                             onClick = { selectedServiceFilter = ServiceType.MONTA_NATURAL },
-                            label = { Text("Monta Natural ($montaCount)") },
+                            label = "Monta Natural ($montaCount)",
                             modifier = Modifier.testTag("pregnancy_filter_monta")
                         )
                     }
