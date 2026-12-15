@@ -25,7 +25,9 @@ import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
+import com.example.model.ReproductiveStatus
 import com.example.model.ServiceType
+import com.example.model.SprayBathRecord
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.google.android.gms.common.api.ApiException
@@ -318,5 +320,159 @@ class DriveBackupPayloadTest {
         FarmProfilePrefs.savePreferredGoogleEmail(context, "rancho2@gmail.com")
         assertEquals("rancho2@gmail.com", FarmProfilePrefs.read(context).preferredGoogleEmail)
         assertEquals(-1L, FarmProfilePrefs.read(context).selectedDeviceCalendarId)
+    }
+
+    @Test
+    fun sprayBathsSurviveDriveBackupRoundTripLegacyJsonAndLocalPersistence() = runTest {
+        val spray = SprayBathRecord(
+            id = "sb_10",
+            animalId = "a1",
+            animalArete = "AR-01",
+            animalNombre = "Luna",
+            componente = "Amitraz 12.5%",
+            dosis = "1 ml/L agua",
+            fechaAplicacion = "2026-12-10",
+            observaciones = "Control de garrapatas"
+        )
+        val payload = buildDriveBackupPayload(
+            animals = listOf(Animal(id = "a1", arete = "AR-01", nombre = "Luna")),
+            vaccinations = emptyList(),
+            weights = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            sourceMode = "local",
+            sprayBaths = listOf(spray)
+        )
+        assertEquals(2, payload.totalRecordCount())
+
+        val parsed = parseBackupPayload(serializeBackupPayload(payload))!!
+        val lists = parsed.toDomainLists()
+        assertEquals(1, lists.sprayBaths.size)
+        assertEquals("Amitraz 12.5%", lists.sprayBaths.first().componente)
+        assertEquals("1 ml/L agua", lists.sprayBaths.first().dosis)
+        assertEquals("2026-12-10", lists.sprayBaths.first().fechaAplicacion)
+
+        // Legacy backup JSON without sprayBaths field still parses cleanly
+        val legacyJson = """{"schemaVersion":1,"animals":[],"vaccinations":[],"weights":[],"inseminations":[],"pregnancies":[],"calvings":[]}"""
+        val legacyParsed = parseBackupPayload(legacyJson)!!
+        assertTrue(legacyParsed.toDomainLists().sprayBaths.isEmpty())
+
+        // Local Room DB CRUD and restore for spray baths
+        repo.importBackupRecords(
+            animals = lists.animals,
+            vaccinations = emptyList(),
+            weights = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            sprayBaths = lists.sprayBaths
+        ).getOrThrow()
+        assertEquals(1, repo.observeSprayBaths().first().size)
+        assertEquals(2, repo.observeLocalRecordCount().first())
+
+        repo.addSprayBath(
+            SprayBathRecord(
+                animalId = "a1",
+                animalArete = "AR-01",
+                animalNombre = "Luna",
+                componente = "Cipermetrina",
+                dosis = "20 ml / 20 L",
+                fechaAplicacion = "2026-12-12"
+            )
+        ).getOrThrow()
+        val afterAdd = repo.observeSprayBaths().first()
+        assertEquals(2, afterAdd.size)
+        assertEquals("2026-12-12", afterAdd.first().fechaAplicacion)
+
+        repo.deleteSprayBath("sb_10").getOrThrow()
+        assertEquals(1, repo.observeSprayBaths().first().size)
+    }
+
+    @Test
+    fun batchActivitiesPersistAtomicallyAndUpdateAnimalStatuses() = runTest {
+        val cows = listOf(
+            Animal(
+                id = "a1",
+                arete = "AR-01",
+                nombre = "Luna",
+                categoria = AnimalCategory.VACA.name,
+                sexo = AnimalSex.HEMBRA.name,
+                pesoActualKg = 400.0,
+                estadoReproductivo = ReproductiveStatus.VACIA.name
+            ),
+            Animal(
+                id = "a2",
+                arete = "AR-02",
+                nombre = "Sol",
+                categoria = AnimalCategory.NOVILLA.name,
+                sexo = AnimalSex.HEMBRA.name,
+                pesoActualKg = 310.0,
+                estadoReproductivo = ReproductiveStatus.VACIA.name
+            )
+        )
+        cows.forEach { repo.saveAnimal(it).getOrThrow() }
+
+        val vacCount = repo.addVaccinations(
+            cows.map {
+                VaccinationRecord(
+                    animalId = it.id,
+                    animalArete = it.arete,
+                    animalNombre = it.nombre,
+                    vacuna = "Aftosa",
+                    dosis = "5 ml SC",
+                    fechaAplicacion = "2026-12-10"
+                )
+            }
+        ).getOrThrow()
+        assertEquals(2, vacCount)
+        assertEquals(2, repo.observeVaccinations().first().size)
+
+        val bathCount = repo.addSprayBaths(
+            cows.map {
+                SprayBathRecord(
+                    animalId = it.id,
+                    animalArete = it.arete,
+                    animalNombre = it.nombre,
+                    componente = "Amitraz 12.5%",
+                    dosis = "1 ml/L",
+                    fechaAplicacion = "2026-12-11"
+                )
+            }
+        ).getOrThrow()
+        assertEquals(2, bathCount)
+        assertEquals(2, repo.observeSprayBaths().first().size)
+
+        val weightCount = repo.addWeightRecords(
+            listOf(
+                WeightRecord(animalId = "a1", animalArete = "AR-01", animalNombre = "Luna", pesoKg = 435.0, fechaPesaje = "2026-12-12"),
+                WeightRecord(animalId = "a2", animalArete = "AR-02", animalNombre = "Sol", pesoKg = 330.0, fechaPesaje = "2026-12-12")
+            )
+        ).getOrThrow()
+        assertEquals(2, weightCount)
+        assertEquals(2, repo.observeWeights().first().size)
+
+        val insemCount = repo.addInseminations(
+            cows.map {
+                InseminationRecord(
+                    vacaId = it.id,
+                    vacaArete = it.arete,
+                    vacaNombre = it.nombre,
+                    fechaInseminacion = "2026-12-13",
+                    tipoServicio = ServiceType.ARTIFICIAL.name,
+                    toroRaza = "Holstein #99",
+                    resultado = InseminationResult.PENDIENTE.name
+                )
+            }
+        ).getOrThrow()
+        assertEquals(2, insemCount)
+        assertEquals(2, repo.observeInseminations().first().size)
+
+        val updatedAnimals = repo.observeAnimals().first().associateBy { it.id }
+        assertEquals(435.0, updatedAnimals.getValue("a1").pesoActualKg, 0.01)
+        assertEquals("2026-12-12", updatedAnimals.getValue("a1").fechaUltimoPeso)
+        assertEquals(330.0, updatedAnimals.getValue("a2").pesoActualKg, 0.01)
+        assertEquals(ReproductiveStatus.INSEMINADA.name, updatedAnimals.getValue("a1").estadoReproductivo)
+        assertEquals(ReproductiveStatus.INSEMINADA.name, updatedAnimals.getValue("a2").estadoReproductivo)
     }
 }

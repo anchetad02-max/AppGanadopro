@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.ChildFriendly
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Vaccines
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -54,6 +55,7 @@ import com.example.model.AnimalCalvingReport
 import com.example.model.AnimalDetailedReport
 import com.example.model.AnimalInseminationReport
 import com.example.model.AnimalPregnancyReport
+import com.example.model.AnimalSprayBathReport
 import com.example.model.AnimalVaccinationReport
 import com.example.model.CalvingStatus
 import com.example.model.CalvingType
@@ -302,9 +304,9 @@ fun AnimalDetailedReportSection(
 ) {
     val tabs = remember(report.isFemale) {
         if (report.isFemale) {
-            listOf("Todo", "Peso", "Vacunas", "Inseminación", "Preñeces", "Partos", "Genealogía")
+            listOf("Todo", "Peso", "Vacunas", "Aspersión", "Inseminación", "Preñeces", "Partos", "Genealogía")
         } else {
-            listOf("Todo", "Peso", "Vacunas", "Genealogía")
+            listOf("Todo", "Peso", "Vacunas", "Aspersión", "Genealogía")
         }
     }
     var selectedTab by remember(report.animal.id, report.isFemale) { mutableIntStateOf(0) }
@@ -357,13 +359,14 @@ fun AnimalDetailedReportSection(
 
         val showWeight = selectedTab == 0 || selectedTab == 1
         val showVacc = selectedTab == 0 || selectedTab == 2
-        val showInsem = report.isFemale && (selectedTab == 0 || selectedTab == 3)
-        val showPreg = report.isFemale && (selectedTab == 0 || selectedTab == 4)
-        val showCalv = report.isFemale && (selectedTab == 0 || selectedTab == 5)
+        val showSpray = selectedTab == 0 || selectedTab == 3
+        val showInsem = report.isFemale && (selectedTab == 0 || selectedTab == 4)
+        val showPreg = report.isFemale && (selectedTab == 0 || selectedTab == 5)
+        val showCalv = report.isFemale && (selectedTab == 0 || selectedTab == 6)
         val showGenealogy = if (report.isFemale) {
-            selectedTab == 0 || selectedTab == 6
+            selectedTab == 0 || selectedTab == 7
         } else {
-            selectedTab == 0 || selectedTab == 3
+            selectedTab == 0 || selectedTab == 4
         }
 
         if (showWeight) {
@@ -371,6 +374,9 @@ fun AnimalDetailedReportSection(
         }
         if (showVacc) {
             VaccinationReportCard(report.vaccinationReport)
+        }
+        if (showSpray) {
+            SprayBathReportCard(report.sprayBathReport)
         }
         if (showInsem && report.inseminationReport != null) {
             InseminationReportCard(report.inseminationReport)
@@ -770,6 +776,89 @@ private fun VaccinationReportCard(report: AnimalVaccinationReport) {
                 }
                 Text(
                     text = formatDisplayDate(v.fechaAplicacion),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SprayBathReportCard(report: AnimalSprayBathReport) {
+    ReportSectionCard(
+        title = "Baños de aspersión (${report.totalBaths})",
+        subtitle = if (report.totalBaths > 0) {
+            val lastText = if (report.lastBathDate.isNotBlank()) "Último: ${formatDisplayDate(report.lastBathDate)}" else ""
+            listOfNotNull(
+                "${report.uniqueComponentsCount} componente(s)",
+                lastText.takeIf { it.isNotBlank() }
+            ).joinToString(" • ")
+        } else {
+            "Sin baños de aspersión registrados para este animal"
+        },
+        icon = Icons.Default.WaterDrop,
+        accentColor = AzureBlue
+    ) {
+        if (report.totalBaths == 0) {
+            Text(
+                text = "Registra un baño de aspersión para llevar el historial de componentes y dosis aplicados a este animal.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            return@ReportSectionCard
+        }
+
+        if (report.componentBreakdown.isNotEmpty()) {
+            Text(
+                text = "Distribución por componente (%)",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+            val chartPalette = listOf(AzureBlue, RoyalBlue, RanchBlue, StatusHealthy, StatusPregnancy)
+            report.componentBreakdown.forEachIndexed { idx, slice ->
+                PercentageProgressRow(
+                    label = slice.label,
+                    countText = "${slice.count} baño(s)",
+                    percent = slice.percent,
+                    barColor = chartPalette[idx % chartPalette.size]
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        }
+
+        Text(
+            text = "Historial de baños de aspersión",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold
+        )
+        report.records.forEach { s ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = s.componente,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    val meta = buildList {
+                        if (s.dosis.isNotBlank()) add("Dosis: ${s.dosis}")
+                        if (s.observaciones.isNotBlank()) add(s.observaciones)
+                    }.joinToString(" • ")
+                    if (meta.isNotBlank()) {
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = formatDisplayDate(s.fechaAplicacion),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )

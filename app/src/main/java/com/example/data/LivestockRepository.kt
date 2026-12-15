@@ -17,6 +17,7 @@ import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
 import com.example.model.ServiceType
+import com.example.model.SprayBathRecord
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.example.model.calculateGestationFromDates
@@ -137,6 +138,9 @@ class LivestockRepository(
 
     override fun observeVaccinations(): Flow<List<VaccinationRecord>> =
         observeUserCollection("vaccinations", VaccinationRecord::class.java, "fechaAplicacion")
+
+    override fun observeSprayBaths(): Flow<List<SprayBathRecord>> =
+        observeUserCollection("spray_baths", SprayBathRecord::class.java, "fechaAplicacion")
 
     override fun observeWeights(): Flow<List<WeightRecord>> =
         observeUserCollection("weights", WeightRecord::class.java, "fechaPesaje")
@@ -307,12 +311,116 @@ class LivestockRepository(
         }
     }
 
+    override suspend fun addVaccinations(records: List<VaccinationRecord>): Result<Int> {
+        if (records.isEmpty()) return Result.success(0)
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/vaccinations"
+        return try {
+            val uid = requireUserId()
+            val colRef = db.collection("users").document(uid).collection("vaccinations")
+            records.forEach { record ->
+                require(record.animalId.isNotBlank()) { "Selecciona un animal." }
+                require(record.vacuna.trim().length in 1..80) { "Nombre de vacuna requerido (máx. 80 caracteres)." }
+                require(record.dosis.trim().length in 1..40) { "Dosis requerida (máx. 40 caracteres)." }
+                require(record.fechaAplicacion.trim().length in 1..20) { "Fecha de aplicación requerida." }
+            }
+            for (chunk in records.chunked(400)) {
+                val batch = db.batch()
+                for (record in chunk) {
+                    val docRef = colRef.document()
+                    docPath = docRef.path
+                    batch.set(docRef, buildVaccinationPayload(uid, record))
+                }
+                awaitWriteOrQueueOffline(batch.commit(), OperationType.CREATE, docPath)
+            }
+            Result.success(records.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun deleteVaccination(vaccinationId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/vaccinations/$vaccinationId"
         return try {
             val uid = requireUserId()
             require(vaccinationId.isNotBlank())
             val docRef = db.collection("users").document(uid).collection("vaccinations").document(vaccinationId)
+            docPath = docRef.path
+            awaitWriteOrQueueOffline(docRef.delete(), OperationType.DELETE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    // --- SPRAY BATHS (Baños de aspersión) ---
+
+    override suspend fun addSprayBath(record: SprayBathRecord): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/spray_baths"
+        return try {
+            val uid = requireUserId()
+            val componente = record.componente.trim()
+            val dosis = record.dosis.trim()
+            val fecha = record.fechaAplicacion.trim()
+            require(record.animalId.isNotBlank()) { "Selecciona un animal." }
+            require(componente.length in 1..80) { "Componente requerido (máx. 80 caracteres)." }
+            require(dosis.length in 1..40) { "Dosis requerida (máx. 40 caracteres)." }
+            require(fecha.length in 1..20) { "Fecha requerida." }
+
+            val docRef = db.collection("users").document(uid).collection("spray_baths").document()
+            docPath = docRef.path
+            val payload = buildSprayBathPayload(uid, record)
+            awaitWriteOrQueueOffline(docRef.set(payload), OperationType.CREATE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun addSprayBaths(records: List<SprayBathRecord>): Result<Int> {
+        if (records.isEmpty()) return Result.success(0)
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/spray_baths"
+        return try {
+            val uid = requireUserId()
+            val colRef = db.collection("users").document(uid).collection("spray_baths")
+            records.forEach { record ->
+                require(record.animalId.isNotBlank()) { "Selecciona un animal." }
+                require(record.componente.trim().length in 1..80) { "Componente requerido (máx. 80 caracteres)." }
+                require(record.dosis.trim().length in 1..40) { "Dosis requerida (máx. 40 caracteres)." }
+                require(record.fechaAplicacion.trim().length in 1..20) { "Fecha requerida." }
+            }
+            for (chunk in records.chunked(400)) {
+                val batch = db.batch()
+                for (record in chunk) {
+                    val docRef = colRef.document()
+                    docPath = docRef.path
+                    batch.set(docRef, buildSprayBathPayload(uid, record))
+                }
+                awaitWriteOrQueueOffline(batch.commit(), OperationType.CREATE, docPath)
+            }
+            Result.success(records.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteSprayBath(sprayBathId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/spray_baths/$sprayBathId"
+        return try {
+            val uid = requireUserId()
+            require(sprayBathId.isNotBlank())
+            val docRef = db.collection("users").document(uid).collection("spray_baths").document(sprayBathId)
             docPath = docRef.path
             awaitWriteOrQueueOffline(docRef.delete(), OperationType.DELETE, docPath)
             Result.success(Unit)
@@ -352,6 +460,45 @@ class LivestockRepository(
             )
             awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun addWeightRecords(records: List<WeightRecord>): Result<Int> {
+        if (records.isEmpty()) return Result.success(0)
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/weights"
+        return try {
+            val uid = requireUserId()
+            val weightsCol = db.collection("users").document(uid).collection("weights")
+            val animalsCol = db.collection("users").document(uid).collection("animals")
+            records.forEach { record ->
+                require(record.animalId.isNotBlank()) { "Selecciona un animal." }
+                require(record.pesoKg in 1.0..2500.0) { "El peso debe estar entre 1 y 2500 kg." }
+                require(record.fechaPesaje.trim().length in 1..20) { "Fecha de pesaje requerida." }
+            }
+            for (chunk in records.chunked(200)) {
+                val batch = db.batch()
+                for (record in chunk) {
+                    val weightRef = weightsCol.document()
+                    val animalRef = animalsCol.document(record.animalId)
+                    docPath = weightRef.path
+                    batch.set(weightRef, buildWeightPayload(uid, record))
+                    batch.update(
+                        animalRef,
+                        mapOf(
+                            "pesoActualKg" to record.pesoKg,
+                            "fechaUltimoPeso" to record.fechaPesaje.trim().take(20),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
+            }
+            Result.success(records.size)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -412,6 +559,50 @@ class LivestockRepository(
             )
             awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun addInseminations(records: List<InseminationRecord>): Result<Int> {
+        if (records.isEmpty()) return Result.success(0)
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/inseminations"
+        return try {
+            val uid = requireUserId()
+            val insemCol = db.collection("users").document(uid).collection("inseminations")
+            val animalsCol = db.collection("users").document(uid).collection("animals")
+            records.forEach { record ->
+                require(record.vacaId.isNotBlank()) { "Selecciona una vaca o novilla." }
+                require(record.toroRaza.trim().length in 1..80) { "Indica el toro o raza del semen." }
+                require(record.fechaInseminacion.trim().length in 1..20) { "Fecha de inseminación requerida." }
+            }
+            for (chunk in records.chunked(200)) {
+                val batch = db.batch()
+                for (record in chunk) {
+                    val insemRef = insemCol.document()
+                    val animalRef = animalsCol.document(record.vacaId)
+                    docPath = insemRef.path
+                    val resultStatus = InseminationResult.fromRaw(record.resultado).name
+                    batch.set(insemRef, buildInseminationPayload(uid, record))
+                    val newReproStatus = when (resultStatus) {
+                        InseminationResult.POSITIVA.name -> ReproductiveStatus.PRENADA.name
+                        InseminationResult.NEGATIVA.name -> ReproductiveStatus.VACIA.name
+                        else -> ReproductiveStatus.INSEMINADA.name
+                    }
+                    batch.update(
+                        animalRef,
+                        mapOf(
+                            "estadoReproductivo" to newReproStatus,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                awaitWriteOrQueueOffline(batch.commit(), OperationType.WRITE, docPath)
+            }
+            Result.success(records.size)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -798,9 +989,10 @@ class LivestockRepository(
         weights: List<WeightRecord>,
         inseminations: List<InseminationRecord>,
         pregnancies: List<PregnancyRecord>,
-        calvings: List<CalvingRecord>
+        calvings: List<CalvingRecord>,
+        sprayBaths: List<SprayBathRecord>
     ): Result<Int> {
-        val total = animals.size + vaccinations.size + weights.size +
+        val total = animals.size + vaccinations.size + sprayBaths.size + weights.size +
             inseminations.size + pregnancies.size + calvings.size
         if (total == 0) return Result.success(0)
         return importLocalRecords(
@@ -809,7 +1001,8 @@ class LivestockRepository(
             weights = weights,
             inseminations = inseminations,
             pregnancies = pregnancies,
-            calvings = calvings
+            calvings = calvings,
+            sprayBaths = sprayBaths
         ).map { total }
     }
 
@@ -819,7 +1012,8 @@ class LivestockRepository(
         weights: List<WeightRecord>,
         inseminations: List<InseminationRecord>,
         pregnancies: List<PregnancyRecord>,
-        calvings: List<CalvingRecord>
+        calvings: List<CalvingRecord>,
+        sprayBaths: List<SprayBathRecord> = emptyList()
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/animals"
         return try {
@@ -868,6 +1062,11 @@ class LivestockRepository(
                 docPath = docRef.path
                 docRef.set(buildVaccinationPayload(uid, v)).await()
             }
+            for (s in sprayBaths) {
+                val docRef = userDoc.collection("spray_baths").document(s.id)
+                docPath = docRef.path
+                docRef.set(buildSprayBathPayload(uid, s)).await()
+            }
             for (w in weights) {
                 val docRef = userDoc.collection("weights").document(w.id)
                 docPath = docRef.path
@@ -909,6 +1108,19 @@ class LivestockRepository(
         "fechaAplicacion" to record.fechaAplicacion.trim().take(20),
         "proximaDosis" to record.proximaDosis.trim().take(20).takeIf { it.isNotEmpty() },
         "veterinario" to record.veterinario.trim().take(60).takeIf { it.isNotEmpty() },
+        "observaciones" to record.observaciones.trim().take(300).takeIf { it.isNotEmpty() },
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    ).filterValues { it != null }
+
+    private fun buildSprayBathPayload(uid: String, record: SprayBathRecord): Map<String, Any?> = mapOf(
+        "userId" to uid,
+        "animalId" to record.animalId,
+        "animalArete" to record.animalArete.trim().take(30),
+        "animalNombre" to record.animalNombre.trim().take(60),
+        "componente" to record.componente.trim().take(80),
+        "dosis" to record.dosis.trim().take(40),
+        "fechaAplicacion" to record.fechaAplicacion.trim().take(20),
         "observaciones" to record.observaciones.trim().take(300).takeIf { it.isNotEmpty() },
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()

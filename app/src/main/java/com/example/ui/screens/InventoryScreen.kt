@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,17 +31,21 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MonitorWeight
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Vaccines
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,6 +89,7 @@ import com.example.model.HealthStatus
 import com.example.model.InseminationRecord
 import com.example.model.PregnancyRecord
 import com.example.model.ReproductiveStatus
+import com.example.model.SprayBathRecord
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.example.model.buildAnimalDetailedReport
@@ -99,6 +108,7 @@ import com.example.ui.components.ReproductiveBadge
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.todayIsoDate
+import com.example.ui.components.toggleGroupSelection
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.StatusHealthy
 import com.example.ui.theme.StatusHealthyBg
@@ -117,6 +127,7 @@ fun InventoryScreen(
     inseminations: List<InseminationRecord>,
     pregnancies: List<PregnancyRecord>,
     calvings: List<CalvingRecord>,
+    sprayBaths: List<SprayBathRecord> = emptyList(),
     searchQuery: String,
     selectedCategory: AnimalCategory?,
     displayMode: RecordDisplayMode,
@@ -128,20 +139,140 @@ fun InventoryScreen(
     onEditAnimal: (Animal) -> Unit,
     onDeleteAnimal: (String) -> Unit,
     onQuickAddWeightFor: (Animal) -> Unit,
-    onQuickAddVaccinationFor: (Animal) -> Unit
+    onQuickAddVaccinationFor: (Animal) -> Unit,
+    onQuickAddSprayBathFor: (Animal) -> Unit = {},
+    onBatchVaccinate: (List<Animal>) -> Unit = {},
+    onBatchSprayBath: (List<Animal>) -> Unit = {},
+    onBatchWeigh: (List<Animal>) -> Unit = {},
+    onBatchInseminate: (List<Animal>) -> Unit = {}
 ) {
     var selectedAnimal by remember { mutableStateOf<Animal?>(null) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+
+    BackHandler(enabled = selectionMode) {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
+
+    val allAnimals = (animalsState as? UiState.Success)?.data.orEmpty()
+    val filteredAnimals = remember(allAnimals, searchQuery, selectedCategory) {
+        val q = searchQuery.trim().lowercase(Locale.getDefault())
+        allAnimals.filter { animal ->
+            val matchesCat = selectedCategory == null || animal.categoria == selectedCategory.name
+            val matchesQ = q.isEmpty() ||
+                animal.arete.lowercase().contains(q) ||
+                animal.nombre.lowercase().contains(q) ||
+                animal.raza.lowercase().contains(q)
+            matchesCat && matchesQ
+        }
+    }
+    val selectedAnimalsList = remember(allAnimals, selectedIds) {
+        allAnimals.filter { it.id in selectedIds }
+    }
+    val eligibleFemales = remember(selectedAnimalsList) {
+        selectedAnimalsList.filter {
+            it.sexo == AnimalSex.HEMBRA.name && it.categoria != AnimalCategory.ENGORDE.name
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onOpenAddAnimal,
-                modifier = Modifier.testTag("fab_add_animal"),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
-            ) {
-                Icon(imageVector = Icons.Default.Add, contentDescription = "Agregar animal")
+            if (!selectionMode) {
+                FloatingActionButton(
+                    onClick = onOpenAddAnimal,
+                    modifier = Modifier.testTag("fab_add_animal"),
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ) {
+                    Icon(imageVector = Icons.Default.Add, contentDescription = "Agregar animal")
+                }
+            }
+        },
+        bottomBar = {
+            if (selectionMode && selectedAnimalsList.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    tonalElevation = 4.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("inventory_batch_action_bar")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Acción para ${selectedAnimalsList.size} animal(es)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            BatchActionButton(
+                                icon = Icons.Default.Vaccines,
+                                label = "Vacunar",
+                                testTag = "batch_vaccinate_button",
+                                onClick = {
+                                    val batch = selectedAnimalsList
+                                    selectionMode = false
+                                    selectedIds = emptySet()
+                                    onBatchVaccinate(batch)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            BatchActionButton(
+                                icon = Icons.Default.WaterDrop,
+                                label = "Baño",
+                                testTag = "batch_spray_bath_button",
+                                onClick = {
+                                    val batch = selectedAnimalsList
+                                    selectionMode = false
+                                    selectedIds = emptySet()
+                                    onBatchSprayBath(batch)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            BatchActionButton(
+                                icon = Icons.Default.MonitorWeight,
+                                label = "Pesar",
+                                testTag = "batch_weigh_button",
+                                onClick = {
+                                    val batch = selectedAnimalsList
+                                    selectionMode = false
+                                    selectedIds = emptySet()
+                                    onBatchWeigh(batch)
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (eligibleFemales.isNotEmpty()) {
+                                BatchActionButton(
+                                    icon = Icons.Default.Science,
+                                    label = if (eligibleFemales.size < selectedAnimalsList.size) {
+                                        "Serv. (${eligibleFemales.size})"
+                                    } else {
+                                        "Servicio"
+                                    },
+                                    testTag = "batch_inseminate_button",
+                                    onClick = {
+                                        val batch = eligibleFemales
+                                        selectionMode = false
+                                        selectedIds = emptySet()
+                                        onBatchInseminate(batch)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     ) { innerPadding ->
@@ -154,7 +285,7 @@ fun InventoryScreen(
             Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CompactSearchField(
@@ -164,6 +295,35 @@ fun InventoryScreen(
                     modifier = Modifier.weight(1f),
                     inputTestTag = "inventory_search_input"
                 )
+                Surface(
+                    onClick = {
+                        if (selectionMode) {
+                            selectionMode = false
+                            selectedIds = emptySet()
+                        } else {
+                            selectionMode = true
+                        }
+                    },
+                    color = if (selectionMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shape = MaterialTheme.shapes.medium,
+                    border = BorderStroke(
+                        1.dp,
+                        if (selectionMode) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                        else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .size(40.dp)
+                        .testTag("inventory_selection_mode_toggle")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.Checklist,
+                            contentDescription = if (selectionMode) "Salir de selección múltiple" else "Seleccionar varios animales",
+                            tint = if (selectionMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
                 RecordDisplayModeToggle(
                     mode = displayMode,
                     onModeChange = onDisplayModeChange
@@ -191,6 +351,55 @@ fun InventoryScreen(
                     )
                 }
             }
+            if (selectionMode && animalsState is UiState.Success) {
+                Spacer(modifier = Modifier.height(6.dp))
+                val visibleIds = remember(filteredAnimals) { filteredAnimals.map { it.id }.toSet() }
+                val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedIds }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${selectedIds.size} sel.",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .testTag("inventory_selected_count")
+                    )
+                    if (visibleIds.isNotEmpty()) {
+                        CompactFilterPill(
+                            selected = allVisibleSelected,
+                            label = if (allVisibleSelected) "Quitar visibles (${visibleIds.size})" else "Sel. visibles (${visibleIds.size})",
+                            onClick = {
+                                selectedIds = toggleGroupSelection(selectedIds, visibleIds)
+                            },
+                            modifier = Modifier.testTag("inventory_select_visible_pill")
+                        )
+                    }
+                    if (selectedIds.isNotEmpty()) {
+                        CompactFilterPill(
+                            selected = false,
+                            label = "Limpiar",
+                            onClick = { selectedIds = emptySet() },
+                            modifier = Modifier.testTag("inventory_clear_selection_pill")
+                        )
+                    }
+                    CompactFilterPill(
+                        selected = false,
+                        label = "Salir",
+                        onClick = {
+                            selectionMode = false
+                            selectedIds = emptySet()
+                        },
+                        modifier = Modifier.testTag("inventory_exit_selection_pill")
+                    )
+                }
+            }
             Spacer(modifier = Modifier.height(6.dp))
 
             when (animalsState) {
@@ -209,19 +418,7 @@ fun InventoryScreen(
                     }
                 }
                 is UiState.Success -> {
-                    val filtered = remember(animalsState.data, searchQuery, selectedCategory) {
-                        val q = searchQuery.trim().lowercase(Locale.getDefault())
-                        animalsState.data.filter { animal ->
-                            val matchesCat = selectedCategory == null || animal.categoria == selectedCategory.name
-                            val matchesQ = q.isEmpty() ||
-                                animal.arete.lowercase().contains(q) ||
-                                animal.nombre.lowercase().contains(q) ||
-                                animal.raza.lowercase().contains(q)
-                            matchesCat && matchesQ
-                        }
-                    }
-
-                    if (filtered.isEmpty()) {
+                    if (filteredAnimals.isEmpty()) {
                         EmptyStateCard(
                             title = if (animalsState.data.isEmpty()) "Sin animales en inventario" else "Sin coincidencias",
                             subtitle = if (animalsState.data.isEmpty()) {
@@ -235,33 +432,50 @@ fun InventoryScreen(
                     } else {
                         if (searchQuery.isNotBlank()) {
                             Text(
-                                text = "${filtered.size} coincidencia(s)",
+                                text = "${filteredAnimals.size} coincidencia(s)",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(bottom = 4.dp)
                             )
                         }
 
+                        val toggleSelection = { animal: Animal ->
+                            selectedIds = if (animal.id in selectedIds) {
+                                selectedIds - animal.id
+                            } else {
+                                selectedIds + animal.id
+                            }
+                        }
+
                         if (displayMode == RecordDisplayMode.TARJETAS) {
                             LazyColumn(
-                                contentPadding = PaddingValues(bottom = 88.dp),
+                                contentPadding = PaddingValues(bottom = if (selectionMode) 24.dp else 88.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(filtered, key = { it.id }) { animal ->
+                                items(filteredAnimals, key = { it.id }) { animal ->
                                     AnimalInventoryCard(
                                         animal = animal,
-                                        onClick = { selectedAnimal = animal }
+                                        selectionMode = selectionMode,
+                                        isSelected = animal.id in selectedIds,
+                                        onClick = {
+                                            if (selectionMode) toggleSelection(animal)
+                                            else selectedAnimal = animal
+                                        },
+                                        onLongClick = {
+                                            selectionMode = true
+                                            selectedIds = selectedIds + animal.id
+                                        }
                                     )
                                 }
                             }
                         } else {
                             LazyColumn(
-                                contentPadding = PaddingValues(bottom = 88.dp)
+                                contentPadding = PaddingValues(bottom = if (selectionMode) 24.dp else 88.dp)
                             ) {
-                                items(filtered.size, key = { idx -> filtered[idx].id }) { idx ->
-                                    val animal = filtered[idx]
+                                items(filteredAnimals.size, key = { idx -> filteredAnimals[idx].id }) { idx ->
+                                    val animal = filteredAnimals[idx]
                                     val isFirst = idx == 0
-                                    val isLast = idx == filtered.lastIndex
+                                    val isLast = idx == filteredAnimals.lastIndex
                                     val shape = when {
                                         isFirst && isLast -> RoundedCornerShape(16.dp)
                                         isFirst -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
@@ -271,7 +485,16 @@ fun InventoryScreen(
                                     AnimalInventoryListRow(
                                         animal = animal,
                                         shape = shape,
-                                        onClick = { selectedAnimal = animal }
+                                        selectionMode = selectionMode,
+                                        isSelected = animal.id in selectedIds,
+                                        onClick = {
+                                            if (selectionMode) toggleSelection(animal)
+                                            else selectedAnimal = animal
+                                        },
+                                        onLongClick = {
+                                            selectionMode = true
+                                            selectedIds = selectedIds + animal.id
+                                        }
                                     )
                                     if (!isLast) {
                                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -296,6 +519,7 @@ fun InventoryScreen(
             inseminations = inseminations.filter { it.vacaId == liveAnimal.id },
             pregnancies = pregnancies.filter { it.vacaId == liveAnimal.id },
             calvings = calvings.filter { it.vacaId == liveAnimal.id },
+            sprayBaths = sprayBaths.filter { it.animalId == liveAnimal.id },
             isSaving = isSaving,
             onSelectRelatedAnimal = { relatedId ->
                 allAnimalsList.firstOrNull { it.id == relatedId }?.let { selectedAnimal = it }
@@ -316,24 +540,84 @@ fun InventoryScreen(
             onAddVaccination = {
                 selectedAnimal = null
                 onQuickAddVaccinationFor(liveAnimal)
+            },
+            onAddSprayBath = {
+                selectedAnimal = null
+                onQuickAddSprayBathFor(liveAnimal)
             }
         )
     }
 }
 
 @Composable
+private fun BatchActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun AnimalInventoryCard(
     animal: Animal,
-    onClick: () -> Unit
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     val category = AnimalCategory.fromRaw(animal.categoria)
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clip(MaterialTheme.shapes.large)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag("animal_card_${animal.arete}"),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLowest
+            }
+        ),
+        border = BorderStroke(
+            width = if (isSelected) 1.5.dp else 1.dp,
+            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        ),
         shape = MaterialTheme.shapes.large
     ) {
         Column(
@@ -346,6 +630,13 @@ private fun AnimalInventoryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    if (selectionMode) {
+                        Checkbox(
+                            checked = isSelected,
+                            onCheckedChange = null,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                    }
                     val cleanArete = animal.arete.trim()
                     val cleanNombre = animal.nombre.trim()
                     val hasSeparateArete = cleanArete.isNotBlank() &&
@@ -428,20 +719,28 @@ private fun AnimalInventoryCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AnimalInventoryListRow(
     animal: Animal,
     shape: RoundedCornerShape,
-    onClick: () -> Unit
+    selectionMode: Boolean = false,
+    isSelected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     val category = AnimalCategory.fromRaw(animal.categoria)
     Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        color = if (isSelected) {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLowest
+        },
         shape = shape,
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag("animal_list_row_${animal.arete}")
     ) {
         Row(
@@ -452,6 +751,12 @@ private fun AnimalInventoryListRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            if (selectionMode) {
+                Checkbox(
+                    checked = isSelected,
+                    onCheckedChange = null
+                )
+            }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = formatAnimalLabel(animal.arete, animal.nombre),
@@ -491,12 +796,14 @@ private fun AnimalInventoryListRow(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "Ver detalle",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
+            if (!selectionMode) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Ver detalle",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -511,13 +818,15 @@ private fun AnimalDetailSheet(
     inseminations: List<InseminationRecord>,
     pregnancies: List<PregnancyRecord>,
     calvings: List<CalvingRecord>,
+    sprayBaths: List<SprayBathRecord>,
     isSaving: Boolean,
     onSelectRelatedAnimal: (String) -> Unit,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onAddWeight: () -> Unit,
-    onAddVaccination: () -> Unit
+    onAddVaccination: () -> Unit,
+    onAddSprayBath: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -649,31 +958,40 @@ private fun AnimalDetailSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = onAddWeight,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
-                    Icon(Icons.Default.MonitorWeight, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Default.MonitorWeight, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("Pesar", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 OutlinedButton(
                     onClick = onAddVaccination,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp)
                 ) {
-                    Icon(Icons.Default.Vaccines, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
+                    Icon(Icons.Default.Vaccines, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text("Vacunar", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onAddSprayBath,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                ) {
+                    Icon(Icons.Default.WaterDrop, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Baño", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
             HorizontalDivider()
 
-            val detailedReport = remember(animal, allAnimals, vaccinations, inseminations, pregnancies, calvings, weights) {
+            val detailedReport = remember(animal, allAnimals, vaccinations, inseminations, pregnancies, calvings, weights, sprayBaths) {
                 buildAnimalDetailedReport(
                     animal = animal,
                     vaccinations = vaccinations,
@@ -681,7 +999,8 @@ private fun AnimalDetailSheet(
                     pregnancies = pregnancies,
                     calvings = calvings,
                     weights = weights,
-                    allAnimals = allAnimals
+                    allAnimals = allAnimals,
+                    sprayBaths = sprayBaths
                 )
             }
             AnimalDetailedReportSection(

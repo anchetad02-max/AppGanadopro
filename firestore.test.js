@@ -304,6 +304,40 @@ test("Vaccinations & Weight records require existing animal and validate bounds"
       updatedAt: t,
     })
   );
+
+  // Valid spray bath (baño de aspersión)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("spray_baths").doc("sb_1").set({
+      userId: ALICE_UID,
+      animalId: "cow_1",
+      animalArete: "ARE-001",
+      animalNombre: "Mariposa",
+      componente: "Amitraz 12.5%",
+      dosis: "20 ml / 20 L",
+      fechaAplicacion: "2026-12-03",
+      createdAt: t,
+      updatedAt: t,
+    })
+  );
+
+  // Orphaned spray bath referencing nonexistent animal fails
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("spray_baths").doc("sb_orphan").set({
+      userId: ALICE_UID,
+      animalId: "missing_cow",
+      animalArete: "ARE-000",
+      animalNombre: "Fantasma",
+      componente: "Cipermetrina",
+      dosis: "1 ml / L",
+      fechaAplicacion: "2026-12-03",
+      createdAt: t,
+      updatedAt: t,
+    })
+  );
+
+  // Cross-user isolation on spray_baths
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("spray_baths").get());
 });
 
 test("Inseminations, Pregnancies, and Calvings enforce lifecycle and terminal state locking", async () => {

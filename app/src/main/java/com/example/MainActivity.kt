@@ -129,6 +129,7 @@ import com.example.ui.screens.InventoryScreen
 import com.example.ui.screens.PregnancyFormSheet
 import com.example.ui.screens.ReproduccionScreen
 import com.example.ui.screens.SanidadPesoScreen
+import com.example.ui.screens.SprayBathFormSheet
 import com.example.ui.screens.VaccinationFormSheet
 import com.example.ui.screens.WeightFormSheet
 import com.example.ui.theme.GanadoProTheme
@@ -165,12 +166,13 @@ private sealed interface ActiveFormModal {
         val initial: Animal? = null,
         val defaultCategory: AnimalCategory = AnimalCategory.VACA
     ) : ActiveFormModal
-    data class VaccinationModal(val preselected: Animal? = null) : ActiveFormModal
+    data class VaccinationModal(val preselected: List<Animal> = emptyList()) : ActiveFormModal
     data class WeightModal(
-        val preselected: Animal? = null,
+        val preselected: List<Animal> = emptyList(),
         val engordeOnly: Boolean = false
     ) : ActiveFormModal
-    data class InseminationModal(val preselectedCow: Animal? = null) : ActiveFormModal
+    data class SprayBathModal(val preselected: List<Animal> = emptyList()) : ActiveFormModal
+    data class InseminationModal(val preselectedCows: List<Animal> = emptyList()) : ActiveFormModal
     data object PregnancyModal : ActiveFormModal
     data class CalvingModal(val preselectedCow: Animal? = null, val linkedPregnancy: PregnancyRecord? = null) : ActiveFormModal
 }
@@ -315,6 +317,7 @@ private fun MainGanadoShell(
     val animalsState by viewModel.animalsState.collectAsStateWithLifecycle()
     val vaccinationsState by viewModel.vaccinationsState.collectAsStateWithLifecycle()
     val weightsState by viewModel.weightsState.collectAsStateWithLifecycle()
+    val sprayBathsState by viewModel.sprayBathsState.collectAsStateWithLifecycle()
     val inseminationsState by viewModel.inseminationsState.collectAsStateWithLifecycle()
     val pregnanciesState by viewModel.pregnanciesState.collectAsStateWithLifecycle()
     val calvingsState by viewModel.calvingsState.collectAsStateWithLifecycle()
@@ -348,6 +351,7 @@ private fun MainGanadoShell(
     val animalsList = (animalsState as? UiState.Success)?.data.orEmpty()
     val vaccinationsList = (vaccinationsState as? UiState.Success)?.data.orEmpty()
     val weightsList = (weightsState as? UiState.Success)?.data.orEmpty()
+    val sprayBathsList = (sprayBathsState as? UiState.Success)?.data.orEmpty()
     val inseminationsList = (inseminationsState as? UiState.Success)?.data.orEmpty()
     val pregnanciesList = (pregnanciesState as? UiState.Success)?.data.orEmpty()
     val calvingsList = (calvingsState as? UiState.Success)?.data.orEmpty()
@@ -365,6 +369,7 @@ private fun MainGanadoShell(
     val allDataLoaded = animalsState is UiState.Success &&
         vaccinationsState is UiState.Success &&
         weightsState is UiState.Success &&
+        sprayBathsState is UiState.Success &&
         inseminationsState is UiState.Success &&
         pregnanciesState is UiState.Success &&
         calvingsState is UiState.Success
@@ -373,6 +378,7 @@ private fun MainGanadoShell(
         animalsList,
         vaccinationsList,
         weightsList,
+        sprayBathsList,
         inseminationsList,
         pregnanciesList,
         calvingsList,
@@ -389,7 +395,8 @@ private fun MainGanadoShell(
             calvings = calvingsList,
             sourceMode = if (isCloudSession) "cloud" else "local",
             farmName = farmProfile.farmName,
-            ownerName = farmProfile.ownerName
+            ownerName = farmProfile.ownerName,
+            sprayBaths = sprayBathsList
         )
     }
 
@@ -880,6 +887,7 @@ private fun MainGanadoShell(
                                 inseminations = inseminationsList,
                                 pregnancies = pregnanciesList,
                                 calvings = calvingsList,
+                                sprayBaths = sprayBathsList,
                                 searchQuery = searchQuery,
                                 selectedCategory = selectedCategory,
                                 displayMode = displayMode,
@@ -890,8 +898,13 @@ private fun MainGanadoShell(
                                 onOpenAddAnimal = { activeModal = ActiveFormModal.AnimalModal() },
                                 onEditAnimal = { animal -> activeModal = ActiveFormModal.AnimalModal(animal) },
                                 onDeleteAnimal = { id -> viewModel.deleteAnimal(id) },
-                                onQuickAddWeightFor = { animal -> activeModal = ActiveFormModal.WeightModal(animal) },
-                                onQuickAddVaccinationFor = { animal -> activeModal = ActiveFormModal.VaccinationModal(animal) }
+                                onQuickAddWeightFor = { animal -> activeModal = ActiveFormModal.WeightModal(listOf(animal)) },
+                                onQuickAddVaccinationFor = { animal -> activeModal = ActiveFormModal.VaccinationModal(listOf(animal)) },
+                                onQuickAddSprayBathFor = { animal -> activeModal = ActiveFormModal.SprayBathModal(listOf(animal)) },
+                                onBatchVaccinate = { group -> activeModal = ActiveFormModal.VaccinationModal(group) },
+                                onBatchSprayBath = { group -> activeModal = ActiveFormModal.SprayBathModal(group) },
+                                onBatchWeigh = { group -> activeModal = ActiveFormModal.WeightModal(group) },
+                                onBatchInseminate = { group -> activeModal = ActiveFormModal.InseminationModal(group) }
                             )
 
                             GanadoTab.SANIDAD -> SanidadPesoScreen(
@@ -899,11 +912,13 @@ private fun MainGanadoShell(
                                 animals = animalsList,
                                 vaccinationsState = vaccinationsState,
                                 weightsState = weightsState,
+                                sprayBathsState = sprayBathsState,
                                 displayMode = displayMode,
                                 isSaving = isSaving,
                                 onDisplayModeChange = handleDisplayModeChange,
                                 onOpenAddVaccination = { activeModal = ActiveFormModal.VaccinationModal() },
                                 onOpenAddWeight = { activeModal = ActiveFormModal.WeightModal(engordeOnly = false) },
+                                onOpenAddSprayBath = { activeModal = ActiveFormModal.SprayBathModal() },
                                 onOpenAddEngordeAnimal = {
                                     activeModal = ActiveFormModal.AnimalModal(defaultCategory = AnimalCategory.ENGORDE)
                                 },
@@ -912,7 +927,8 @@ private fun MainGanadoShell(
                                 },
                                 onUpdateEngordeClassification = viewModel::updateEngordeClassification,
                                 onDeleteVaccination = viewModel::deleteVaccination,
-                                onDeleteWeight = viewModel::deleteWeightRecord
+                                onDeleteWeight = viewModel::deleteWeightRecord,
+                                onDeleteSprayBath = viewModel::deleteSprayBath
                             )
 
                             GanadoTab.REPRODUCCION -> ReproduccionScreen(
@@ -924,7 +940,9 @@ private fun MainGanadoShell(
                                 displayMode = displayMode,
                                 isSaving = isSaving,
                                 onDisplayModeChange = handleDisplayModeChange,
-                                onOpenAddInsemination = { cow -> activeModal = ActiveFormModal.InseminationModal(cow) },
+                                onOpenAddInsemination = { cow ->
+                                    activeModal = ActiveFormModal.InseminationModal(cow?.let { listOf(it) } ?: emptyList())
+                                },
                                 onOpenAddPregnancy = { activeModal = ActiveFormModal.PregnancyModal },
                                 onOpenAddCalving = { cow, preg ->
                                     activeModal = ActiveFormModal.CalvingModal(cow, preg)
@@ -962,11 +980,11 @@ private fun MainGanadoShell(
         )
         is ActiveFormModal.VaccinationModal -> VaccinationFormSheet(
             animals = animalsList,
-            preselectedAnimal = modal.preselected,
+            preselectedAnimals = modal.preselected,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
-            onSave = { record ->
-                viewModel.addVaccination(record) { activeModal = null }
+            onSaveBatch = { records ->
+                viewModel.addVaccinations(records) { activeModal = null }
             }
         )
         is ActiveFormModal.WeightModal -> WeightFormSheet(
@@ -975,21 +993,30 @@ private fun MainGanadoShell(
             } else {
                 animalsList
             },
-            preselectedAnimal = modal.preselected,
+            preselectedAnimals = modal.preselected,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
-            onSave = { record ->
-                viewModel.addWeightRecord(record) { activeModal = null }
+            onSaveBatch = { records ->
+                viewModel.addWeightRecords(records) { activeModal = null }
+            }
+        )
+        is ActiveFormModal.SprayBathModal -> SprayBathFormSheet(
+            animals = animalsList,
+            preselectedAnimals = modal.preselected,
+            isSaving = isSaving,
+            onDismiss = { activeModal = null },
+            onSaveBatch = { records ->
+                viewModel.addSprayBaths(records) { activeModal = null }
             }
         )
         is ActiveFormModal.InseminationModal -> InseminationFormSheet(
             females = femalesList,
             bulls = bullsList,
-            preselectedCow = modal.preselectedCow,
+            preselectedCows = modal.preselectedCows,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
-            onSave = { record ->
-                viewModel.addInsemination(record) { activeModal = null }
+            onSaveBatch = { records ->
+                viewModel.addInseminations(records) { activeModal = null }
             }
         )
         is ActiveFormModal.PregnancyModal -> PregnancyFormSheet(

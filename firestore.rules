@@ -75,6 +75,17 @@ service cloud.firestore {
              (!('observaciones' in data) || (data.observaciones is string && data.observaciones.size() <= 300));
     }
 
+    function isValidSprayBath(data, userId) {
+      return data.userId == userId &&
+             isValidId(data.animalId) &&
+             data.animalArete is string && data.animalArete.size() >= 1 && data.animalArete.size() <= 30 &&
+             data.animalNombre is string && data.animalNombre.size() >= 1 && data.animalNombre.size() <= 60 &&
+             data.componente is string && data.componente.size() >= 1 && data.componente.size() <= 80 &&
+             data.dosis is string && data.dosis.size() >= 1 && data.dosis.size() <= 40 &&
+             data.fechaAplicacion is string && data.fechaAplicacion.size() >= 1 && data.fechaAplicacion.size() <= 20 &&
+             (!('observaciones' in data) || (data.observaciones is string && data.observaciones.size() <= 300));
+    }
+
     function isValidWeight(data, userId) {
       return data.userId == userId &&
              isValidId(data.animalId) &&
@@ -215,6 +226,38 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'vacuna', 'dosis', 'loteVacuna', 'fechaAplicacion',
                            'proximaDosis', 'veterinario', 'observaciones', 'updatedAt'
+                         ]);
+      }
+
+      // Spray Bath Records (Baños de aspersión)
+      match /spray_baths/{sprayBathId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(sprayBathId);
+        allow create: if isOwner(userId) &&
+                         isValidId(sprayBathId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'animalId', 'animalArete', 'animalNombre',
+                           'componente', 'dosis', 'fechaAplicacion', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'animalId', 'animalArete', 'animalNombre',
+                           'componente', 'dosis', 'fechaAplicacion', 'observaciones',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidSprayBath(incoming(), userId) &&
+                         animalExists(userId, incoming().animalId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(sprayBathId) &&
+                         isValidSprayBath(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().animalId == existing().animalId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'componente', 'dosis', 'fechaAplicacion', 'observaciones', 'updatedAt'
                          ]);
       }
 

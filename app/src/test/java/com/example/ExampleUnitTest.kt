@@ -11,6 +11,7 @@ import com.example.model.INITIAL_ENGORDE_WEIGHT_NOTE
 import com.example.model.InseminationResult
 import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
+import com.example.model.SprayBathRecord
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.example.model.buildEngordeAnimalReport
@@ -25,6 +26,9 @@ import com.example.model.resolvePregnancyGestationMonths
 import com.example.model.resolvePregnancySirePurity
 import com.example.model.resolveSirePurity
 import com.example.ui.components.addDaysIso
+import com.example.ui.components.buildAnimalSelectionGroups
+import com.example.ui.components.filterAnimalsForPicker
+import com.example.ui.components.toggleGroupSelection
 
 import com.example.drive.DRIVE_BACKUP_FILE_NAME
 import com.example.drive.DRIVE_EXCEL_FILE_NAME
@@ -1143,5 +1147,106 @@ class ExampleUnitTest {
         assertEquals("75% (3/4)", recForDamWithBull.expectedCalfPurityLabel)
         assertEquals("100% Puro", resolveBullPurityDisplay(damReport.pedigreeTree.father?.purity.orEmpty()))
         assertEquals(BullPurityLevel.TRES_CUARTOS.name, damReport.pedigreeTree.offspring.first().purity)
+    }
+
+    @Test
+    fun sprayBathReportBuildsAnimalHistoryAndComponentBreakdown() {
+        val cow = Animal(
+            id = "vaca_bano",
+            arete = "V-88",
+            nombre = "Brisa",
+            categoria = AnimalCategory.VACA.name,
+            sexo = AnimalSex.HEMBRA.name
+        )
+        val sprayBaths = listOf(
+            SprayBathRecord(
+                id = "sb1",
+                animalId = "vaca_bano",
+                animalArete = "V-88",
+                animalNombre = "Brisa",
+                componente = "Amitraz",
+                dosis = "1 ml/L",
+                fechaAplicacion = "2026-10-05"
+            ),
+            SprayBathRecord(
+                id = "sb2",
+                animalId = "vaca_bano",
+                animalArete = "V-88",
+                animalNombre = "Brisa",
+                componente = "Cipermetrina",
+                dosis = "20 ml / 20 L",
+                fechaAplicacion = "2026-12-01"
+            ),
+            SprayBathRecord(
+                id = "sb3",
+                animalId = "vaca_bano",
+                animalArete = "V-88",
+                animalNombre = "Brisa",
+                componente = "Amitraz",
+                dosis = "1 ml/L",
+                fechaAplicacion = "2026-11-10"
+            ),
+            SprayBathRecord(
+                id = "sb_other",
+                animalId = "otro_animal",
+                animalArete = "T-02",
+                animalNombre = "Toro",
+                componente = "Coumafos",
+                dosis = "1.5 ml/L",
+                fechaAplicacion = "2026-12-02"
+            )
+        )
+
+        val report = buildAnimalDetailedReport(
+            animal = cow,
+            vaccinations = emptyList(),
+            inseminations = emptyList(),
+            pregnancies = emptyList(),
+            calvings = emptyList(),
+            sprayBaths = sprayBaths
+        )
+
+        assertEquals(3, report.sprayBathReport.totalBaths)
+        assertEquals(2, report.sprayBathReport.uniqueComponentsCount)
+        assertEquals("2026-12-01", report.sprayBathReport.lastBathDate)
+        assertEquals(listOf("sb2", "sb3", "sb1"), report.sprayBathReport.records.map { it.id })
+        assertEquals("Amitraz", report.sprayBathReport.componentBreakdown[0].label)
+        assertEquals(2, report.sprayBathReport.componentBreakdown[0].count)
+        assertEquals(66.67, report.sprayBathReport.componentBreakdown[0].percent, 0.1)
+    }
+
+    @Test
+    fun groupSelectionHelpersBuildCategoryEngordeReproPresetsAndToggleCleanly() {
+        val herd = listOf(
+            Animal(id = "v1", arete = "A-01", nombre = "Luna", categoria = AnimalCategory.VACA.name, sexo = AnimalSex.HEMBRA.name, raza = "Holstein", estadoReproductivo = ReproductiveStatus.VACIA.name),
+            Animal(id = "v2", arete = "A-02", nombre = "Sol", categoria = AnimalCategory.VACA.name, sexo = AnimalSex.HEMBRA.name, raza = "Gyr", estadoReproductivo = ReproductiveStatus.INSEMINADA.name),
+            Animal(id = "n1", arete = "N-01", nombre = "Canela", categoria = AnimalCategory.NOVILLA.name, sexo = AnimalSex.HEMBRA.name, raza = "Brahman", estadoReproductivo = ReproductiveStatus.VACIA.name),
+            Animal(id = "e1", arete = "E-01", nombre = "Novillo 1", categoria = AnimalCategory.ENGORDE.name, clasificacionEngorde = EngordeClassification.PROPIOS.name, sexo = AnimalSex.MACHO.name, raza = "Nelore"),
+            Animal(id = "e2", arete = "E-02", nombre = "Novillo 2", categoria = AnimalCategory.ENGORDE.name, clasificacionEngorde = EngordeClassification.NEGOCIO.name, sexo = AnimalSex.MACHO.name, raza = "Angus")
+        )
+
+        val generalGroups = buildAnimalSelectionGroups(herd, showReproGroups = false)
+        assertEquals("Todos (5)", generalGroups.first { it.id == "all" }.label)
+        assertEquals(setOf("v1", "v2"), generalGroups.first { it.id == "cat_VACA" }.animalIds)
+        assertEquals(setOf("e1"), generalGroups.first { it.id == "engorde_propios" }.animalIds)
+        assertEquals(setOf("e2"), generalGroups.first { it.id == "engorde_negocio" }.animalIds)
+        assertFalse(generalGroups.any { it.id == "repro_vacias" })
+
+        val reproGroups = buildAnimalSelectionGroups(
+            herd.filter { it.sexo == AnimalSex.HEMBRA.name },
+            showReproGroups = true
+        )
+        assertEquals(setOf("v1", "n1"), reproGroups.first { it.id == "repro_vacias" }.animalIds)
+        assertEquals(setOf("v2"), reproGroups.first { it.id == "repro_inseminadas" }.animalIds)
+
+        // Toggling a partially selected group completes it; toggling a fully selected group removes it
+        val afterFirstToggle = toggleGroupSelection(setOf("v1"), setOf("v1", "v2"))
+        assertEquals(setOf("v1", "v2"), afterFirstToggle)
+        val afterSecondToggle = toggleGroupSelection(afterFirstToggle, setOf("v1", "v2"))
+        assertEquals(emptySet<String>(), afterSecondToggle)
+
+        // Filtering matches arete, nombre, raza, or category label
+        assertEquals(listOf("e2"), filterAnimalsForPicker(herd, "angus").map { it.id })
+        assertEquals(listOf("v1", "v2"), filterAnimalsForPicker(herd, "vaca").map { it.id })
     }
 }

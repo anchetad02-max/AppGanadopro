@@ -90,6 +90,34 @@
         "updatedAt"
       ]
     },
+    "SprayBathRecord": {
+      "title": "SprayBathRecord",
+      "description": "Sanitary spray bath treatment event linked to an animal.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "animalId": { "type": "string" },
+        "animalArete": { "type": "string" },
+        "animalNombre": { "type": "string" },
+        "componente": { "type": "string" },
+        "dosis": { "type": "string" },
+        "fechaAplicacion": { "type": "string" },
+        "observaciones": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "animalId",
+        "animalArete",
+        "animalNombre",
+        "componente",
+        "dosis",
+        "fechaAplicacion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "WeightRecord": {
       "title": "WeightRecord",
       "description": "Animal weight measurement entry.",
@@ -226,6 +254,10 @@
     "/users/{userId}/vaccinations/{vaccinationId}": {
       "schema": { "$ref": "#/entities/VaccinationRecord" },
       "description": "Per-user vaccination records linked to animals"
+    },
+    "/users/{userId}/spray_baths/{sprayBathId}": {
+      "schema": { "$ref": "#/entities/SprayBathRecord" },
+      "description": "Per-user spray bath treatment records linked to animals"
     },
     "/users/{userId}/weights/{weightId}": {
       "schema": { "$ref": "#/entities/WeightRecord" },

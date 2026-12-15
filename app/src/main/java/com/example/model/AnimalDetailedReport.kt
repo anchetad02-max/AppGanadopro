@@ -20,6 +20,14 @@ data class AnimalVaccinationReport(
     val records: List<VaccinationRecord>
 )
 
+data class AnimalSprayBathReport(
+    val totalBaths: Int,
+    val uniqueComponentsCount: Int,
+    val lastBathDate: String,
+    val componentBreakdown: List<ReportPercentSlice>,
+    val records: List<SprayBathRecord>
+)
+
 data class AnimalInseminationReport(
     val totalAttempts: Int,
     val positiveCount: Int,
@@ -83,6 +91,13 @@ data class AnimalDetailedReport(
     val isFemale: Boolean,
     val weightReport: EngordeAnimalReport,
     val vaccinationReport: AnimalVaccinationReport,
+    val sprayBathReport: AnimalSprayBathReport = AnimalSprayBathReport(
+        totalBaths = 0,
+        uniqueComponentsCount = 0,
+        lastBathDate = "",
+        componentBreakdown = emptyList(),
+        records = emptyList()
+    ),
     val inseminationReport: AnimalInseminationReport?,
     val pregnancyReport: AnimalPregnancyReport?,
     val calvingReport: AnimalCalvingReport?,
@@ -100,7 +115,8 @@ fun buildAnimalDetailedReport(
     calvings: List<CalvingRecord>,
     weights: List<WeightRecord> = emptyList(),
     allAnimals: List<Animal> = emptyList(),
-    referenceDateIso: String = todayIsoDateUtc()
+    referenceDateIso: String = todayIsoDateUtc(),
+    sprayBaths: List<SprayBathRecord> = emptyList()
 ): AnimalDetailedReport {
     val isFemale = animal.sexo == AnimalSex.HEMBRA.name &&
         animal.categoria != AnimalCategory.ENGORDE.name
@@ -167,12 +183,37 @@ fun buildAnimalDetailedReport(
         records = animalVaccines
     )
 
+    // 1b. Spray Baths (Baños de aspersión)
+    val animalSprayBaths = sprayBaths
+        .filter { it.animalId == animal.id }
+        .sortedByDescending { it.fechaAplicacion }
+    val totalSpray = animalSprayBaths.size
+    val sprayBreakdown = animalSprayBaths
+        .groupBy { it.componente.trim().ifBlank { "Sin componente" } }
+        .entries
+        .sortedByDescending { it.value.size }
+        .map { (comp, items) ->
+            ReportPercentSlice(
+                label = comp,
+                count = items.size,
+                percent = pct(items.size, totalSpray)
+            )
+        }
+    val sprayBathReport = AnimalSprayBathReport(
+        totalBaths = totalSpray,
+        uniqueComponentsCount = sprayBreakdown.size,
+        lastBathDate = animalSprayBaths.firstOrNull()?.fechaAplicacion.orEmpty(),
+        componentBreakdown = sprayBreakdown,
+        records = animalSprayBaths
+    )
+
     if (!isFemale) {
         return AnimalDetailedReport(
             animal = animal,
             isFemale = false,
             weightReport = weightReport,
             vaccinationReport = vaccinationReport,
+            sprayBathReport = sprayBathReport,
             inseminationReport = null,
             pregnancyReport = null,
             calvingReport = null,
@@ -299,6 +340,7 @@ fun buildAnimalDetailedReport(
         isFemale = true,
         weightReport = weightReport,
         vaccinationReport = vaccinationReport,
+        sprayBathReport = sprayBathReport,
         inseminationReport = inseminationReport,
         pregnancyReport = pregnancyReport,
         calvingReport = calvingReport,

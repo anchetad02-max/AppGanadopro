@@ -7,6 +7,7 @@ import com.example.model.Animal
 import com.example.model.CalvingRecord
 import com.example.model.InseminationRecord
 import com.example.model.PregnancyRecord
+import com.example.model.SprayBathRecord
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -65,10 +66,11 @@ data class GanadoDriveBackupPayload(
     val weights: List<WeightBackupDto> = emptyList(),
     val inseminations: List<InseminationBackupDto> = emptyList(),
     val pregnancies: List<PregnancyBackupDto> = emptyList(),
-    val calvings: List<CalvingBackupDto> = emptyList()
+    val calvings: List<CalvingBackupDto> = emptyList(),
+    val sprayBaths: List<SprayBathBackupDto> = emptyList()
 ) {
     fun totalRecordCount(): Int =
-        animals.size + vaccinations.size + weights.size +
+        animals.size + vaccinations.size + sprayBaths.size + weights.size +
             inseminations.size + pregnancies.size + calvings.size
 }
 
@@ -112,6 +114,18 @@ data class VaccinationBackupDto(
     val fechaAplicacion: String = "",
     val proximaDosis: String = "",
     val veterinario: String = "",
+    val observaciones: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class SprayBathBackupDto(
+    val id: String = "",
+    val animalId: String = "",
+    val animalArete: String = "",
+    val animalNombre: String = "",
+    val componente: String = "",
+    val dosis: String = "",
+    val fechaAplicacion: String = "",
     val observaciones: String = ""
 )
 
@@ -309,7 +323,8 @@ fun buildDriveBackupPayload(
     sourceMode: String,
     exportedAtIso: String = currentIsoTimestampUtc(),
     farmName: String = "",
-    ownerName: String = ""
+    ownerName: String = "",
+    sprayBaths: List<SprayBathRecord> = emptyList()
 ): GanadoDriveBackupPayload {
     return GanadoDriveBackupPayload(
         version = 1,
@@ -422,6 +437,18 @@ fun buildDriveBackupPayload(
                 pesoCriaKg = it.pesoCriaKg,
                 observaciones = it.observaciones
             )
+        },
+        sprayBaths = sprayBaths.sortedBy { it.id }.map {
+            SprayBathBackupDto(
+                id = it.id,
+                animalId = it.animalId,
+                animalArete = it.animalArete,
+                animalNombre = it.animalNombre,
+                componente = it.componente,
+                dosis = it.dosis,
+                fechaAplicacion = it.fechaAplicacion,
+                observaciones = it.observaciones
+            )
         }
     )
 }
@@ -532,6 +559,18 @@ fun GanadoDriveBackupPayload.toDomainLists(): BackupDomainLists = BackupDomainLi
             pesoCriaKg = it.pesoCriaKg,
             observaciones = it.observaciones
         )
+    },
+    sprayBaths = sprayBaths.map {
+        SprayBathRecord(
+            id = it.id,
+            animalId = it.animalId,
+            animalArete = it.animalArete,
+            animalNombre = it.animalNombre,
+            componente = it.componente,
+            dosis = it.dosis,
+            fechaAplicacion = it.fechaAplicacion,
+            observaciones = it.observaciones
+        )
     }
 )
 
@@ -541,7 +580,8 @@ data class BackupDomainLists(
     val weights: List<WeightRecord>,
     val inseminations: List<InseminationRecord>,
     val pregnancies: List<PregnancyRecord>,
-    val calvings: List<CalvingRecord>
+    val calvings: List<CalvingRecord>,
+    val sprayBaths: List<SprayBathRecord> = emptyList()
 )
 
 private val sharedMoshi: Moshi by lazy {

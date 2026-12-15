@@ -97,6 +97,7 @@ import com.example.model.resolvePregnancyServiceDate
 import com.example.model.resolvePregnancyServiceType
 import com.example.model.resolvePregnancySirePurity
 import com.example.ui.components.AnimalPickerField
+import com.example.ui.components.AnimalSelectionField
 import com.example.ui.components.CalvingStatusBadge
 import com.example.ui.components.CompactFilterPill
 import com.example.ui.components.CompactSubTabBar
@@ -1670,20 +1671,21 @@ private fun CalvingsTab(
 fun InseminationFormSheet(
     females: List<Animal>,
     bulls: List<Animal> = emptyList(),
-    preselectedCow: Animal? = null,
+    preselectedCows: List<Animal> = emptyList(),
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onSave: (InseminationRecord) -> Unit
+    onSaveBatch: (List<InseminationRecord>) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val initialCow = remember(preselectedCow, females) {
-        if (preselectedCow != null) {
-            females.firstOrNull { it.id == preselectedCow.id } ?: preselectedCow
+    val initialCows = remember(preselectedCows, females) {
+        if (preselectedCows.isNotEmpty()) {
+            val preIds = preselectedCows.map { it.id }.toSet()
+            females.filter { it.id in preIds }.ifEmpty { preselectedCows }
         } else {
-            females.firstOrNull()
+            females.firstOrNull()?.let { listOf(it) } ?: emptyList()
         }
     }
-    var selectedCow by remember(initialCow) { mutableStateOf(initialCow) }
+    var selectedCows by remember(initialCows) { mutableStateOf(initialCows) }
     var fecha by remember { mutableStateOf(todayIsoDate()) }
     var tipoServicio by remember { mutableStateOf(ServiceType.ARTIFICIAL) }
     var toroRaza by remember { mutableStateOf("") }
@@ -1704,18 +1706,32 @@ fun InseminationFormSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = if (preselectedCow != null) "Volver a registrar servicio" else "Registrar servicio",
+                text = if (preselectedCows.size == 1) "Volver a registrar servicio" else "Registrar servicio",
                 style = MaterialTheme.typography.headlineSmall
             )
 
-            if (preselectedCow != null) {
+            if (preselectedCows.size == 1) {
+                val singleCow = preselectedCows.first()
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Nuevo intento para ${formatAnimalLabel(preselectedCow.arete, preselectedCow.nombre)}",
+                        text = "Nuevo intento para ${formatAnimalLabel(singleCow.arete, singleCow.nombre)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            } else if (preselectedCows.size > 1) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Servicio grupal para ${preselectedCows.size} hembras seleccionadas",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -1723,12 +1739,14 @@ fun InseminationFormSheet(
                 }
             }
 
-            AnimalPickerField(
+            AnimalSelectionField(
                 animals = females,
-                selectedAnimal = selectedCow,
-                onSelect = { selectedCow = it },
-                label = "Seleccionar vaca o novilla *",
-                emptyHint = "Registra primero una vaca o novilla (sexo Hembra) en el Inventario."
+                selectedAnimals = selectedCows,
+                onSelectionChange = { selectedCows = it },
+                singleLabel = "Seleccionar vaca o novilla *",
+                groupLabel = "Hembras para servicio",
+                emptyHint = "Registra primero una vaca o novilla (sexo Hembra) en el Inventario.",
+                showReproGroupPresets = true
             )
 
             Text("Tipo de servicio", style = MaterialTheme.typography.labelLarge)
@@ -1850,28 +1868,29 @@ fun InseminationFormSheet(
 
             Button(
                 onClick = {
-                    val cow = selectedCow
                     when {
-                        cow == null -> errorMsg = "Selecciona una vaca o novilla."
+                        selectedCows.isEmpty() -> errorMsg = "Selecciona al menos una vaca o novilla."
                         toroRaza.isBlank() -> errorMsg = "Indica el toro o raza."
                         fecha.isBlank() -> errorMsg = "Indica la fecha de inseminación o monta."
                         else -> {
                             errorMsg = null
-                            onSave(
-                                InseminationRecord(
-                                    vacaId = cow.id,
-                                    vacaArete = cow.arete,
-                                    vacaNombre = cow.nombre,
-                                    fechaInseminacion = fecha.trim(),
-                                    tipoServicio = tipoServicio.name,
-                                    toroRaza = toroRaza.trim(),
-                                    toroPureza = toroPureza.trim(),
-                                    codigoPajilla = codigoPajilla.trim(),
-                                    inseminador = inseminador.trim(),
-                                    fechaChequeoPrenez = fechaProximoCelo.trim(),
-                                    resultado = InseminationResult.PENDIENTE.name,
-                                    notas = notas.trim()
-                                )
+                            onSaveBatch(
+                                selectedCows.map { cow ->
+                                    InseminationRecord(
+                                        vacaId = cow.id,
+                                        vacaArete = cow.arete,
+                                        vacaNombre = cow.nombre,
+                                        fechaInseminacion = fecha.trim(),
+                                        tipoServicio = tipoServicio.name,
+                                        toroRaza = toroRaza.trim(),
+                                        toroPureza = toroPureza.trim(),
+                                        codigoPajilla = codigoPajilla.trim(),
+                                        inseminador = inseminador.trim(),
+                                        fechaChequeoPrenez = fechaProximoCelo.trim(),
+                                        resultado = InseminationResult.PENDIENTE.name,
+                                        notas = notas.trim()
+                                    )
+                                }
                             )
                         }
                     }
@@ -1884,7 +1903,11 @@ fun InseminationFormSheet(
                     .testTag("save_insemination_button")
             ) {
                 if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text("Guardar servicio", textAlign = TextAlign.Center)
+                else Text(
+                    if (selectedCows.size > 1) "Guardar servicio (${selectedCows.size})"
+                    else "Guardar servicio",
+                    textAlign = TextAlign.Center
+                )
             }
         }
     }

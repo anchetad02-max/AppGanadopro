@@ -288,6 +288,22 @@ data class VaccinationRecord(
 
 @Keep
 @IgnoreExtraProperties
+data class SprayBathRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val animalId: String = "",
+    val animalArete: String = "",
+    val animalNombre: String = "",
+    val componente: String = "",
+    val dosis: String = "",
+    val fechaAplicacion: String = "",
+    val observaciones: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class WeightRecord(
     @DocumentId val id: String = "",
     val userId: String = "",

@@ -20,6 +20,7 @@ import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
+import com.example.model.SprayBathRecord
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -113,6 +114,9 @@ class GanadoViewModel(
 
     val vaccinationsState: StateFlow<UiState<List<VaccinationRecord>>> =
         dataSource.observeVaccinations().toUiStateFlow("vacunaciones")
+
+    val sprayBathsState: StateFlow<UiState<List<SprayBathRecord>>> =
+        dataSource.observeSprayBaths().toUiStateFlow("baños de aspersión")
 
     val weightsState: StateFlow<UiState<List<WeightRecord>>> =
         dataSource.observeWeights().toUiStateFlow("pesos")
@@ -292,10 +296,70 @@ class GanadoViewModel(
         }
     }
 
+    fun addVaccinations(records: List<VaccinationRecord>, onDone: () -> Unit = {}) {
+        if (records.isEmpty()) return
+        if (records.size == 1) {
+            addVaccination(records.first(), onDone)
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.addVaccinations(records)
+            _isSaving.value = false
+            res.onSuccess { count ->
+                _feedbackMessage.value = "Vacunación registrada para $count animales"
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al registrar vacunaciones"
+            }
+        }
+    }
+
     fun deleteVaccination(id: String) {
         viewModelScope.launch {
             dataSource.deleteVaccination(id)
                 .onSuccess { _feedbackMessage.value = "Registro de vacunación eliminado" }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Error al eliminar" }
+        }
+    }
+
+    fun addSprayBath(record: SprayBathRecord, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.addSprayBath(record)
+            _isSaving.value = false
+            res.onSuccess {
+                _feedbackMessage.value = "Baño de aspersión registrado"
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al registrar baño de aspersión"
+            }
+        }
+    }
+
+    fun addSprayBaths(records: List<SprayBathRecord>, onDone: () -> Unit = {}) {
+        if (records.isEmpty()) return
+        if (records.size == 1) {
+            addSprayBath(records.first(), onDone)
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.addSprayBaths(records)
+            _isSaving.value = false
+            res.onSuccess { count ->
+                _feedbackMessage.value = "Baño de aspersión registrado para $count animales"
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al registrar baños de aspersión"
+            }
+        }
+    }
+
+    fun deleteSprayBath(id: String) {
+        viewModelScope.launch {
+            dataSource.deleteSprayBath(id)
+                .onSuccess { _feedbackMessage.value = "Baño de aspersión eliminado" }
                 .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Error al eliminar" }
         }
     }
@@ -310,6 +374,25 @@ class GanadoViewModel(
                 onDone()
             }.onFailure { err ->
                 _feedbackMessage.value = err.localizedMessage ?: "Error al registrar peso"
+            }
+        }
+    }
+
+    fun addWeightRecords(records: List<WeightRecord>, onDone: () -> Unit = {}) {
+        if (records.isEmpty()) return
+        if (records.size == 1) {
+            addWeightRecord(records.first(), onDone)
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.addWeightRecords(records)
+            _isSaving.value = false
+            res.onSuccess { count ->
+                _feedbackMessage.value = "Pesajes registrados para $count animales"
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al registrar pesajes"
             }
         }
     }
@@ -387,6 +470,25 @@ class GanadoViewModel(
                 onDone()
             }.onFailure { err ->
                 _feedbackMessage.value = err.localizedMessage ?: "Error al registrar servicio"
+            }
+        }
+    }
+
+    fun addInseminations(records: List<InseminationRecord>, onDone: () -> Unit = {}) {
+        if (records.isEmpty()) return
+        if (records.size == 1) {
+            addInsemination(records.first(), onDone)
+            return
+        }
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.addInseminations(records)
+            _isSaving.value = false
+            res.onSuccess { count ->
+                _feedbackMessage.value = "Servicio registrado para $count hembras"
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al registrar servicios"
             }
         }
     }
@@ -549,7 +651,8 @@ class GanadoViewModel(
             weights = domain.weights,
             inseminations = domain.inseminations,
             pregnancies = domain.pregnancies,
-            calvings = domain.calvings
+            calvings = domain.calvings,
+            sprayBaths = domain.sprayBaths
         )
         _isSaving.value = false
         res.onSuccess { count ->

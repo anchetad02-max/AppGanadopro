@@ -9,6 +9,7 @@ import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
+import com.example.model.SprayBathRecord
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.Flow
 interface LivestockDataSource {
     fun observeAnimals(): Flow<List<Animal>>
     fun observeVaccinations(): Flow<List<VaccinationRecord>>
+    fun observeSprayBaths(): Flow<List<SprayBathRecord>>
     fun observeWeights(): Flow<List<WeightRecord>>
     fun observeInseminations(): Flow<List<InseminationRecord>>
     fun observePregnancies(): Flow<List<PregnancyRecord>>
@@ -25,12 +27,19 @@ interface LivestockDataSource {
     suspend fun deleteAnimal(animalId: String): Result<Unit>
 
     suspend fun addVaccination(record: VaccinationRecord): Result<Unit>
+    suspend fun addVaccinations(records: List<VaccinationRecord>): Result<Int>
     suspend fun deleteVaccination(vaccinationId: String): Result<Unit>
 
+    suspend fun addSprayBath(record: SprayBathRecord): Result<Unit>
+    suspend fun addSprayBaths(records: List<SprayBathRecord>): Result<Int>
+    suspend fun deleteSprayBath(sprayBathId: String): Result<Unit>
+
     suspend fun addWeightRecord(record: WeightRecord): Result<Unit>
+    suspend fun addWeightRecords(records: List<WeightRecord>): Result<Int>
     suspend fun deleteWeightRecord(weightId: String): Result<Unit>
 
     suspend fun addInsemination(record: InseminationRecord): Result<Unit>
+    suspend fun addInseminations(records: List<InseminationRecord>): Result<Int>
     suspend fun confirmInseminationOutcome(
         record: InseminationRecord,
         newResult: InseminationResult,
@@ -70,6 +79,7 @@ interface LivestockDataSource {
         weights: List<WeightRecord>,
         inseminations: List<InseminationRecord>,
         pregnancies: List<PregnancyRecord>,
-        calvings: List<CalvingRecord>
+        calvings: List<CalvingRecord>,
+        sprayBaths: List<SprayBathRecord> = emptyList()
     ): Result<Int>
 }

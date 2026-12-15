@@ -22,22 +22,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,7 +73,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.Animal
+import com.example.model.AnimalCategory
 import com.example.model.CalvingStatus
+import com.example.model.EngordeClassification
 import com.example.model.InseminationResult
 import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
@@ -571,6 +578,349 @@ fun AnimalPickerField(
                         expanded = false
                     }
                 )
+            }
+        }
+    }
+}
+
+data class AnimalSelectionGroup(
+    val id: String,
+    val label: String,
+    val animalIds: Set<String>
+)
+
+fun buildAnimalSelectionGroups(
+    animals: List<Animal>,
+    showReproGroups: Boolean = false
+): List<AnimalSelectionGroup> {
+    if (animals.isEmpty()) return emptyList()
+    val groups = mutableListOf<AnimalSelectionGroup>()
+    groups += AnimalSelectionGroup(
+        id = "all",
+        label = "Todos (${animals.size})",
+        animalIds = animals.map { it.id }.toSet()
+    )
+    AnimalCategory.entries.forEach { category ->
+        val matchingIds = animals.filter { it.categoria == category.name }.map { it.id }.toSet()
+        if (matchingIds.isNotEmpty()) {
+            groups += AnimalSelectionGroup(
+                id = "cat_${category.name}",
+                label = "${category.label} (${matchingIds.size})",
+                animalIds = matchingIds
+            )
+        }
+    }
+    val engordeAnimals = animals.filter { it.categoria == AnimalCategory.ENGORDE.name }
+    if (engordeAnimals.isNotEmpty()) {
+        val propiosIds = engordeAnimals
+            .filter { EngordeClassification.fromRaw(it.clasificacionEngorde) == EngordeClassification.PROPIOS }
+            .map { it.id }
+            .toSet()
+        val negocioIds = engordeAnimals
+            .filter { EngordeClassification.fromRaw(it.clasificacionEngorde) == EngordeClassification.NEGOCIO }
+            .map { it.id }
+            .toSet()
+        if (propiosIds.isNotEmpty() && negocioIds.isNotEmpty()) {
+            groups += AnimalSelectionGroup(
+                id = "engorde_propios",
+                label = "Engorde Propios (${propiosIds.size})",
+                animalIds = propiosIds
+            )
+            groups += AnimalSelectionGroup(
+                id = "engorde_negocio",
+                label = "Engorde Negocio (${negocioIds.size})",
+                animalIds = negocioIds
+            )
+        }
+    }
+    if (showReproGroups) {
+        val vaciasIds = animals
+            .filter { ReproductiveStatus.fromRaw(it.estadoReproductivo) == ReproductiveStatus.VACIA }
+            .map { it.id }
+            .toSet()
+        if (vaciasIds.isNotEmpty()) {
+            groups += AnimalSelectionGroup(
+                id = "repro_vacias",
+                label = "Vacías (${vaciasIds.size})",
+                animalIds = vaciasIds
+            )
+        }
+        val inseminadasIds = animals
+            .filter { ReproductiveStatus.fromRaw(it.estadoReproductivo) == ReproductiveStatus.INSEMINADA }
+            .map { it.id }
+            .toSet()
+        if (inseminadasIds.isNotEmpty()) {
+            groups += AnimalSelectionGroup(
+                id = "repro_inseminadas",
+                label = "Inseminadas (${inseminadasIds.size})",
+                animalIds = inseminadasIds
+            )
+        }
+    }
+    return groups
+}
+
+fun toggleGroupSelection(
+    currentIds: Set<String>,
+    groupIds: Set<String>
+): Set<String> {
+    if (groupIds.isEmpty()) return currentIds
+    return if (groupIds.all { it in currentIds }) {
+        currentIds - groupIds
+    } else {
+        currentIds + groupIds
+    }
+}
+
+fun filterAnimalsForPicker(
+    animals: List<Animal>,
+    query: String
+): List<Animal> {
+    val q = query.trim().lowercase(Locale.getDefault())
+    if (q.isEmpty()) return animals
+    return animals.filter { animal ->
+        animal.arete.lowercase(Locale.getDefault()).contains(q) ||
+            animal.nombre.lowercase(Locale.getDefault()).contains(q) ||
+            animal.raza.lowercase(Locale.getDefault()).contains(q) ||
+            AnimalCategory.fromRaw(animal.categoria).label.lowercase(Locale.getDefault()).contains(q)
+    }
+}
+
+@Composable
+fun AnimalSelectionField(
+    animals: List<Animal>,
+    selectedAnimals: List<Animal>,
+    onSelectionChange: (List<Animal>) -> Unit,
+    singleLabel: String = "Seleccionar animal",
+    groupLabel: String = "Seleccionar animales o grupo",
+    emptyHint: String = "Registra primero un animal en el Inventario.",
+    showReproGroupPresets: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    if (animals.isEmpty()) {
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            shape = MaterialTheme.shapes.small,
+            modifier = modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = emptyHint,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+        return
+    }
+
+    var isGroupMode by remember { mutableStateOf(selectedAnimals.size > 1) }
+    var searchQuery by remember { mutableStateOf("") }
+    val selectedIdSet = remember(selectedAnimals) { selectedAnimals.map { it.id }.toSet() }
+    val groups = remember(animals, showReproGroupPresets) {
+        buildAnimalSelectionGroups(animals, showReproGroups = showReproGroupPresets)
+    }
+    val filteredAnimals = remember(animals, searchQuery) {
+        filterAnimalsForPicker(animals, searchQuery)
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        CompactSubTabBar(
+            options = listOf(
+                SubTabOption("Individual", Icons.Default.Person),
+                SubTabOption("Grupo", Icons.Default.Groups)
+            ),
+            selectedIndex = if (isGroupMode) 1 else 0,
+            onSelect = { idx ->
+                val toGroup = idx == 1
+                isGroupMode = toGroup
+                if (!toGroup && selectedAnimals.size > 1) {
+                    onSelectionChange(listOf(selectedAnimals.first()))
+                }
+            },
+            modifier = Modifier.testTag("animal_selection_mode_tabs")
+        )
+
+        if (!isGroupMode) {
+            if (animals.size > 8) {
+                CompactSearchField(
+                    query = searchQuery,
+                    onQueryChange = { searchQuery = it },
+                    placeholder = "Filtrar lista por nombre, arete o raza...",
+                    inputTestTag = "single_animal_search_input"
+                )
+            }
+            val singleOptions = if (searchQuery.isBlank()) animals else filteredAnimals
+            AnimalPickerField(
+                animals = singleOptions,
+                selectedAnimal = selectedAnimals.firstOrNull(),
+                onSelect = { animal -> onSelectionChange(listOf(animal)) },
+                label = singleLabel,
+                emptyHint = if (searchQuery.isNotBlank()) "Sin coincidencias para \"$searchQuery\"." else emptyHint
+            )
+        } else {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                shape = MaterialTheme.shapes.medium,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = groupLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "${selectedAnimals.size} seleccionado(s) de ${animals.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selectedAnimals.isNotEmpty()) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.testTag("group_selection_count_text")
+                            )
+                        }
+                        if (selectedAnimals.isNotEmpty()) {
+                            TextButton(
+                                onClick = { onSelectionChange(emptyList()) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 40.dp)
+                                    .testTag("group_selection_clear_button")
+                            ) {
+                                Text("Limpiar")
+                            }
+                        }
+                    }
+
+                    if (groups.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            groups.forEach { group ->
+                                val groupSelected = group.animalIds.isNotEmpty() &&
+                                    group.animalIds.all { it in selectedIdSet }
+                                CompactFilterPill(
+                                    selected = groupSelected,
+                                    label = group.label,
+                                    onClick = {
+                                        val nextIds = toggleGroupSelection(selectedIdSet, group.animalIds)
+                                        onSelectionChange(animals.filter { it.id in nextIds })
+                                    },
+                                    modifier = Modifier.testTag("group_preset_${group.id}")
+                                )
+                            }
+                        }
+                    }
+
+                    CompactSearchField(
+                        query = searchQuery,
+                        onQueryChange = { searchQuery = it },
+                        placeholder = "Buscar animal por arete, nombre o raza...",
+                        inputTestTag = "group_animal_search_input"
+                    )
+
+                    if (filteredAnimals.isEmpty()) {
+                        Text(
+                            text = "Sin coincidencias para \"$searchQuery\".",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 216.dp)
+                                .verticalScroll(rememberScrollState())
+                        ) {
+                            filteredAnimals.forEachIndexed { idx, animal ->
+                                val isChecked = animal.id in selectedIdSet
+                                val categoryLabel = AnimalCategory.fromRaw(animal.categoria).label
+                                val weightLabel = if (animal.pesoActualKg > 0.0) {
+                                    String.format(Locale.US, "%.1f kg", animal.pesoActualKg)
+                                } else {
+                                    "Sin peso"
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clip(MaterialTheme.shapes.small)
+                                        .background(
+                                            if (isChecked) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                            } else {
+                                                Color.Transparent
+                                            }
+                                        )
+                                        .clickable {
+                                            val nextIds = if (isChecked) {
+                                                selectedIdSet - animal.id
+                                            } else {
+                                                selectedIdSet + animal.id
+                                            }
+                                            onSelectionChange(animals.filter { it.id in nextIds })
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        .testTag("group_animal_row_${animal.id}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = null
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = formatAnimalLabel(animal.arete, animal.nombre),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (isChecked) FontWeight.SemiBold else FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        val sub = listOfNotNull(
+                                            categoryLabel,
+                                            animal.raza.takeIf { it.isNotBlank() },
+                                            weightLabel
+                                        ).joinToString(" • ")
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (idx < filteredAnimals.lastIndex) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
