@@ -4,15 +4,15 @@ import androidx.compose.ui.graphics.Color
 
 // Obsidiana Ganadera — Dark-First Precision Ranching Palette
 val ObsidianBg = Color(0xFF0A0E14)
-val ObsidianSurface = Color(0xFF10161F)
-val ObsidianCard = Color(0xFF161E2A)
-val ObsidianElevated = Color(0xFF1C2636)
-val ObsidianHighest = Color(0xFF243145)
-val ObsidianBorder = Color(0xFF2A394E)
-val ObsidianHairline = Color(0xFF1E2A3B)
+val ObsidianSurface = Color(0xFF0F151E)
+val ObsidianCard = Color(0xFF151D28)
+val ObsidianElevated = Color(0xFF192230)
+val ObsidianHighest = Color(0xFF1E2938)
+val ObsidianBorder = Color(0xFF33445B)
+val ObsidianHairline = Color(0xFF233043)
 
-val ObsidianInk = Color(0xFFF1F5F9)
-val ObsidianMutedInk = Color(0xFF94A3B8)
+val ObsidianInk = Color(0xFFF8FAFC)
+val ObsidianMutedInk = Color(0xFFCBD5E1)
 
 // Signature Accents
 val PastureEmerald = Color(0xFF34D399)

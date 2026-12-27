@@ -146,7 +146,10 @@ fun DriveBackupSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp
     ) {
         Column(
             modifier = Modifier
@@ -199,7 +202,8 @@ fun DriveBackupSheet(
             // Registered Google Account on This Device Card
             Card(
                 colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth()
@@ -609,10 +613,11 @@ fun DriveBackupSheet(
             Card(
                 colors = CardDefaults.cardColors(
                     containerColor = if (driveState.isApiConsoleUnregistered) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                        MaterialTheme.colorScheme.surfaceContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    }
+                        MaterialTheme.colorScheme.surfaceContainerLowest
+                    },
+                    contentColor = MaterialTheme.colorScheme.onSurface
                 ),
                 shape = MaterialTheme.shapes.large,
                 modifier = Modifier.fillMaxWidth()

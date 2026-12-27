@@ -170,8 +170,9 @@ fun GuardedFormSheet(
                 Surface(
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    tonalElevation = 6.dp,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    tonalElevation = 0.dp,
                     modifier = Modifier
                         .statusBarsPadding()
                         .padding(top = 18.dp)

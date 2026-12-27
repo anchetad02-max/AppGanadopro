@@ -35,7 +35,7 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerLow = ObsidianSurface,
     surfaceContainer = ObsidianElevated,
     surfaceContainerHigh = ObsidianHighest,
-    surfaceContainerHighest = Color(0xFF2D3C53),
+    surfaceContainerHighest = Color(0xFF253244),
     outline = ObsidianBorder,
     outlineVariant = ObsidianHairline
 )
