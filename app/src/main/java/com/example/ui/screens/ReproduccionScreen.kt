@@ -37,7 +37,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -46,14 +45,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -104,6 +101,7 @@ import com.example.ui.components.CompactSubTabBar
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EnumChipsRow
+import com.example.ui.components.GuardedFormSheet
 import com.example.ui.components.InseminationResultBadge
 import com.example.ui.components.PregnancyStatusBadge
 import androidx.compose.material.icons.filled.Edit
@@ -1666,7 +1664,6 @@ private fun CalvingsTab(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InseminationFormSheet(
     females: List<Animal>,
@@ -1676,7 +1673,6 @@ fun InseminationFormSheet(
     onDismiss: () -> Unit,
     onSaveBatch: (List<InseminationRecord>) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val initialCows = remember(preselectedCows, females) {
         if (preselectedCows.isNotEmpty()) {
             val preIds = preselectedCows.map { it.id }.toSet()
@@ -1685,30 +1681,34 @@ fun InseminationFormSheet(
             females.firstOrNull()?.let { listOf(it) } ?: emptyList()
         }
     }
+    val initialIds = remember(initialCows) { initialCows.map { it.id }.toSet() }
+    val initialDate = remember { todayIsoDate() }
     var selectedCows by remember(initialCows) { mutableStateOf(initialCows) }
-    var fecha by remember { mutableStateOf(todayIsoDate()) }
+    var fecha by remember { mutableStateOf(initialDate) }
     var tipoServicio by remember { mutableStateOf(ServiceType.ARTIFICIAL) }
     var toroRaza by remember { mutableStateOf("") }
     var toroPureza by remember { mutableStateOf("") }
     var codigoPajilla by remember { mutableStateOf("") }
     var inseminador by remember { mutableStateOf("") }
-    var fechaProximoCelo by remember { mutableStateOf(addDaysIso(todayIsoDate(), 21)) }
+    var fechaProximoCelo by remember { mutableStateOf(addDaysIso(initialDate, 21)) }
     var notas by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = if (preselectedCows.size == 1) "Volver a registrar servicio" else "Registrar servicio",
-                style = MaterialTheme.typography.headlineSmall
-            )
+    val hasUnsavedChanges = toroRaza.isNotBlank() ||
+        toroPureza.isNotBlank() ||
+        codigoPajilla.isNotBlank() ||
+        inseminador.isNotBlank() ||
+        notas.isNotBlank() ||
+        tipoServicio != ServiceType.ARTIFICIAL ||
+        fecha != initialDate ||
+        selectedCows.map { it.id }.toSet() != initialIds
+
+    GuardedFormSheet(
+        title = if (preselectedCows.size == 1) "Volver a registrar servicio" else "Registrar servicio",
+        hasUnsavedChanges = hasUnsavedChanges,
+        isSaving = isSaving,
+        onDismiss = onDismiss
+    ) {
 
             if (preselectedCows.size == 1) {
                 val singleCow = preselectedCows.first()
@@ -1909,11 +1909,9 @@ fun InseminationFormSheet(
                     textAlign = TextAlign.Center
                 )
             }
-        }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PregnancyFormSheet(
     females: List<Animal>,
@@ -1923,7 +1921,6 @@ fun PregnancyFormSheet(
     onDismiss: () -> Unit,
     onSave: (PregnancyRecord) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     fun latestServiceForCow(cowId: String?): InseminationRecord? =
         if (cowId.isNullOrBlank()) null
         else inseminations
@@ -1969,16 +1966,19 @@ fun PregnancyFormSheet(
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val originNoun = if (tipoServicio == ServiceType.MONTA_NATURAL) "monta natural" else "inseminación"
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Registrar vaca en preñez", style = MaterialTheme.typography.headlineSmall)
+    val hasUnsavedChanges = notas.isNotBlank() ||
+        selectedCow?.id != initialCow?.id ||
+        fechaInseminacion != defaultServiceDate ||
+        fechaConf != todayIso ||
+        toroPadre != initialService?.toroRaza.orEmpty() ||
+        toroPureza != initialService?.toroPureza.orEmpty()
+
+    GuardedFormSheet(
+        title = "Registrar vaca en preñez",
+        hasUnsavedChanges = hasUnsavedChanges,
+        isSaving = isSaving,
+        onDismiss = onDismiss
+    ) {
 
             AnimalPickerField(
                 animals = females,
@@ -2188,11 +2188,9 @@ fun PregnancyFormSheet(
                 if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
                 else Text("Guardar preñez", textAlign = TextAlign.Center)
             }
-        }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalvingFormSheet(
     females: List<Animal>,
@@ -2202,9 +2200,10 @@ fun CalvingFormSheet(
     onDismiss: () -> Unit,
     onSave: (CalvingRecord) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedCow by remember { mutableStateOf(preselectedCow ?: females.firstOrNull()) }
-    var fechaParto by remember { mutableStateOf(todayIsoDate()) }
+    val initialCow = remember(preselectedCow, females) { preselectedCow ?: females.firstOrNull() }
+    val initialDate = remember { todayIsoDate() }
+    var selectedCow by remember { mutableStateOf(initialCow) }
+    var fechaParto by remember { mutableStateOf(initialDate) }
     var estadoParto by remember { mutableStateOf(CalvingStatus.EN_PROCESO) }
     var tipoParto by remember { mutableStateOf(CalvingType.NORMAL) }
     var criasVivas by remember { mutableLongStateOf(1L) }
@@ -2213,16 +2212,21 @@ fun CalvingFormSheet(
     var observaciones by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Registrar vaca en parto", style = MaterialTheme.typography.headlineSmall)
+    val hasUnsavedChanges = pesoCriaText.isNotBlank() ||
+        observaciones.isNotBlank() ||
+        fechaParto != initialDate ||
+        estadoParto != CalvingStatus.EN_PROCESO ||
+        tipoParto != CalvingType.NORMAL ||
+        criasVivas != 1L ||
+        sexoCria != CalfSex.HEMBRA ||
+        selectedCow?.id != initialCow?.id
+
+    GuardedFormSheet(
+        title = "Registrar vaca en parto",
+        hasUnsavedChanges = hasUnsavedChanges,
+        isSaving = isSaving,
+        onDismiss = onDismiss
+    ) {
 
             AnimalPickerField(
                 animals = females,
@@ -2323,7 +2327,6 @@ fun CalvingFormSheet(
                 if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
                 else Text("Guardar parto", textAlign = TextAlign.Center)
             }
-        }
     }
 }
 

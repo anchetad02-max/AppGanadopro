@@ -25,9 +25,11 @@ import com.example.model.resolveDamPurity
 import com.example.model.resolvePregnancyGestationMonths
 import com.example.model.resolvePregnancySirePurity
 import com.example.model.resolveSirePurity
+import com.example.ui.components.FormDismissAction
 import com.example.ui.components.addDaysIso
 import com.example.ui.components.buildAnimalSelectionGroups
 import com.example.ui.components.filterAnimalsForPicker
+import com.example.ui.components.resolveFormDismissAction
 import com.example.ui.components.toggleGroupSelection
 
 import com.example.drive.DRIVE_BACKUP_FILE_NAME
@@ -1248,5 +1250,25 @@ class ExampleUnitTest {
         // Filtering matches arete, nombre, raza, or category label
         assertEquals(listOf("e2"), filterAnimalsForPicker(herd, "angus").map { it.id })
         assertEquals(listOf("v1", "v2"), filterAnimalsForPicker(herd, "vaca").map { it.id })
+    }
+
+    @Test
+    fun formDismissActionProtectsUnsavedDraftsAndActiveSaves() {
+        assertEquals(
+            FormDismissAction.DISMISS,
+            resolveFormDismissAction(hasUnsavedChanges = false, isSaving = false)
+        )
+        assertEquals(
+            FormDismissAction.PROMPT_DISCARD,
+            resolveFormDismissAction(hasUnsavedChanges = true, isSaving = false)
+        )
+        assertEquals(
+            FormDismissAction.IGNORE,
+            resolveFormDismissAction(hasUnsavedChanges = false, isSaving = true)
+        )
+        assertEquals(
+            FormDismissAction.IGNORE,
+            resolveFormDismissAction(hasUnsavedChanges = true, isSaving = true)
+        )
     }
 }

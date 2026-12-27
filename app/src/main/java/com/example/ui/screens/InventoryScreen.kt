@@ -103,6 +103,7 @@ import com.example.ui.components.CompactSearchField
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EnumChipsRow
+import com.example.ui.components.GuardedFormSheet
 import com.example.ui.components.RecordDisplayModeToggle
 import com.example.ui.components.ReproductiveBadge
 import com.example.ui.components.StatusBadge
@@ -1047,7 +1048,6 @@ private fun DetailLine(label: String, value: String) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnimalFormSheet(
     initialAnimal: Animal?,
@@ -1057,7 +1057,6 @@ fun AnimalFormSheet(
     onDismiss: () -> Unit,
     onSave: (Animal) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var identificador by remember(initialAnimal) {
         mutableStateOf(
             if (initialAnimal == null) ""
@@ -1137,22 +1136,77 @@ fun AnimalFormSheet(
         }.sortedBy { formatAnimalLabel(it.arete, it.nombre).lowercase(Locale.getDefault()) }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
+    val initialIdentificador = remember(initialAnimal) {
+        if (initialAnimal == null) "" else formatAnimalLabel(initialAnimal.arete, initialAnimal.nombre)
+    }
+    val initialCategoria = remember(initialAnimal, defaultCategory) {
+        AnimalCategory.fromRaw(initialAnimal?.categoria ?: defaultCategory.name)
+    }
+    val initialClasificacion = remember(initialAnimal) {
+        EngordeClassification.fromRaw(initialAnimal?.clasificacionEngorde ?: "")
+    }
+    val initialRaza = remember(initialAnimal) { initialAnimal?.raza ?: "Holstein" }
+    val initialSexo = remember(initialAnimal) {
+        AnimalSex.fromRaw(initialAnimal?.sexo ?: AnimalSex.HEMBRA.name)
+    }
+    val initialPesoText = remember(initialAnimal) {
+        if (initialAnimal != null && initialAnimal.pesoActualKg > 0.0) initialAnimal.pesoActualKg.toString() else ""
+    }
+    val initialFechaRegistro = remember(initialAnimal, defaultCategory) {
+        initialAnimal?.fechaRegistro?.takeIf { it.isNotBlank() }
+            ?: if ((initialAnimal?.categoria ?: defaultCategory.name) == AnimalCategory.ENGORDE.name) todayIsoDate() else ""
+    }
+    val initialFechaNacimiento = remember(initialAnimal) { initialAnimal?.fechaNacimiento ?: "" }
+    val initialEstadoRepro = remember(initialAnimal, defaultCategory) {
+        val cat = AnimalCategory.fromRaw(initialAnimal?.categoria ?: defaultCategory.name)
+        val status = ReproductiveStatus.fromRaw(initialAnimal?.estadoReproductivo ?: ReproductiveStatus.VACIA.name)
+        if (cat == AnimalCategory.ENGORDE) ReproductiveStatus.NO_APLICA else status
+    }
+    val initialPartosText = remember(initialAnimal) {
+        if (initialAnimal != null && initialAnimal.numeroPartos > 0L) initialAnimal.numeroPartos.toString() else "0"
+    }
+    val initialPureza = remember(initialAnimal) { initialAnimal?.nivelPureza.orEmpty() }
+    val initialMadreId = remember(initialAnimal) { initialAnimal?.madreId.orEmpty() }
+    val initialMadreNombre = remember(initialAnimal, allAnimals) {
+        initialAnimal?.madreId?.takeIf { it.isNotBlank() }?.let { id ->
+            allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
+        } ?: initialAnimal?.madreNombre.orEmpty()
+    }
+    val initialMadrePureza = remember(initialAnimal) { initialAnimal?.madrePureza.orEmpty() }
+    val initialPadreId = remember(initialAnimal) { initialAnimal?.padreId.orEmpty() }
+    val initialPadreNombre = remember(initialAnimal, allAnimals) {
+        initialAnimal?.padreId?.takeIf { it.isNotBlank() }?.let { id ->
+            allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
+        } ?: initialAnimal?.padreNombre.orEmpty()
+    }
+    val initialPadrePureza = remember(initialAnimal) { initialAnimal?.padrePureza.orEmpty() }
+    val initialNotas = remember(initialAnimal) { initialAnimal?.notas ?: "" }
+
+    val hasUnsavedChanges = identificador != initialIdentificador ||
+        categoria != initialCategoria ||
+        clasificacionEngorde != initialClasificacion ||
+        raza != initialRaza ||
+        sexo != initialSexo ||
+        pesoText != initialPesoText ||
+        fechaRegistro != initialFechaRegistro ||
+        fechaNacimiento != initialFechaNacimiento ||
+        estadoRepro != initialEstadoRepro ||
+        numeroPartosText != initialPartosText ||
+        nivelPureza != initialPureza ||
+        madreId != initialMadreId ||
+        madreNombre != initialMadreNombre ||
+        madrePureza != initialMadrePureza ||
+        padreId != initialPadreId ||
+        padreNombre != initialPadreNombre ||
+        padrePureza != initialPadrePureza ||
+        notas != initialNotas
+
+    GuardedFormSheet(
+        title = if (initialAnimal == null) "Registrar nuevo animal" else "Editar animal",
+        hasUnsavedChanges = hasUnsavedChanges,
+        isSaving = isSaving,
+        onDismiss = onDismiss
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text(
-                text = if (initialAnimal == null) "Registrar nuevo animal" else "Editar animal",
-                style = MaterialTheme.typography.headlineSmall
-            )
 
             OutlinedTextField(
                 value = identificador,
@@ -1631,7 +1685,6 @@ fun AnimalFormSheet(
                     )
                 }
             }
-        }
     }
 }
 

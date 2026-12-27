@@ -29,18 +29,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +64,7 @@ import com.example.model.WeightRecord
 import com.example.model.buildAnimalGenealogyReport
 import com.example.model.formatAnimalLabel
 import com.example.ui.components.DateFieldWithPicker
+import com.example.ui.components.GuardedFormSheet
 import com.example.ui.components.GenealogyReportCard
 import com.example.ui.components.ReproductiveBadge
 import com.example.ui.components.StatusBadge
@@ -324,7 +322,6 @@ fun EngordeAnimalListRow(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EngordeDetailReportSheet(
     report: EngordeAnimalReport,
@@ -347,7 +344,6 @@ fun EngordeDetailReportSheet(
     val category = AnimalCategory.fromRaw(animal.categoria)
     val isEngorde = category == AnimalCategory.ENGORDE
     val sex = AnimalSex.fromRaw(animal.sexo)
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var showEntryForm by remember { mutableStateOf(true) }
     var pesoText by remember { mutableStateOf("") }
@@ -364,45 +360,25 @@ fun EngordeDetailReportSheet(
 
     val commonVaccines = listOf("Fiebre Aftosa", "Brucelosis", "Rabia Bovina", "Triple Viral", "Carbón Bacteridiano", "Ivermectina")
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
+    val hasUnsavedChanges = pesoText.isNotBlank() ||
+        notasPesaje.isNotBlank() ||
+        (includeVaccine && (vacuna.isNotBlank() || proximaDosis.isNotBlank() || observacionesVacuna.isNotBlank()))
+
+    val currentClassHeader = EngordeClassification.fromRaw(animal.clasificacionEngorde)
+    val headerSubtitle = if (isEngorde) {
+        "Engorde (${currentClassHeader.label}) • ${animal.raza} • ${sex.label}"
+    } else {
+        "${category.label} • ${animal.raza} • ${sex.label}"
+    }
+
+    GuardedFormSheet(
+        title = formatAnimalLabel(animal.arete, animal.nombre),
+        subtitle = headerSubtitle,
+        hasUnsavedChanges = hasUnsavedChanges,
+        isSaving = isSaving,
+        onDismiss = onDismiss,
+        footerCloseLabel = "Cerrar reporte"
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = formatAnimalLabel(animal.arete, animal.nombre),
-                        style = MaterialTheme.typography.headlineSmall
-                    )
-                    val currentClass = EngordeClassification.fromRaw(animal.clasificacionEngorde)
-                    val headerSubtitle = if (isEngorde) {
-                        "Engorde (${currentClass.label}) • ${animal.raza} • ${sex.label}"
-                    } else {
-                        "${category.label} • ${animal.raza} • ${sex.label}"
-                    }
-                    Text(
-                        text = headerSubtitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Cerrar")
-                }
-            }
 
             if (isEngorde) {
                 // Classification Selector (Propios / Negocio)
@@ -1110,14 +1086,6 @@ fun EngordeDetailReportSheet(
                 report = genealogyReport,
                 onSelectAnimal = onSelectAnimal
             )
-
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.End)
-            ) {
-                Text("Cerrar reporte")
-            }
-        }
     }
 }
 

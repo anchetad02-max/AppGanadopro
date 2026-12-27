@@ -32,18 +32,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,6 +71,7 @@ import com.example.ui.components.CompactSearchField
 import com.example.ui.components.CompactSubTabBar
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.GuardedFormSheet
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -647,7 +645,6 @@ private fun WeightControlContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VaccinationFormSheet(
     animals: List<Animal>,
@@ -656,7 +653,6 @@ fun VaccinationFormSheet(
     onDismiss: () -> Unit,
     onSaveBatch: (List<VaccinationRecord>) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val initialSelection = remember(preselectedAnimals, animals) {
         if (preselectedAnimals.isNotEmpty()) {
             val preIds = preselectedAnimals.map { it.id }.toSet()
@@ -665,28 +661,35 @@ fun VaccinationFormSheet(
             animals.firstOrNull()?.let { listOf(it) } ?: emptyList()
         }
     }
+    val initialIds = remember(initialSelection) { initialSelection.map { it.id }.toSet() }
+    val initialDate = remember { todayIsoDate() }
     var selectedAnimals by remember { mutableStateOf(initialSelection) }
     var vacuna by remember { mutableStateOf("") }
     var dosis by remember { mutableStateOf("5 ml SC") }
     var loteVacuna by remember { mutableStateOf("") }
-    var fechaAplicacion by remember { mutableStateOf(todayIsoDate()) }
+    var fechaAplicacion by remember { mutableStateOf(initialDate) }
     var proximaDosis by remember { mutableStateOf("") }
     var veterinario by remember { mutableStateOf("") }
     var observaciones by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
+    val hasUnsavedChanges = vacuna.isNotBlank() ||
+        dosis != "5 ml SC" ||
+        loteVacuna.isNotBlank() ||
+        fechaAplicacion != initialDate ||
+        proximaDosis.isNotBlank() ||
+        veterinario.isNotBlank() ||
+        observaciones.isNotBlank() ||
+        selectedAnimals.map { it.id }.toSet() != initialIds
+
     val commonVaccines = listOf("Fiebre Aftosa", "Brucelosis", "Rabia Bovina", "Triple Viral", "Carbón Bacteridiano", "Ivermectina")
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Registrar vacunación", style = MaterialTheme.typography.headlineSmall)
+    GuardedFormSheet(
+        title = "Registrar vacunación",
+        hasUnsavedChanges = hasUnsavedChanges,
+        isSaving = isSaving,
+        onDismiss = onDismiss
+    ) {
 
             AnimalSelectionField(
                 animals = animals,
@@ -809,11 +812,9 @@ fun VaccinationFormSheet(
                     textAlign = TextAlign.Center
                 )
             }
-        }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WeightFormSheet(
     animals: List<Animal>,
@@ -822,7 +823,6 @@ fun WeightFormSheet(
     onDismiss: () -> Unit,
     onSaveBatch: (List<WeightRecord>) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val initialSelection = remember(preselectedAnimals, animals) {
         if (preselectedAnimals.isNotEmpty()) {
             val preIds = preselectedAnimals.map { it.id }.toSet()
@@ -831,13 +831,19 @@ fun WeightFormSheet(
             animals.firstOrNull()?.let { listOf(it) } ?: emptyList()
         }
     }
+    val initialIds = remember(initialSelection) { initialSelection.map { it.id }.toSet() }
+    val initialDate = remember { todayIsoDate() }
+    val initialPesoText = remember(initialSelection) {
+        initialSelection.firstOrNull()?.pesoActualKg?.takeIf { it > 0.0 }?.toString() ?: ""
+    }
+    val initialWeightsSnapshot = remember(initialSelection) {
+        initialSelection.associate { animal ->
+            animal.id to (animal.pesoActualKg.takeIf { it > 0.0 }?.toString() ?: "")
+        }
+    }
     var selectedAnimals by remember { mutableStateOf(initialSelection) }
     var useIndividualWeights by remember { mutableStateOf(true) }
-    var pesoText by remember {
-        mutableStateOf(
-            initialSelection.firstOrNull()?.pesoActualKg?.takeIf { it > 0.0 }?.toString() ?: ""
-        )
-    }
+    var pesoText by remember { mutableStateOf(initialPesoText) }
     val weightsByAnimalId = remember {
         mutableStateMapOf<String, String>().apply {
             initialSelection.forEach { animal ->
@@ -847,20 +853,27 @@ fun WeightFormSheet(
             }
         }
     }
-    var fechaPesaje by remember { mutableStateOf(todayIsoDate()) }
+    var fechaPesaje by remember { mutableStateOf(initialDate) }
     var notas by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Registrar control de peso", style = MaterialTheme.typography.headlineSmall)
+    val hasUnsavedChanges = notas.isNotBlank() ||
+        fechaPesaje != initialDate ||
+        selectedAnimals.map { it.id }.toSet() != initialIds ||
+        (selectedAnimals.size <= 1 && pesoText != initialPesoText) ||
+        (selectedAnimals.size > 1 && (
+            (!useIndividualWeights && pesoText != initialPesoText) ||
+                (useIndividualWeights && selectedAnimals.any {
+                    weightsByAnimalId[it.id].orEmpty() != initialWeightsSnapshot[it.id].orEmpty()
+                })
+            ))
+
+    GuardedFormSheet(
+        title = "Registrar control de peso",
+        hasUnsavedChanges = hasUnsavedChanges,
+        isSaving = isSaving,
+        onDismiss = onDismiss
+    ) {
 
             AnimalSelectionField(
                 animals = animals,
@@ -1069,7 +1082,6 @@ fun WeightFormSheet(
                     textAlign = TextAlign.Center
                 )
             }
-        }
     }
 }
 
@@ -1246,7 +1258,6 @@ private fun SprayBathsContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SprayBathFormSheet(
     animals: List<Animal>,
@@ -1255,7 +1266,6 @@ fun SprayBathFormSheet(
     onDismiss: () -> Unit,
     onSaveBatch: (List<SprayBathRecord>) -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val initialSelection = remember(preselectedAnimals, animals) {
         if (preselectedAnimals.isNotEmpty()) {
             val preIds = preselectedAnimals.map { it.id }.toSet()
@@ -1264,12 +1274,20 @@ fun SprayBathFormSheet(
             animals.firstOrNull()?.let { listOf(it) } ?: emptyList()
         }
     }
+    val initialIds = remember(initialSelection) { initialSelection.map { it.id }.toSet() }
+    val initialDate = remember { todayIsoDate() }
     var selectedAnimals by remember { mutableStateOf(initialSelection) }
     var componente by remember { mutableStateOf("") }
     var dosis by remember { mutableStateOf("") }
-    var fechaAplicacion by remember { mutableStateOf(todayIsoDate()) }
+    var fechaAplicacion by remember { mutableStateOf(initialDate) }
     var observaciones by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val hasUnsavedChanges = componente.isNotBlank() ||
+        dosis.isNotBlank() ||
+        fechaAplicacion != initialDate ||
+        observaciones.isNotBlank() ||
+        selectedAnimals.map { it.id }.toSet() != initialIds
 
     val commonComponents = listOf(
         "Amitraz",
@@ -1280,16 +1298,12 @@ fun SprayBathFormSheet(
         "Deltametrina"
     )
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Text("Registrar baño de aspersión", style = MaterialTheme.typography.headlineSmall)
+    GuardedFormSheet(
+        title = "Registrar baño de aspersión",
+        hasUnsavedChanges = hasUnsavedChanges,
+        isSaving = isSaving,
+        onDismiss = onDismiss
+    ) {
 
             AnimalSelectionField(
                 animals = animals,
@@ -1388,6 +1402,5 @@ fun SprayBathFormSheet(
                     textAlign = TextAlign.Center
                 )
             }
-        }
     }
 }
