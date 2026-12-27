@@ -11,6 +11,8 @@ jobs:
   build:
     name: Pruebas y APK Debug
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Descargar código fuente
@@ -82,11 +84,37 @@ jobs:
           --stacktrace
           -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
 
+      - name: Publicar APK en Releases
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK_PATH=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "No se encontró el APK generado"
+            exit 1
+          fi
+          TARGET_APK="GanadoPro-debug.apk"
+          cp "$APK_PATH" "$TARGET_APK"
+          TAG="debug-latest"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$TARGET_APK" --clobber
+            gh release edit "$TAG" --notes "Último APK de depuración compilado desde el commit ${GITHUB_SHA::7}."
+          else
+            gh release create "$TAG" "$TARGET_APK" \
+              --title "GanadoPro APK Debug (última versión)" \
+              --notes "Último APK de depuración compilado desde el commit ${GITHUB_SHA::7}." \
+              --prerelease \
+              --target "$GITHUB_SHA"
+          fi
+
       - name: Subir APK compilado
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ganadopro-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 3
           if-no-files-found: error
 
       - name: Ejecutar pruebas unitarias
@@ -105,9 +133,11 @@ jobs:
           fi
 
       - name: Subir reporte de pruebas
-        if: always()
+        if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: ganadopro-test-reports
           path: app/build/reports/tests/testDebugUnitTest/
+          retention-days: 3
           if-no-files-found: ignore
