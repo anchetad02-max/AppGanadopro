@@ -16,8 +16,16 @@ android {
     applicationId = "com.aistudio.ganaderia.vrmkqp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    val ciVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull()?.takeIf { it > 0 } ?: 1
+    val ciVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.0"
+    val ciUpdateManifestUrl = (project.findProperty("updateManifestUrl") as String?)
+      ?.trim()
+      ?.replace("\\", "\\\\")
+      ?.replace("\"", "\\\"")
+      .orEmpty()
+    versionCode = ciVersionCode
+    versionName = ciVersionName
+    buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$ciUpdateManifestUrl\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

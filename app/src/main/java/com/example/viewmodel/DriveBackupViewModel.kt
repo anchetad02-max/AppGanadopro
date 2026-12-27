@@ -62,6 +62,77 @@ data class DriveBackupUiState(
         get() = linkedExcelDocUri.isNotBlank() || linkedJsonDocUri.isNotBlank()
 }
 
+data class PreUpdateBackupOutcome(
+    val cloudOrLinkedSucceeded: Boolean,
+    val localSnapshotSaved: Boolean,
+    val destinationLabel: String,
+    val recordCount: Int,
+    val summaryMessage: String
+)
+
+internal fun resolvePreUpdateBackupOutcome(
+    recordCount: Int,
+    driveUploaded: Boolean,
+    linkedSynced: Boolean,
+    localSnapshotSaved: Boolean,
+    attemptedDrive: Boolean,
+    driveErrorMessage: String? = null
+): PreUpdateBackupOutcome {
+    return when {
+        driveUploaded && linkedSynced -> PreUpdateBackupOutcome(
+            cloudOrLinkedSucceeded = true,
+            localSnapshotSaved = localSnapshotSaved,
+            destinationLabel = "Google Drive y archivo vinculado",
+            recordCount = recordCount,
+            summaryMessage = "Respaldo completado en Google Drive y archivo vinculado ($recordCount registros)."
+        )
+        driveUploaded -> PreUpdateBackupOutcome(
+            cloudOrLinkedSucceeded = true,
+            localSnapshotSaved = localSnapshotSaved,
+            destinationLabel = "Google Drive",
+            recordCount = recordCount,
+            summaryMessage = "Respaldo completado en Google Drive ($recordCount registros)."
+        )
+        linkedSynced -> PreUpdateBackupOutcome(
+            cloudOrLinkedSucceeded = true,
+            localSnapshotSaved = localSnapshotSaved,
+            destinationLabel = "Archivo vinculado",
+            recordCount = recordCount,
+            summaryMessage = "Respaldo completado en tu archivo vinculado ($recordCount registros)."
+        )
+        attemptedDrive -> {
+            val detail = driveErrorMessage?.takeIf { it.isNotBlank() }
+                ?.let { " ($it)" }
+                .orEmpty()
+            PreUpdateBackupOutcome(
+                cloudOrLinkedSucceeded = false,
+                localSnapshotSaved = localSnapshotSaved,
+                destinationLabel = "Copia local",
+                recordCount = recordCount,
+                summaryMessage = "Se guardó una copia local ($recordCount registros), pero no se pudo subir a Google Drive$detail."
+            )
+        }
+        recordCount == 0 -> PreUpdateBackupOutcome(
+            cloudOrLinkedSucceeded = true,
+            localSnapshotSaved = false,
+            destinationLabel = "Sin registros",
+            recordCount = 0,
+            summaryMessage = "No había registros nuevos para respaldar."
+        )
+        else -> PreUpdateBackupOutcome(
+            cloudOrLinkedSucceeded = localSnapshotSaved,
+            localSnapshotSaved = localSnapshotSaved,
+            destinationLabel = "Copia local",
+            recordCount = recordCount,
+            summaryMessage = if (localSnapshotSaved) {
+                "Respaldo local guardado en el teléfono ($recordCount registros)."
+            } else {
+                "No se pudo guardar el respaldo previo. Verifica el almacenamiento antes de actualizar."
+            }
+        )
+    }
+}
+
 private sealed interface PendingDriveOp {
     data class UploadBackup(val payload: GanadoDriveBackupPayload, val isAutomatic: Boolean) : PendingDriveOp
     data object CheckRemote : PendingDriveOp
@@ -275,6 +346,85 @@ class DriveBackupViewModel(
                 allowResolutionPrompt = true
             )
         }
+    }
+
+    suspend fun runPreUpdateBackup(
+        context: Context,
+        payload: GanadoDriveBackupPayload,
+        isOnline: Boolean
+    ): PreUpdateBackupOutcome {
+        autoBackupJob?.cancel()
+        val count = payload.totalRecordCount()
+        val localSnapshotSaved = if (count > 0) {
+            runCatching {
+                DriveBackupStore.saveLatestSnapshot(context, payload)
+            }.isSuccess
+        } else {
+            false
+        }
+
+        val state = _uiState.value
+        var linkedSynced = false
+        var driveUploaded = false
+        var attemptedDrive = false
+        var driveErrorMessage: String? = null
+
+        _uiState.update { it.copy(isBackingUp = true, errorMessage = null) }
+
+        if (state.hasLinkedDeviceFile) {
+            linkedSynced = syncLinkedDeviceDocuments(context, payload, silent = true)
+        }
+
+        val shouldTryDrive = isOnline && !state.isApiConsoleUnregistered && count > 0
+        if (shouldTryDrive) {
+            val token = cachedToken ?: run {
+                val preferredEmail = FarmProfilePrefs.read(context).preferredGoogleEmail
+                when (val outcome = repository.requestDriveToken(context, preferredEmail)) {
+                    is DriveAuthOutcome.Authorized -> {
+                        cachedToken = outcome.accessToken
+                        DriveBackupStore.setConnected(context, true)
+                        DriveBackupStore.setNeedsReauth(context, false)
+                        DriveBackupStore.setCloudOAuthBlocked(context, false)
+                        outcome.accessToken
+                    }
+                    else -> {
+                        if (state.isConnected) {
+                            attemptedDrive = true
+                            driveErrorMessage = "se requiere autorizar Google Drive"
+                        }
+                        null
+                    }
+                }
+            }
+            if (token != null) {
+                attemptedDrive = true
+                driveUploaded = executeUpload(context, token, payload, isAutomatic = true)
+                if (!driveUploaded) {
+                    driveErrorMessage = _uiState.value.errorMessage
+                }
+            }
+        } else if (!isOnline && state.isConnected && count > 0) {
+            attemptedDrive = true
+            driveErrorMessage = "sin conexión a internet"
+        }
+
+        val outcome = resolvePreUpdateBackupOutcome(
+            recordCount = count,
+            driveUploaded = driveUploaded,
+            linkedSynced = linkedSynced,
+            localSnapshotSaved = localSnapshotSaved,
+            attemptedDrive = attemptedDrive,
+            driveErrorMessage = driveErrorMessage
+        )
+
+        _uiState.update {
+            it.copy(
+                isBackingUp = false,
+                statusMessage = if (outcome.cloudOrLinkedSucceeded) outcome.summaryMessage else null,
+                errorMessage = if (!outcome.cloudOrLinkedSucceeded) outcome.summaryMessage else null
+            )
+        }
+        return outcome
     }
 
     fun retryCloudOAuthAndBackup(
@@ -771,7 +921,7 @@ class DriveBackupViewModel(
         token: String,
         payload: GanadoDriveBackupPayload,
         isAutomatic: Boolean
-    ) {
+    ): Boolean {
         val stored = DriveBackupStore.readState(context)
         val result = repository.uploadFullBackup(
             accessToken = token,
@@ -824,6 +974,7 @@ class DriveBackupViewModel(
                 )
             }
         }
+        return result.isSuccess
     }
 
     private suspend fun executeCheckRemote(context: Context, token: String) {

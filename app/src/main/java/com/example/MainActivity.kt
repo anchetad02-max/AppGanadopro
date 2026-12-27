@@ -46,6 +46,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Pets
@@ -119,6 +120,8 @@ import com.example.model.Animal
 import com.example.model.AnimalCategory
 import com.example.model.AnimalSex
 import com.example.model.PregnancyRecord
+import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.AppUpdateDialogPhase
 import com.example.ui.screens.AgendaCalendarSheet
 import com.example.ui.screens.AnimalFormSheet
 import com.example.ui.screens.CalvingFormSheet
@@ -133,6 +136,11 @@ import com.example.ui.screens.SprayBathFormSheet
 import com.example.ui.screens.VaccinationFormSheet
 import com.example.ui.screens.WeightFormSheet
 import com.example.ui.theme.GanadoProTheme
+import com.example.update.AppUpdateCheckResult
+import com.example.update.AppUpdateChecker
+import com.example.update.AppUpdateInfo
+import com.example.update.AppUpdatePrefs
+import com.example.update.shouldPromptUpdate
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.StatusHealthy
 import com.example.ui.theme.StatusHealthyBg
@@ -501,6 +509,31 @@ private fun MainGanadoShell(
         feedbackMessage?.let { msg ->
             snackbarHostState.showSnackbar(msg)
             viewModel.clearFeedback()
+        }
+    }
+
+    var availableUpdate by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var updateDialogPhase by remember { mutableStateOf<AppUpdateDialogPhase>(AppUpdateDialogPhase.Ready) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var hasCheckedUpdateOnStart by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isOnline) {
+        if (isOnline && !hasCheckedUpdateOnStart && BuildConfig.UPDATE_MANIFEST_URL.isNotBlank()) {
+            hasCheckedUpdateOnStart = true
+            val result = AppUpdateChecker.checkForUpdate()
+            if (result is AppUpdateCheckResult.UpdateAvailable) {
+                val dismissed = AppUpdatePrefs.getDismissedVersionCode(context)
+                if (shouldPromptUpdate(
+                        remote = result.info,
+                        currentVersionCode = BuildConfig.VERSION_CODE,
+                        dismissedVersionCode = dismissed,
+                        ignoreDismissed = false
+                    )
+                ) {
+                    updateDialogPhase = AppUpdateDialogPhase.Ready
+                    availableUpdate = result.info
+                }
+            }
         }
     }
 
@@ -1244,6 +1277,68 @@ private fun MainGanadoShell(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    OutlinedButton(
+                        onClick = {
+                            if (isCheckingUpdate) return@OutlinedButton
+                            scope.launch {
+                                isCheckingUpdate = true
+                                val result = AppUpdateChecker.checkForUpdate()
+                                isCheckingUpdate = false
+                                when (result) {
+                                    is AppUpdateCheckResult.UpdateAvailable -> {
+                                        showAccountDialog = false
+                                        updateDialogPhase = AppUpdateDialogPhase.Ready
+                                        availableUpdate = result.info
+                                    }
+                                    is AppUpdateCheckResult.UpToDate -> {
+                                        viewModel.showFeedback(
+                                            "Ya tienes la última versión (${result.currentVersionName})."
+                                        )
+                                    }
+                                    AppUpdateCheckResult.NotConfigured -> {
+                                        viewModel.showFeedback(
+                                            "La verificación automática se activa en las compilaciones publicadas en GitHub."
+                                        )
+                                    }
+                                    is AppUpdateCheckResult.Error -> {
+                                        viewModel.showFeedback(result.message)
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isCheckingUpdate,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("check_update_button")
+                    ) {
+                        if (isCheckingUpdate) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (isCheckingUpdate) "Buscando..." else "Buscar actualizaciones",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "Versión ${BuildConfig.VERSION_NAME} (compilación ${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             },
             confirmButton = {
@@ -1283,6 +1378,72 @@ private fun MainGanadoShell(
                 TextButton(onClick = { showAccountDialog = false }) {
                     Text("Cerrar")
                 }
+            }
+        )
+    }
+
+    availableUpdate?.let { update ->
+        AppUpdateDialog(
+            updateInfo = update,
+            currentVersionName = BuildConfig.VERSION_NAME,
+            phase = updateDialogPhase,
+            onBackupAndDownloadClick = {
+                scope.launch {
+                    updateDialogPhase = AppUpdateDialogPhase.BackingUp
+                    val outcome = driveBackupViewModel.runPreUpdateBackup(
+                        context = context,
+                        payload = currentBackupPayload,
+                        isOnline = isOnline
+                    )
+                    driveBackupViewModel.clearMessages()
+                    if (outcome.cloudOrLinkedSucceeded) {
+                        val opened = AppUpdateChecker.openApkDownload(context, update.apkUrl)
+                        updateDialogPhase = AppUpdateDialogPhase.BackupDone(
+                            outcome = outcome,
+                            downloadStarted = opened
+                        )
+                        viewModel.showFeedback(
+                            if (opened) {
+                                "${outcome.summaryMessage} Descargando v${update.versionName}."
+                            } else {
+                                outcome.summaryMessage
+                            }
+                        )
+                    } else {
+                        updateDialogPhase = AppUpdateDialogPhase.BackupDone(
+                            outcome = outcome,
+                            downloadStarted = false
+                        )
+                        viewModel.showFeedback(outcome.summaryMessage)
+                    }
+                }
+            },
+            onDownloadAgainClick = {
+                val opened = AppUpdateChecker.openApkDownload(context, update.apkUrl)
+                val currentPhase = updateDialogPhase
+                if (currentPhase is AppUpdateDialogPhase.BackupDone) {
+                    updateDialogPhase = currentPhase.copy(downloadStarted = opened)
+                }
+                viewModel.showFeedback(
+                    if (opened) {
+                        "Descargando GanadoPro ${update.versionName}. Instala el APK al terminar."
+                    } else {
+                        "No se pudo abrir el enlace de descarga."
+                    }
+                )
+            },
+            onOpenBackupSheetClick = {
+                availableUpdate = null
+                updateDialogPhase = AppUpdateDialogPhase.Ready
+                showDriveSheet = true
+            },
+            onDismissLater = {
+                val shouldRememberDismiss = updateDialogPhase !is AppUpdateDialogPhase.BackupDone
+                if (shouldRememberDismiss) {
+                    AppUpdatePrefs.setDismissedVersionCode(context, update.versionCode)
+                }
+                availableUpdate = null
+                updateDialogPhase = AppUpdateDialogPhase.Ready
             }
         )
     }

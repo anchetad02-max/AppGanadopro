@@ -77,12 +77,21 @@ jobs:
           fi
 
       - name: Compilar APK Debug
-        run: >
-          $GRADLE_CMD :app:assembleDebug
-          --no-daemon
-          --no-configuration-cache
-          --stacktrace
-          -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
+        run: |
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          VERSION_NAME="1.0.${GITHUB_RUN_NUMBER}"
+          UPDATE_MANIFEST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/debug-latest/version.json"
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
+          echo "UPDATE_MANIFEST_URL=$UPDATE_MANIFEST_URL" >> "$GITHUB_ENV"
+          $GRADLE_CMD :app:assembleDebug \
+            -PappVersionCode="$VERSION_CODE" \
+            -PappVersionName="$VERSION_NAME" \
+            -PupdateManifestUrl="$UPDATE_MANIFEST_URL" \
+            --no-daemon \
+            --no-configuration-cache \
+            --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx4g -Dfile.encoding=UTF-8"
 
       - name: Publicar APK en Releases
         if: github.event_name != 'pull_request'
@@ -96,14 +105,28 @@ jobs:
           fi
           TARGET_APK="GanadoPro-debug.apk"
           cp "$APK_PATH" "$TARGET_APK"
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/debug-latest/${TARGET_APK}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES="Versión ${VERSION_NAME} (compilación ${VERSION_CODE}, commit ${SHORT_SHA})."
+          python3 - "$VERSION_CODE" "$VERSION_NAME" "$APK_URL" "$NOTES" <<'PY'
+          import json, sys
+          data = {
+              "versionCode": int(sys.argv[1]),
+              "versionName": sys.argv[2],
+              "apkUrl": sys.argv[3],
+              "notes": sys.argv[4],
+          }
+          with open("version.json", "w", encoding="utf-8") as f:
+              json.dump(data, f, ensure_ascii=False, indent=2)
+          PY
           TAG="debug-latest"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$TARGET_APK" --clobber
-            gh release edit "$TAG" --notes "Último APK de depuración compilado desde el commit ${GITHUB_SHA::7}."
+            gh release upload "$TAG" "$TARGET_APK" version.json --clobber
+            gh release edit "$TAG" --notes "$NOTES"
           else
-            gh release create "$TAG" "$TARGET_APK" \
+            gh release create "$TAG" "$TARGET_APK" version.json \
               --title "GanadoPro APK Debug (última versión)" \
-              --notes "Último APK de depuración compilado desde el commit ${GITHUB_SHA::7}." \
+              --notes "$NOTES" \
               --prerelease \
               --target "$GITHUB_SHA"
           fi
