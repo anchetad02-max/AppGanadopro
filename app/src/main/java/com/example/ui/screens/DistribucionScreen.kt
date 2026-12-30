@@ -847,7 +847,34 @@ fun LotFormSheet(
         subtitle = "Clasifica animales por nombre de lote, ubicación y fecha",
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        primaryActionLabel = if (isEditing) "Actualizar" else "Guardar",
+        primaryActionEnabled = !isSaving,
+        primaryActionTestTag = "save_lot_button",
+        errorMessage = validationError,
+        onPrimaryAction = {
+            val cleanName = nombre.trim()
+            val cleanLoc = ubicacion.trim()
+            val cleanDate = fecha.trim()
+            when {
+                cleanName.isEmpty() -> validationError = "Ingresa el nombre del lote."
+                cleanLoc.isEmpty() -> validationError = "Ingresa la ubicación del lote."
+                cleanDate.isEmpty() -> validationError = "Selecciona la fecha del lote."
+                else -> {
+                    validationError = null
+                    onSave(
+                        LotRecord(
+                            id = initialLot?.id.orEmpty(),
+                            nombre = cleanName,
+                            ubicacion = cleanLoc,
+                            fecha = cleanDate,
+                            animalIds = selectedAnimalIds.distinct(),
+                            notas = notas.trim()
+                        )
+                    )
+                }
+            }
+        }
     ) {
         OutlinedTextField(
             value = nombre,
@@ -1101,61 +1128,5 @@ fun LotFormSheet(
                 .fillMaxWidth()
                 .testTag("lot_notes_input")
         )
-
-        validationError?.let { msg ->
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.padding(10.dp)
-                )
-            }
-        }
-
-        Button(
-            onClick = {
-                val cleanName = nombre.trim()
-                val cleanLoc = ubicacion.trim()
-                val cleanDate = fecha.trim()
-                when {
-                    cleanName.isEmpty() -> validationError = "Ingresa el nombre del lote."
-                    cleanLoc.isEmpty() -> validationError = "Ingresa la ubicación del lote."
-                    cleanDate.isEmpty() -> validationError = "Selecciona la fecha del lote."
-                    else -> {
-                        validationError = null
-                        onSave(
-                            LotRecord(
-                                id = initialLot?.id.orEmpty(),
-                                nombre = cleanName,
-                                ubicacion = cleanLoc,
-                                fecha = cleanDate,
-                                animalIds = selectedAnimalIds.distinct(),
-                                notas = notas.trim()
-                            )
-                        )
-                    }
-                }
-            },
-            enabled = !isSaving,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 50.dp)
-                .testTag("save_lot_button")
-        ) {
-            if (isSaving) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-            Text(if (isEditing) "Actualizar lote" else "Guardar lote")
-        }
     }
 }

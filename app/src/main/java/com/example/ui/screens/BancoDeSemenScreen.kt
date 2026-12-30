@@ -74,6 +74,7 @@ import com.example.ui.components.CompactFilterPill
 import com.example.ui.components.CompactSearchField
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.GuardedFormSheet
 import com.example.ui.components.RecordDisplayModeToggle
 import com.example.ui.components.StatusBadge
 import com.example.ui.components.formatDisplayDate
@@ -1030,179 +1031,154 @@ fun StrawFormDialog(
         }
     }
     val parsedQty = cantidadText.trim().toIntOrNull()
+    val hasUnsavedChanges = codigo != initialCode ||
+        nombre != (initialEntry?.nombre.orEmpty().ifBlank { initialEntry?.toroRaza.orEmpty() }) ||
+        raza != initialEntry?.raza.orEmpty() ||
+        cantidadText != (initialEntry?.cantidadDisponible?.toString() ?: "1") ||
+        fechaRegistro != (initialEntry?.fechaRegistro.orEmpty().ifBlank { defaultDate }) ||
+        toroPureza != initialEntry?.toroPureza.orEmpty()
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        title = {
-            Text(
-                if (isEditing) "Editar pajuela ${initialEntry?.codigo}"
-                else "Añadir pajuela al Banco de Semen"
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextFieldWithTag(
-                    value = codigo,
-                    onValueChange = {
-                        if (it.length <= 40) {
-                            codigo = it
-                            errorMsg = null
-                        }
-                    },
-                    enabled = !isEditing,
-                    label = "Código de pajuela *",
-                    placeholder = "Ej. PJ-205",
-                    testTag = "new_straw_code_input"
-                )
-                if (matchingExisting != null) {
-                    Text(
-                        text = if (matchingExisting.isUsed) {
-                            "Ya existe (${matchingExisting.cantidadDisponible} disp., usada ${matchingExisting.usageCount}x). La cantidad ingresada se sumará al Banco de Semen."
-                        } else {
-                            "Ya existe (${matchingExisting.cantidadDisponible} disp.). La cantidad ingresada se sumará al Banco de Semen."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = StatusWarning
+    GuardedFormSheet(
+        title = if (isEditing) "Editar pajuela ${initialEntry?.codigo}" else "Añadir pajuela",
+        subtitle = "Banco de Semen",
+        hasUnsavedChanges = hasUnsavedChanges,
+        onDismiss = onDismiss,
+        primaryActionLabel = if (isEditing) "Actualizar" else "Guardar",
+        primaryActionTestTag = "save_new_straw_button",
+        errorMessage = errorMsg,
+        onPrimaryAction = {
+            val cleanCode = codigo.trim()
+            val cleanName = nombre.trim()
+            val cleanBreed = raza.trim()
+            val cleanDate = fechaRegistro.trim()
+            val qty = cantidadText.trim().toIntOrNull()
+            when {
+                cleanCode.isEmpty() -> errorMsg = "Ingresa el código de la pajuela."
+                cleanName.isEmpty() -> errorMsg = "Ingresa el nombre de la pajuela o toro."
+                cleanBreed.isEmpty() -> errorMsg = "Ingresa la raza."
+                qty == null || qty < 0 -> errorMsg = "Ingresa una cantidad válida."
+                !isEditing && qty == 0 -> errorMsg = "Ingresa al menos 1 unidad para añadir."
+                cleanDate.isEmpty() -> errorMsg = "Selecciona la fecha de registro."
+                else -> {
+                    val legacyLabel = listOf(cleanName, cleanBreed)
+                        .filter { it.isNotEmpty() }
+                        .distinctBy { it.lowercase(Locale.getDefault()) }
+                        .joinToString(" - ")
+                        .take(80)
+                    onSave(
+                        StrawCatalogItem(
+                            codigo = cleanCode.take(40),
+                            nombre = cleanName.take(80),
+                            raza = cleanBreed.take(60),
+                            toroRaza = legacyLabel,
+                            toroPureza = toroPureza.trim().take(50),
+                            cantidad = qty,
+                            fechaRegistro = cleanDate.take(20)
+                        ),
+                        !isEditing
                     )
                 }
-                OutlinedTextFieldWithTag(
-                    value = nombre,
-                    onValueChange = {
-                        if (it.length <= 80) {
-                            nombre = it
-                            errorMsg = null
-                        }
-                    },
-                    label = "Nombre *",
-                    placeholder = "Ej. Rey del Valle #44",
-                    testTag = "new_straw_name_input"
-                )
-                OutlinedTextFieldWithTag(
-                    value = raza,
-                    onValueChange = {
-                        if (it.length <= 60) {
-                            raza = it
-                            errorMsg = null
-                        }
-                    },
-                    label = "Raza *",
-                    placeholder = "Ej. Brahman Gris",
-                    testTag = "new_straw_breed_input"
-                )
-                androidx.compose.material3.OutlinedTextField(
-                    value = cantidadText,
-                    onValueChange = { raw ->
-                        val digits = raw.filter { it.isDigit() }.take(6)
-                        cantidadText = digits
-                        errorMsg = null
-                    },
-                    label = {
-                        Text(if (isEditing) "Cantidad disponible *" else "Cantidad a añadir *")
-                    },
-                    placeholder = { Text("Ej. 10") },
-                    supportingText = if (!isEditing && matchingExisting != null && parsedQty != null && parsedQty > 0) {
-                        { Text("Nuevo total disponible: ${matchingExisting.cantidadDisponible + parsedQty}") }
-                    } else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("new_straw_quantity_input")
-                )
-                DateFieldWithPicker(
-                    label = "Fecha de registro *",
-                    value = fechaRegistro,
-                    onValueChange = {
-                        fechaRegistro = it
-                        errorMsg = null
-                    },
-                    modifier = Modifier.testTag("new_straw_date_input")
-                )
-                Text(
-                    text = "Nivel de pureza (opcional)",
-                    style = MaterialTheme.typography.labelLarge
-                )
-                val selectedPurity = BullPurityLevel.fromRaw(toroPureza)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    BullPurityLevel.entries.forEach { level ->
-                        val isSelected = selectedPurity == level
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { toroPureza = if (isSelected) "" else level.name },
-                            label = { Text(level.shortLabel) }
-                        )
-                    }
-                }
-                if (errorMsg != null) {
-                    Text(
-                        text = errorMsg!!,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val cleanCode = codigo.trim()
-                    val cleanName = nombre.trim()
-                    val cleanBreed = raza.trim()
-                    val cleanDate = fechaRegistro.trim()
-                    val qty = cantidadText.trim().toIntOrNull()
-                    when {
-                        cleanCode.isEmpty() -> errorMsg = "Ingresa el código de la pajuela."
-                        cleanName.isEmpty() -> errorMsg = "Ingresa el nombre de la pajuela o toro."
-                        cleanBreed.isEmpty() -> errorMsg = "Ingresa la raza."
-                        qty == null || qty < 0 -> errorMsg = "Ingresa una cantidad válida."
-                        !isEditing && qty == 0 -> errorMsg = "Ingresa al menos 1 unidad para añadir."
-                        cleanDate.isEmpty() -> errorMsg = "Selecciona la fecha de registro."
-                        else -> {
-                            val legacyLabel = listOf(cleanName, cleanBreed)
-                                .filter { it.isNotEmpty() }
-                                .distinctBy { it.lowercase(Locale.getDefault()) }
-                                .joinToString(" - ")
-                                .take(80)
-                            onSave(
-                                StrawCatalogItem(
-                                    codigo = cleanCode.take(40),
-                                    nombre = cleanName.take(80),
-                                    raza = cleanBreed.take(60),
-                                    toroRaza = legacyLabel,
-                                    toroPureza = toroPureza.trim().take(50),
-                                    cantidad = qty,
-                                    fechaRegistro = cleanDate.take(20)
-                                ),
-                                !isEditing
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("save_new_straw_button")
-            ) {
-                Text(if (isEditing) "Guardar cambios" else "Guardar pajuela")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.heightIn(min = 48.dp)
-            ) {
-                Text("Cancelar")
             }
         }
-    )
+    ) {
+        OutlinedTextFieldWithTag(
+            value = codigo,
+            onValueChange = {
+                if (it.length <= 40) {
+                    codigo = it
+                    errorMsg = null
+                }
+            },
+            enabled = !isEditing,
+            label = "Código de pajuela *",
+            placeholder = "Ej. PJ-205",
+            testTag = "new_straw_code_input"
+        )
+        if (matchingExisting != null) {
+            Text(
+                text = if (matchingExisting.isUsed) {
+                    "Ya existe (${matchingExisting.cantidadDisponible} disp., usada ${matchingExisting.usageCount}x). La cantidad ingresada se sumará al Banco de Semen."
+                } else {
+                    "Ya existe (${matchingExisting.cantidadDisponible} disp.). La cantidad ingresada se sumará al Banco de Semen."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = StatusWarning
+            )
+        }
+        OutlinedTextFieldWithTag(
+            value = nombre,
+            onValueChange = {
+                if (it.length <= 80) {
+                    nombre = it
+                    errorMsg = null
+                }
+            },
+            label = "Nombre *",
+            placeholder = "Ej. Rey del Valle #44",
+            testTag = "new_straw_name_input"
+        )
+        OutlinedTextFieldWithTag(
+            value = raza,
+            onValueChange = {
+                if (it.length <= 60) {
+                    raza = it
+                    errorMsg = null
+                }
+            },
+            label = "Raza *",
+            placeholder = "Ej. Brahman Gris",
+            testTag = "new_straw_breed_input"
+        )
+        androidx.compose.material3.OutlinedTextField(
+            value = cantidadText,
+            onValueChange = { raw ->
+                val digits = raw.filter { it.isDigit() }.take(6)
+                cantidadText = digits
+                errorMsg = null
+            },
+            label = {
+                Text(if (isEditing) "Cantidad disponible *" else "Cantidad a añadir *")
+            },
+            placeholder = { Text("Ej. 10") },
+            supportingText = if (!isEditing && matchingExisting != null && parsedQty != null && parsedQty > 0) {
+                { Text("Nuevo total disponible: ${matchingExisting.cantidadDisponible + parsedQty}") }
+            } else null,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("new_straw_quantity_input")
+        )
+        DateFieldWithPicker(
+            label = "Fecha de registro *",
+            value = fechaRegistro,
+            onValueChange = {
+                fechaRegistro = it
+                errorMsg = null
+            },
+            modifier = Modifier.testTag("new_straw_date_input")
+        )
+        Text(
+            text = "Nivel de pureza (opcional)",
+            style = MaterialTheme.typography.labelLarge
+        )
+        val selectedPurity = BullPurityLevel.fromRaw(toroPureza)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BullPurityLevel.entries.forEach { level ->
+                val isSelected = selectedPurity == level
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { toroPureza = if (isSelected) "" else level.name },
+                    label = { Text(level.shortLabel) }
+                )
+            }
+        }
+    }
 }
 
 @Composable

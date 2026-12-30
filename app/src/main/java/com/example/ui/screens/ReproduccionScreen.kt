@@ -1302,101 +1302,115 @@ private fun PregnanciesTab(
             null -> "la inseminación o monta"
         }
 
-        AlertDialog(
-            onDismissRequest = { editingPregnancy = null },
-            title = { Text("Avance de gestación • ${formatAnimalLabel(preg.vacaArete, preg.vacaNombre)}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    DateFieldWithPicker(
-                        label = serviceDateLabel,
-                        value = serviceDate,
-                        onValueChange = { newDate ->
-                            serviceDate = newDate
-                            calculateGestationFromDates(newDate, todayIso)?.let { calc ->
-                                expectedDate = calc.probableCalvingDateIso
-                                if (calc.months >= 8L && status == PregnancyStatus.ACTIVA) {
-                                    status = PregnancyStatus.PROXIMA_PARTO
-                                }
-                            }
-                        }
+        val initialServiceDate = remember(preg.id) { resolvePregnancyServiceDate(preg, inseminations) }
+        val initialStatus = remember(preg.id) { PregnancyStatus.fromRaw(preg.estado) }
+        val hasUnsavedChanges =
+            serviceDate != initialServiceDate ||
+                confirmationDate != preg.fechaConfirmacion ||
+                status != initialStatus ||
+                expectedDate != preg.fechaProbableParto ||
+                notes != preg.notas
+        val dateError = when {
+            confBeforeService ->
+                "La fecha de confirmación debe ser igual o posterior a la de servicio."
+            hasFutureService ->
+                "La fecha de $originPhrase no puede ser futura."
+            else -> null
+        }
+
+        GuardedFormSheet(
+            title = "Avance de gestación",
+            subtitle = formatAnimalLabel(preg.vacaArete, preg.vacaNombre),
+            hasUnsavedChanges = hasUnsavedChanges,
+            isSaving = isSaving,
+            onDismiss = { editingPregnancy = null },
+            primaryActionLabel = "Guardar",
+            primaryActionEnabled = !hasInvalidOrder,
+            primaryActionTestTag = "save_gestation_progress_button",
+            errorMessage = dateError,
+            onPrimaryAction = {
+                if (!hasInvalidOrder) {
+                    onUpdatePregnancy(
+                        preg,
+                        resolvedMonths,
+                        status,
+                        expectedDate,
+                        notes,
+                        serviceDate.trim(),
+                        confirmationDate.trim()
                     )
-                    DateFieldWithPicker(
-                        label = "Fecha de confirmación",
-                        value = confirmationDate,
-                        onValueChange = { confirmationDate = it }
-                    )
-                    Surface(
-                        color = if (hasInvalidOrder) StatusUrgentBg else StatusPregnancyBg,
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("edit_gestation_auto_summary")
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = when {
-                                    confBeforeService ->
-                                        "La fecha de confirmación debe ser igual o posterior a la de servicio."
-                                    hasFutureService ->
-                                        "La fecha de $originPhrase no puede ser futura."
-                                    else ->
-                                        "Gestación calculada: ${formatGestationSummaryText(resolvedMonths, autoCalc?.daysSinceService, editServiceType)}"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (hasInvalidOrder) StatusUrgent else StatusPregnancy
-                            )
-                            Text(
-                                text = if (autoCalc != null) {
-                                    "Cálculo automático desde el día de $originPhrase hasta hoy"
-                                } else {
-                                    "Indica la fecha de inseminación o monta para recalcular automáticamente"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    editingPregnancy = null
+                }
+            }
+        ) {
+            DateFieldWithPicker(
+                label = serviceDateLabel,
+                value = serviceDate,
+                onValueChange = { newDate ->
+                    serviceDate = newDate
+                    calculateGestationFromDates(newDate, todayIso)?.let { calc ->
+                        expectedDate = calc.probableCalvingDateIso
+                        if (calc.months >= 8L && status == PregnancyStatus.ACTIVA) {
+                            status = PregnancyStatus.PROXIMA_PARTO
                         }
                     }
-                    Text("Estado", style = MaterialTheme.typography.labelLarge)
-                    EnumChipsRow(
-                        items = PregnancyStatus.entries,
-                        selected = status,
-                        labelOf = { it.label },
-                        onSelect = { status = it }
+                }
+            )
+            DateFieldWithPicker(
+                label = "Fecha de confirmación",
+                value = confirmationDate,
+                onValueChange = { confirmationDate = it }
+            )
+            Surface(
+                color = if (hasInvalidOrder) StatusUrgentBg else StatusPregnancyBg,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("edit_gestation_auto_summary")
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = when {
+                            confBeforeService ->
+                                "La fecha de confirmación debe ser igual o posterior a la de servicio."
+                            hasFutureService ->
+                                "La fecha de $originPhrase no puede ser futura."
+                            else ->
+                                "Gestación calculada: ${formatGestationSummaryText(resolvedMonths, autoCalc?.daysSinceService, editServiceType)}"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (hasInvalidOrder) StatusUrgent else StatusPregnancy
                     )
-                    DateFieldWithPicker("Fecha probable de parto", expectedDate, { expectedDate = it })
-                    OutlinedTextField(
-                        value = notes,
-                        onValueChange = { if (it.length <= 300) notes = it },
-                        label = { Text("Notas") },
-                        modifier = Modifier.fillMaxWidth()
+                    Text(
+                        text = if (autoCalc != null) {
+                            "Cálculo automático desde el día de $originPhrase hasta hoy"
+                        } else {
+                            "Indica la fecha de inseminación o monta para recalcular automáticamente"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onUpdatePregnancy(
-                            preg,
-                            resolvedMonths,
-                            status,
-                            expectedDate,
-                            notes,
-                            serviceDate.trim(),
-                            confirmationDate.trim()
-                        )
-                        editingPregnancy = null
-                    },
-                    enabled = !isSaving && !hasInvalidOrder
-                ) { Text("Guardar") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingPregnancy = null }) { Text("Cancelar") }
             }
-        )
+            Text("Estado", style = MaterialTheme.typography.labelLarge)
+            EnumChipsRow(
+                items = PregnancyStatus.entries,
+                selected = status,
+                labelOf = { it.label },
+                onSelect = { status = it }
+            )
+            DateFieldWithPicker("Fecha probable de parto", expectedDate, { expectedDate = it })
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { if (it.length <= 300) notes = it },
+                label = { Text("Notas") },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     }
 }
 
@@ -1729,7 +1743,39 @@ fun InseminationFormSheet(
         title = if (preselectedCows.size == 1) "Volver a registrar servicio" else "Registrar servicio",
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        primaryActionLabel = if (selectedCows.size > 1) "Guardar (${selectedCows.size})" else "Guardar",
+        primaryActionEnabled = !isSaving && females.isNotEmpty(),
+        primaryActionTestTag = "save_insemination_button",
+        errorMessage = errorMsg,
+        onPrimaryAction = {
+            when {
+                selectedCows.isEmpty() -> errorMsg = "Selecciona al menos una vaca o novilla."
+                toroRaza.isBlank() -> errorMsg = "Indica el toro o raza."
+                fecha.isBlank() -> errorMsg = "Indica la fecha de inseminación o monta."
+                else -> {
+                    errorMsg = null
+                    onSaveBatch(
+                        selectedCows.map { cow ->
+                            InseminationRecord(
+                                vacaId = cow.id,
+                                vacaArete = cow.arete,
+                                vacaNombre = cow.nombre,
+                                fechaInseminacion = fecha.trim(),
+                                tipoServicio = tipoServicio.name,
+                                toroRaza = toroRaza.trim(),
+                                toroPureza = toroPureza.trim(),
+                                codigoPajilla = codigoPajilla.trim(),
+                                inseminador = inseminador.trim(),
+                                fechaChequeoPrenez = fechaProximoCelo.trim(),
+                                resultado = InseminationResult.PENDIENTE.name,
+                                notas = notas.trim()
+                            )
+                        }
+                    )
+                }
+            }
+        }
     ) {
 
             if (preselectedCows.size == 1) {
@@ -1925,52 +1971,6 @@ fun InseminationFormSheet(
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
-
-            if (errorMsg != null) Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
-
-            Button(
-                onClick = {
-                    when {
-                        selectedCows.isEmpty() -> errorMsg = "Selecciona al menos una vaca o novilla."
-                        toroRaza.isBlank() -> errorMsg = "Indica el toro o raza."
-                        fecha.isBlank() -> errorMsg = "Indica la fecha de inseminación o monta."
-                        else -> {
-                            errorMsg = null
-                            onSaveBatch(
-                                selectedCows.map { cow ->
-                                    InseminationRecord(
-                                        vacaId = cow.id,
-                                        vacaArete = cow.arete,
-                                        vacaNombre = cow.nombre,
-                                        fechaInseminacion = fecha.trim(),
-                                        tipoServicio = tipoServicio.name,
-                                        toroRaza = toroRaza.trim(),
-                                        toroPureza = toroPureza.trim(),
-                                        codigoPajilla = codigoPajilla.trim(),
-                                        inseminador = inseminador.trim(),
-                                        fechaChequeoPrenez = fechaProximoCelo.trim(),
-                                        resultado = InseminationResult.PENDIENTE.name,
-                                        notas = notas.trim()
-                                    )
-                                }
-                            )
-                        }
-                    }
-                },
-                enabled = !isSaving && females.isNotEmpty(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("save_insemination_button")
-            ) {
-                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text(
-                    if (selectedCows.size > 1) "Guardar servicio (${selectedCows.size})"
-                    else "Guardar servicio",
-                    textAlign = TextAlign.Center
-                )
-            }
     }
 }
 
@@ -2039,7 +2039,46 @@ fun PregnancyFormSheet(
         title = "Registrar vaca en preñez",
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        primaryActionLabel = "Guardar",
+        primaryActionEnabled = !isSaving && females.isNotEmpty() && isCalcValid,
+        primaryActionTestTag = "save_pregnancy_button",
+        errorMessage = errorMsg,
+        onPrimaryAction = {
+            val cow = selectedCow
+            val calc = gestationCalc
+            when {
+                cow == null -> errorMsg = "Selecciona una vaca."
+                fechaInseminacion.isBlank() || fechaConf.isBlank() || fechaParto.isBlank() ->
+                    errorMsg = "Completa las fechas de servicio, confirmación y parto."
+                confBeforeService ->
+                    errorMsg = "La fecha de confirmación debe ser igual o posterior a la de inseminación o monta."
+                calc == null ->
+                    errorMsg = "La fecha de inseminación o monta no puede ser futura."
+                else -> {
+                    errorMsg = null
+                    val meses = calc.months
+                    val status = if (meses >= 8L) PregnancyStatus.PROXIMA_PARTO else PregnancyStatus.ACTIVA
+                    onSave(
+                        PregnancyRecord(
+                            vacaId = cow.id,
+                            vacaArete = cow.arete,
+                            vacaNombre = cow.nombre,
+                            inseminationId = linkedInseminationId,
+                            fechaInseminacion = fechaInseminacion.trim(),
+                            fechaConfirmacion = fechaConf.trim(),
+                            fechaProbableParto = fechaParto.trim(),
+                            toroPadre = toroPadre.trim(),
+                            toroPureza = toroPureza.trim(),
+                            tipoServicio = tipoServicio.name,
+                            mesesGestacion = meses,
+                            estado = status.name,
+                            notas = notas.trim()
+                        )
+                    )
+                }
+            }
+        }
     ) {
 
             AnimalPickerField(
@@ -2201,55 +2240,6 @@ fun PregnancyFormSheet(
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
-
-            if (errorMsg != null) Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
-
-            Button(
-                onClick = {
-                    val cow = selectedCow
-                    val calc = gestationCalc
-                    when {
-                        cow == null -> errorMsg = "Selecciona una vaca."
-                        fechaInseminacion.isBlank() || fechaConf.isBlank() || fechaParto.isBlank() ->
-                            errorMsg = "Completa las fechas de servicio, confirmación y parto."
-                        confBeforeService ->
-                            errorMsg = "La fecha de confirmación debe ser igual o posterior a la de inseminación o monta."
-                        calc == null ->
-                            errorMsg = "La fecha de inseminación o monta no puede ser futura."
-                        else -> {
-                            errorMsg = null
-                            val meses = calc.months
-                            val status = if (meses >= 8L) PregnancyStatus.PROXIMA_PARTO else PregnancyStatus.ACTIVA
-                            onSave(
-                                PregnancyRecord(
-                                    vacaId = cow.id,
-                                    vacaArete = cow.arete,
-                                    vacaNombre = cow.nombre,
-                                    inseminationId = linkedInseminationId,
-                                    fechaInseminacion = fechaInseminacion.trim(),
-                                    fechaConfirmacion = fechaConf.trim(),
-                                    fechaProbableParto = fechaParto.trim(),
-                                    toroPadre = toroPadre.trim(),
-                                    toroPureza = toroPureza.trim(),
-                                    tipoServicio = tipoServicio.name,
-                                    mesesGestacion = meses,
-                                    estado = status.name,
-                                    notas = notas.trim()
-                                )
-                            )
-                        }
-                    }
-                },
-                enabled = !isSaving && females.isNotEmpty() && isCalcValid,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("save_pregnancy_button")
-            ) {
-                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text("Guardar preñez", textAlign = TextAlign.Center)
-            }
     }
 }
 
@@ -2287,7 +2277,39 @@ fun CalvingFormSheet(
         title = "Registrar vaca en parto",
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        primaryActionLabel = "Guardar",
+        primaryActionEnabled = !isSaving && females.isNotEmpty(),
+        primaryActionTestTag = "save_calving_button",
+        errorMessage = errorMsg,
+        onPrimaryAction = {
+            val cow = selectedCow
+            val pesoCria = if (pesoCriaText.isBlank()) 0.0 else pesoCriaText.replace(",", ".").toDoubleOrNull()
+            when {
+                cow == null -> errorMsg = "Selecciona una vaca."
+                fechaParto.isBlank() -> errorMsg = "Indica la fecha de parto."
+                pesoCria == null || pesoCria < 0.0 || pesoCria > 120.0 ->
+                    errorMsg = "Peso de cría inválido (0 a 120 kg)."
+                else -> {
+                    errorMsg = null
+                    onSave(
+                        CalvingRecord(
+                            vacaId = cow.id,
+                            vacaArete = cow.arete,
+                            vacaNombre = cow.nombre,
+                            pregnancyId = linkedPregnancy?.id ?: "",
+                            fechaParto = fechaParto.trim(),
+                            estadoParto = estadoParto.name,
+                            tipoParto = tipoParto.name,
+                            criasVivas = if (estadoParto == CalvingStatus.EN_PROCESO) 0L else criasVivas,
+                            sexoCria = if (estadoParto == CalvingStatus.EN_PROCESO) CalfSex.NO_APLICA.name else sexoCria.name,
+                            pesoCriaKg = if (estadoParto == CalvingStatus.EN_PROCESO) 0.0 else pesoCria,
+                            observaciones = observaciones.trim()
+                        )
+                    )
+                }
+            }
+        }
     ) {
 
             AnimalPickerField(
@@ -2347,48 +2369,6 @@ fun CalvingFormSheet(
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
-
-            if (errorMsg != null) Text(errorMsg!!, color = MaterialTheme.colorScheme.error)
-
-            Button(
-                onClick = {
-                    val cow = selectedCow
-                    val pesoCria = if (pesoCriaText.isBlank()) 0.0 else pesoCriaText.replace(",", ".").toDoubleOrNull()
-                    when {
-                        cow == null -> errorMsg = "Selecciona una vaca."
-                        fechaParto.isBlank() -> errorMsg = "Indica la fecha de parto."
-                        pesoCria == null || pesoCria < 0.0 || pesoCria > 120.0 ->
-                            errorMsg = "Peso de cría inválido (0 a 120 kg)."
-                        else -> {
-                            errorMsg = null
-                            onSave(
-                                CalvingRecord(
-                                    vacaId = cow.id,
-                                    vacaArete = cow.arete,
-                                    vacaNombre = cow.nombre,
-                                    pregnancyId = linkedPregnancy?.id ?: "",
-                                    fechaParto = fechaParto.trim(),
-                                    estadoParto = estadoParto.name,
-                                    tipoParto = tipoParto.name,
-                                    criasVivas = if (estadoParto == CalvingStatus.EN_PROCESO) 0L else criasVivas,
-                                    sexoCria = if (estadoParto == CalvingStatus.EN_PROCESO) CalfSex.NO_APLICA.name else sexoCria.name,
-                                    pesoCriaKg = if (estadoParto == CalvingStatus.EN_PROCESO) 0.0 else pesoCria,
-                                    observaciones = observaciones.trim()
-                                )
-                            )
-                        }
-                    }
-                },
-                enabled = !isSaving && females.isNotEmpty(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("save_calving_button")
-            ) {
-                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text("Guardar parto", textAlign = TextAlign.Center)
-            }
     }
 }
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,9 +42,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,6 +72,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -79,6 +83,8 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.example.ui.theme.StatusUrgent
+import com.example.ui.theme.StatusUrgentBg
 import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.StatusWarningBg
 import kotlinx.coroutines.delay
@@ -119,6 +125,11 @@ fun GuardedFormSheet(
     discardTitle: String = "¿Descartar este registro?",
     discardMessage: String = "Tienes cambios sin guardar. Si sales ahora, perderás los datos ingresados.",
     footerCloseLabel: String? = null,
+    primaryActionLabel: String? = null,
+    primaryActionEnabled: Boolean = true,
+    primaryActionTestTag: String? = null,
+    errorMessage: String? = null,
+    onPrimaryAction: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -345,38 +356,57 @@ fun GuardedFormSheet(
                         Column(
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                        // Pinned header bar with explicit close action (no accidental swipe-to-dismiss handle)
+                        // Pinned header bar with explicit close action and optional top Save button
+                        val hasPrimaryAction = !primaryActionLabel.isNullOrBlank() && onPrimaryAction != null
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(
-                                    start = if (isCompactHeight) 16.dp else 20.dp,
-                                    end = 8.dp,
-                                    top = if (isCompactHeight) 8.dp else 12.dp,
+                                    start = if (hasPrimaryAction) 4.dp else if (isCompactHeight) 16.dp else 20.dp,
+                                    end = if (hasPrimaryAction) 12.dp else 8.dp,
+                                    top = if (isCompactHeight) 6.dp else 10.dp,
                                     bottom = if (isCompactHeight) 6.dp else 10.dp
                                 ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(if (hasPrimaryAction) 6.dp else 8.dp)
                         ) {
+                            if (hasPrimaryAction) {
+                                IconButton(
+                                    onClick = { requestClose() },
+                                    enabled = !isSaving,
+                                    modifier = Modifier.testTag("close_form_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Cerrar formulario",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                            }
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
                                 Text(
                                     text = title,
-                                    style = if (isCompactHeight) {
+                                    style = if (isCompactHeight || hasPrimaryAction) {
                                         MaterialTheme.typography.titleMedium
                                     } else {
                                         MaterialTheme.typography.titleLarge
                                     },
                                     fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 if (!subtitle.isNullOrBlank()) {
                                     Text(
                                         text = subtitle,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 if (hasUnsavedChanges) {
@@ -384,25 +414,87 @@ fun GuardedFormSheet(
                                         label = "Cambios sin guardar",
                                         textColor = StatusWarning,
                                         backgroundColor = StatusWarningBg,
-                                        modifier = Modifier.padding(top = 4.dp)
+                                        modifier = Modifier.padding(top = 2.dp)
                                     )
                                 }
                             }
-                            IconButton(
-                                onClick = { requestClose() },
-                                enabled = !isSaving,
-                                modifier = Modifier.testTag("close_form_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Cerrar formulario",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                            if (hasPrimaryAction) {
+                                Button(
+                                    onClick = { onPrimaryAction?.invoke() },
+                                    enabled = primaryActionEnabled && !isSaving,
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag(primaryActionTestTag ?: "save_form_button")
+                                ) {
+                                    if (isSaving) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    } else {
+                                        Text(
+                                            text = primaryActionLabel.orEmpty(),
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            } else {
+                                IconButton(
+                                    onClick = { requestClose() },
+                                    enabled = !isSaving,
+                                    modifier = Modifier.testTag("close_form_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Cerrar formulario",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                         }
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                        if (!errorMessage.isNullOrBlank()) {
+                            Surface(
+                                color = StatusUrgentBg,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, StatusUrgent.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = if (isCompactHeight) 16.dp else 20.dp,
+                                        vertical = 8.dp
+                                    )
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ErrorOutline,
+                                        contentDescription = "Error de validación",
+                                        tint = StatusUrgent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = errorMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium,
+                                        color = StatusUrgent
+                                    )
+                                }
+                            }
+                        }
 
                         Column(
                             modifier = Modifier

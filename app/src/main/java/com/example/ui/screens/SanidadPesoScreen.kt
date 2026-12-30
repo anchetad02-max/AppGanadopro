@@ -678,7 +678,38 @@ fun VaccinationFormSheet(
         title = "Registrar vacunación",
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        primaryActionLabel = if (selectedAnimals.size > 1) "Guardar (${selectedAnimals.size})" else "Guardar",
+        primaryActionEnabled = !isSaving && animals.isNotEmpty(),
+        primaryActionTestTag = "save_vaccination_button",
+        errorMessage = errorMsg,
+        onPrimaryAction = {
+            when {
+                selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal del inventario."
+                vacuna.isBlank() -> errorMsg = "Ingresa el nombre de la vacuna."
+                dosis.isBlank() -> errorMsg = "Ingresa la dosis aplicada."
+                fechaAplicacion.isBlank() -> errorMsg = "Indica la fecha de aplicación."
+                else -> {
+                    errorMsg = null
+                    onSaveBatch(
+                        selectedAnimals.map { animal ->
+                            VaccinationRecord(
+                                animalId = animal.id,
+                                animalArete = animal.arete,
+                                animalNombre = animal.nombre,
+                                vacuna = vacuna.trim(),
+                                dosis = dosis.trim(),
+                                loteVacuna = loteVacuna.trim(),
+                                fechaAplicacion = fechaAplicacion.trim(),
+                                proximaDosis = proximaDosis.trim(),
+                                veterinario = veterinario.trim(),
+                                observaciones = observaciones.trim()
+                            )
+                        }
+                    )
+                }
+            }
+        }
     ) {
 
             AnimalSelectionField(
@@ -755,53 +786,6 @@ fun VaccinationFormSheet(
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
-
-            if (errorMsg != null) {
-                Text(errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-            }
-
-            Button(
-                onClick = {
-                    when {
-                        selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal del inventario."
-                        vacuna.isBlank() -> errorMsg = "Ingresa el nombre de la vacuna."
-                        dosis.isBlank() -> errorMsg = "Ingresa la dosis aplicada."
-                        fechaAplicacion.isBlank() -> errorMsg = "Indica la fecha de aplicación."
-                        else -> {
-                            errorMsg = null
-                            onSaveBatch(
-                                selectedAnimals.map { animal ->
-                                    VaccinationRecord(
-                                        animalId = animal.id,
-                                        animalArete = animal.arete,
-                                        animalNombre = animal.nombre,
-                                        vacuna = vacuna.trim(),
-                                        dosis = dosis.trim(),
-                                        loteVacuna = loteVacuna.trim(),
-                                        fechaAplicacion = fechaAplicacion.trim(),
-                                        proximaDosis = proximaDosis.trim(),
-                                        veterinario = veterinario.trim(),
-                                        observaciones = observaciones.trim()
-                                    )
-                                }
-                            )
-                        }
-                    }
-                },
-                enabled = !isSaving && animals.isNotEmpty(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("save_vaccination_button")
-            ) {
-                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text(
-                    if (selectedAnimals.size > 1) "Guardar vacunación (${selectedAnimals.size})"
-                    else "Guardar vacunación",
-                    textAlign = TextAlign.Center
-                )
-            }
     }
 }
 
@@ -862,7 +846,63 @@ fun WeightFormSheet(
         title = "Registrar control de peso",
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        primaryActionLabel = if (selectedAnimals.size > 1) "Guardar (${selectedAnimals.size})" else "Guardar",
+        primaryActionEnabled = !isSaving && animals.isNotEmpty(),
+        primaryActionTestTag = "save_weight_button",
+        errorMessage = errorMsg,
+        onPrimaryAction = {
+            when {
+                selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal."
+                fechaPesaje.isBlank() -> errorMsg = "Ingresa la fecha de pesaje."
+                selectedAnimals.size <= 1 || !useIndividualWeights -> {
+                    val peso = pesoText.replace(",", ".").toDoubleOrNull()
+                    if (peso == null || peso < 1.0 || peso > 2500.0) {
+                        errorMsg = "Ingresa un peso válido entre 1 y 2500 kg."
+                    } else {
+                        errorMsg = null
+                        onSaveBatch(
+                            selectedAnimals.map { animal ->
+                                WeightRecord(
+                                    animalId = animal.id,
+                                    animalArete = animal.arete,
+                                    animalNombre = animal.nombre,
+                                    pesoKg = peso,
+                                    fechaPesaje = fechaPesaje.trim(),
+                                    notas = notas.trim()
+                                )
+                            }
+                        )
+                    }
+                }
+                else -> {
+                    val records = mutableListOf<WeightRecord>()
+                    var invalidAnimal: Animal? = null
+                    for (animal in selectedAnimals) {
+                        val raw = weightsByAnimalId[animal.id].orEmpty()
+                        val peso = raw.replace(",", ".").toDoubleOrNull()
+                        if (peso == null || peso < 1.0 || peso > 2500.0) {
+                            invalidAnimal = animal
+                            break
+                        }
+                        records += WeightRecord(
+                            animalId = animal.id,
+                            animalArete = animal.arete,
+                            animalNombre = animal.nombre,
+                            pesoKg = peso,
+                            fechaPesaje = fechaPesaje.trim(),
+                            notas = notas.trim()
+                        )
+                    }
+                    if (invalidAnimal != null) {
+                        errorMsg = "Ingresa un peso válido (1-2500 kg) para ${formatAnimalLabel(invalidAnimal.arete, invalidAnimal.nombre)}."
+                    } else {
+                        errorMsg = null
+                        onSaveBatch(records)
+                    }
+                }
+            }
+        }
     ) {
 
             AnimalSelectionField(
@@ -1000,78 +1040,6 @@ fun WeightFormSheet(
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
-
-            if (errorMsg != null) {
-                Text(errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-            }
-
-            Button(
-                onClick = {
-                    when {
-                        selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal."
-                        fechaPesaje.isBlank() -> errorMsg = "Ingresa la fecha de pesaje."
-                        selectedAnimals.size <= 1 || !useIndividualWeights -> {
-                            val peso = pesoText.replace(",", ".").toDoubleOrNull()
-                            if (peso == null || peso < 1.0 || peso > 2500.0) {
-                                errorMsg = "Ingresa un peso válido entre 1 y 2500 kg."
-                            } else {
-                                errorMsg = null
-                                onSaveBatch(
-                                    selectedAnimals.map { animal ->
-                                        WeightRecord(
-                                            animalId = animal.id,
-                                            animalArete = animal.arete,
-                                            animalNombre = animal.nombre,
-                                            pesoKg = peso,
-                                            fechaPesaje = fechaPesaje.trim(),
-                                            notas = notas.trim()
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                        else -> {
-                            val records = mutableListOf<WeightRecord>()
-                            var invalidAnimal: Animal? = null
-                            for (animal in selectedAnimals) {
-                                val raw = weightsByAnimalId[animal.id].orEmpty()
-                                val peso = raw.replace(",", ".").toDoubleOrNull()
-                                if (peso == null || peso < 1.0 || peso > 2500.0) {
-                                    invalidAnimal = animal
-                                    break
-                                }
-                                records += WeightRecord(
-                                    animalId = animal.id,
-                                    animalArete = animal.arete,
-                                    animalNombre = animal.nombre,
-                                    pesoKg = peso,
-                                    fechaPesaje = fechaPesaje.trim(),
-                                    notas = notas.trim()
-                                )
-                            }
-                            if (invalidAnimal != null) {
-                                errorMsg = "Ingresa un peso válido (1-2500 kg) para ${formatAnimalLabel(invalidAnimal.arete, invalidAnimal.nombre)}."
-                            } else {
-                                errorMsg = null
-                                onSaveBatch(records)
-                            }
-                        }
-                    }
-                },
-                enabled = !isSaving && animals.isNotEmpty(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("save_weight_button")
-            ) {
-                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text(
-                    if (selectedAnimals.size > 1) "Guardar pesajes (${selectedAnimals.size})"
-                    else "Guardar pesaje",
-                    textAlign = TextAlign.Center
-                )
-            }
     }
 }
 
@@ -1292,7 +1260,35 @@ fun SprayBathFormSheet(
         title = "Registrar baño de aspersión",
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        primaryActionLabel = if (selectedAnimals.size > 1) "Guardar (${selectedAnimals.size})" else "Guardar",
+        primaryActionEnabled = !isSaving && animals.isNotEmpty(),
+        primaryActionTestTag = "save_spray_bath_button",
+        errorMessage = errorMsg,
+        onPrimaryAction = {
+            when {
+                selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal del inventario."
+                componente.isBlank() -> errorMsg = "Ingresa el componente aplicado."
+                dosis.isBlank() -> errorMsg = "Ingresa la dosis aplicada."
+                fechaAplicacion.isBlank() -> errorMsg = "Indica la fecha del baño de aspersión."
+                else -> {
+                    errorMsg = null
+                    onSaveBatch(
+                        selectedAnimals.map { animal ->
+                            SprayBathRecord(
+                                animalId = animal.id,
+                                animalArete = animal.arete,
+                                animalNombre = animal.nombre,
+                                componente = componente.trim(),
+                                dosis = dosis.trim(),
+                                fechaAplicacion = fechaAplicacion.trim(),
+                                observaciones = observaciones.trim()
+                            )
+                        }
+                    )
+                }
+            }
+        }
     ) {
 
             AnimalSelectionField(
@@ -1348,49 +1344,5 @@ fun SprayBathFormSheet(
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth()
             )
-
-            if (errorMsg != null) {
-                Text(errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-            }
-
-            Button(
-                onClick = {
-                    when {
-                        selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal del inventario."
-                        componente.isBlank() -> errorMsg = "Ingresa el componente aplicado."
-                        dosis.isBlank() -> errorMsg = "Ingresa la dosis aplicada."
-                        fechaAplicacion.isBlank() -> errorMsg = "Indica la fecha del baño de aspersión."
-                        else -> {
-                            errorMsg = null
-                            onSaveBatch(
-                                selectedAnimals.map { animal ->
-                                    SprayBathRecord(
-                                        animalId = animal.id,
-                                        animalArete = animal.arete,
-                                        animalNombre = animal.nombre,
-                                        componente = componente.trim(),
-                                        dosis = dosis.trim(),
-                                        fechaAplicacion = fechaAplicacion.trim(),
-                                        observaciones = observaciones.trim()
-                                    )
-                                }
-                            )
-                        }
-                    }
-                },
-                enabled = !isSaving && animals.isNotEmpty(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("save_spray_bath_button")
-            ) {
-                if (isSaving) CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                else Text(
-                    if (selectedAnimals.size > 1) "Guardar baño (${selectedAnimals.size})"
-                    else "Guardar baño de aspersión",
-                    textAlign = TextAlign.Center
-                )
-            }
     }
 }

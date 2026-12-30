@@ -1274,7 +1274,82 @@ fun AnimalFormSheet(
         title = if (initialAnimal == null) "Registrar nuevo animal" else "Editar animal",
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
-        onDismiss = onDismiss
+        onDismiss = onDismiss,
+        primaryActionLabel = if (initialAnimal == null) "Guardar" else "Actualizar",
+        primaryActionEnabled = !isSaving,
+        primaryActionTestTag = "save_animal_button",
+        errorMessage = validationError,
+        onPrimaryAction = {
+            val weightVal = if (pesoText.isBlank()) 0.0 else pesoText.replace(",", ".").toDoubleOrNull()
+            val isCow = categoria == AnimalCategory.VACA && sexo == AnimalSex.HEMBRA
+            val partosParsed = if (isCow) {
+                if (numeroPartosText.isBlank()) 0L else numeroPartosText.toLongOrNull()
+            } else 0L
+            val lecheParsed = if (isCow) {
+                if (promedioLecheText.isBlank()) 0.0 else promedioLecheText.replace(",", ".").toDoubleOrNull()
+            } else 0.0
+            when {
+                identificador.isBlank() -> validationError = "Ingresa el nombre, código o arete del animal."
+                raza.isBlank() -> validationError = "Ingresa la raza del animal."
+                categoria == AnimalCategory.ENGORDE && fechaRegistro.isBlank() ->
+                    validationError = "Ingresa la fecha de registro."
+                weightVal == null || weightVal < 0.0 || weightVal > 2500.0 ->
+                    validationError = "Ingresa un peso válido entre 0 y 2500 kg."
+                partosParsed == null || partosParsed < 0L || partosParsed > 50L ->
+                    validationError = "Ingresa un número de partos válido (entre 0 y 50)."
+                lecheParsed == null || lecheParsed < 0.0 || lecheParsed > 150.0 ->
+                    validationError = "Ingresa un promedio de leche válido (entre 0 y 150 kg/día)."
+                else -> {
+                    validationError = null
+                    val cleanIdentificador = identificador.trim()
+                    val selfId = initialAnimal?.id.orEmpty()
+                    val cleanMadreId = madreId.takeIf { it.isNotBlank() && it != selfId }.orEmpty()
+                    val cleanPadreId = padreId.takeIf { it.isNotBlank() && it != selfId }.orEmpty()
+                    val updated = (initialAnimal ?: Animal()).copy(
+                        arete = cleanIdentificador.take(30),
+                        nombre = cleanIdentificador.take(60),
+                        categoria = categoria.name,
+                        clasificacionEngorde = if (categoria == AnimalCategory.ENGORDE) {
+                            clasificacionEngorde.name
+                        } else "",
+                        raza = raza.trim(),
+                        sexo = sexo.name,
+                        nivelPureza = nivelPureza.trim().take(50),
+                        fechaRegistro = if (categoria == AnimalCategory.ENGORDE) fechaRegistro.trim().take(20) else "",
+                        fechaNacimiento = fechaNacimiento.trim().take(20),
+                        lote = "",
+                        estadoSalud = HealthStatus.SANO.name,
+                        estadoReproductivo = if (sexo == AnimalSex.MACHO || categoria == AnimalCategory.ENGORDE) {
+                            ReproductiveStatus.NO_APLICA.name
+                        } else {
+                            estadoRepro.name
+                        },
+                        pesoActualKg = weightVal,
+                        fechaUltimoPeso = if (weightVal > 0.0 && (initialAnimal == null || initialAnimal.pesoActualKg != weightVal)) {
+                            todayIsoDate()
+                        } else {
+                            initialAnimal?.fechaUltimoPeso ?: ""
+                        },
+                        numeroPartos = partosParsed,
+                        promedioLecheKgDia = lecheParsed,
+                        madreId = cleanMadreId,
+                        madreNombre = madreNombre.trim().take(80),
+                        madreRaza = madreRaza.trim().take(50).ifBlank {
+                            allAnimals.firstOrNull { it.id == cleanMadreId }?.raza.orEmpty().take(50)
+                        },
+                        madrePureza = if (cleanMadreId.isBlank() && madreNombre.isNotBlank()) madrePureza.trim().take(50) else "",
+                        padreId = cleanPadreId,
+                        padreNombre = padreNombre.trim().take(80),
+                        padreRaza = padreRaza.trim().take(50).ifBlank {
+                            allAnimals.firstOrNull { it.id == cleanPadreId }?.raza.orEmpty().take(50)
+                        },
+                        padrePureza = if (cleanPadreId.isBlank() && padreNombre.isNotBlank()) padrePureza.trim().take(50) else "",
+                        notas = notas.trim()
+                    )
+                    onSave(updated)
+                }
+            }
+        }
     ) {
 
             OutlinedTextField(
@@ -1727,100 +1802,6 @@ fun AnimalFormSheet(
                 maxLines = 4,
                 modifier = Modifier.fillMaxWidth()
             )
-
-            if (validationError != null) {
-                Text(
-                    text = validationError!!,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-
-            Button(
-                onClick = {
-                    val weightVal = if (pesoText.isBlank()) 0.0 else pesoText.replace(",", ".").toDoubleOrNull()
-                    val isCow = categoria == AnimalCategory.VACA && sexo == AnimalSex.HEMBRA
-                    val partosParsed = if (isCow) {
-                        if (numeroPartosText.isBlank()) 0L else numeroPartosText.toLongOrNull()
-                    } else 0L
-                    val lecheParsed = if (isCow) {
-                        if (promedioLecheText.isBlank()) 0.0 else promedioLecheText.replace(",", ".").toDoubleOrNull()
-                    } else 0.0
-                    when {
-                        identificador.isBlank() -> validationError = "Ingresa el nombre, código o arete del animal."
-                        raza.isBlank() -> validationError = "Ingresa la raza del animal."
-                        categoria == AnimalCategory.ENGORDE && fechaRegistro.isBlank() ->
-                            validationError = "Ingresa la fecha de registro."
-                        weightVal == null || weightVal < 0.0 || weightVal > 2500.0 ->
-                            validationError = "Ingresa un peso válido entre 0 y 2500 kg."
-                        partosParsed == null || partosParsed < 0L || partosParsed > 50L ->
-                            validationError = "Ingresa un número de partos válido (entre 0 y 50)."
-                        lecheParsed == null || lecheParsed < 0.0 || lecheParsed > 150.0 ->
-                            validationError = "Ingresa un promedio de leche válido (entre 0 y 150 kg/día)."
-                        else -> {
-                            validationError = null
-                            val cleanIdentificador = identificador.trim()
-                            val selfId = initialAnimal?.id.orEmpty()
-                            val cleanMadreId = madreId.takeIf { it.isNotBlank() && it != selfId }.orEmpty()
-                            val cleanPadreId = padreId.takeIf { it.isNotBlank() && it != selfId }.orEmpty()
-                            val updated = (initialAnimal ?: Animal()).copy(
-                                arete = cleanIdentificador.take(30),
-                                nombre = cleanIdentificador.take(60),
-                                categoria = categoria.name,
-                                clasificacionEngorde = if (categoria == AnimalCategory.ENGORDE) {
-                                    clasificacionEngorde.name
-                                } else "",
-                                raza = raza.trim(),
-                                sexo = sexo.name,
-                                nivelPureza = nivelPureza.trim().take(50),
-                                fechaRegistro = if (categoria == AnimalCategory.ENGORDE) fechaRegistro.trim().take(20) else "",
-                                fechaNacimiento = fechaNacimiento.trim().take(20),
-                                lote = "",
-                                estadoSalud = HealthStatus.SANO.name,
-                                estadoReproductivo = if (sexo == AnimalSex.MACHO || categoria == AnimalCategory.ENGORDE) {
-                                    ReproductiveStatus.NO_APLICA.name
-                                } else {
-                                    estadoRepro.name
-                                },
-                                pesoActualKg = weightVal,
-                                fechaUltimoPeso = if (weightVal > 0.0 && (initialAnimal == null || initialAnimal.pesoActualKg != weightVal)) {
-                                    todayIsoDate()
-                                } else {
-                                    initialAnimal?.fechaUltimoPeso ?: ""
-                                },
-                                numeroPartos = partosParsed,
-                                promedioLecheKgDia = lecheParsed,
-                                madreId = cleanMadreId,
-                                madreNombre = madreNombre.trim().take(80),
-                                madreRaza = madreRaza.trim().take(50).ifBlank {
-                                    allAnimals.firstOrNull { it.id == cleanMadreId }?.raza.orEmpty().take(50)
-                                },
-                                madrePureza = if (cleanMadreId.isBlank() && madreNombre.isNotBlank()) madrePureza.trim().take(50) else "",
-                                padreId = cleanPadreId,
-                                padreNombre = padreNombre.trim().take(80),
-                                padreRaza = padreRaza.trim().take(50).ifBlank {
-                                    allAnimals.firstOrNull { it.id == cleanPadreId }?.raza.orEmpty().take(50)
-                                },
-                                padrePureza = if (cleanPadreId.isBlank() && padreNombre.isNotBlank()) padrePureza.trim().take(50) else "",
-                                notas = notas.trim()
-                            )
-                            onSave(updated)
-                        }
-                    }
-                },
-                enabled = !isSaving,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("save_animal_button")
-            ) {
-                if (isSaving) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), color = MaterialTheme.colorScheme.onPrimary)
-                } else {
-                    Text(
-                        text = if (initialAnimal == null) "Guardar animal" else "Actualizar animal",
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
     }
 }
 
