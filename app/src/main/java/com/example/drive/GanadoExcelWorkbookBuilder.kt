@@ -240,6 +240,7 @@ private fun buildInventorySheet(domain: BackupDomainLists): ExcelSheet {
         "Último Pesaje",
         "Estado Reproductivo",
         "N° Partos",
+        "Prom. Leche (kg/día)",
         "Fecha Probable Parto",
         "Madre",
         "Padre",
@@ -260,6 +261,7 @@ private fun buildInventorySheet(domain: BackupDomainLists): ExcelSheet {
             val ts = if (zebra) 6 else 0
             val ds = if (zebra) 7 else 3
             val isMaleOrEngorde = a.categoria == AnimalCategory.ENGORDE.name || a.sexo == AnimalSex.MACHO.name
+            val isCow = a.categoria == AnimalCategory.VACA.name && a.sexo == AnimalSex.HEMBRA.name
             val engordeClass = if (a.categoria == AnimalCategory.ENGORDE.name) {
                 EngordeClassification.fromRaw(a.clasificacionEngorde).label
             } else ""
@@ -287,7 +289,8 @@ private fun buildInventorySheet(domain: BackupDomainLists): ExcelSheet {
                     if (isMaleOrEngorde) ReproductiveStatus.NO_APLICA.label else ReproductiveStatus.fromRaw(a.estadoReproductivo).label,
                     ts
                 ),
-                if (isMaleOrEngorde) ExcelCell.Text("", ts) else ExcelCell.Whole(a.numeroPartos, if (zebra) 8 else 2),
+                if (isCow) ExcelCell.Whole(a.numeroPartos, if (zebra) 8 else 2) else ExcelCell.Text("", ts),
+                if (isCow && a.promedioLecheKgDia > 0.0) ExcelCell.Decimal(a.promedioLecheKgDia, ds) else ExcelCell.Text("", ts),
                 ExcelCell.Text(a.fechaProbableParto, ts),
                 ExcelCell.Text(madreText, ts),
                 ExcelCell.Text(padreText, ts),

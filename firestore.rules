@@ -51,6 +51,7 @@ service cloud.firestore {
              (!('fechaUltimoPeso' in data) || (data.fechaUltimoPeso is string && data.fechaUltimoPeso.size() <= 20)) &&
              (!('fechaProbableParto' in data) || (data.fechaProbableParto is string && data.fechaProbableParto.size() <= 20)) &&
              (!('numeroPartos' in data) || (data.numeroPartos is int && data.numeroPartos >= 0 && data.numeroPartos <= 50)) &&
+             (!('promedioLecheKgDia' in data) || (data.promedioLecheKgDia is number && data.promedioLecheKgDia >= 0.0 && data.promedioLecheKgDia <= 150.0)) &&
              (!('madreId' in data) || (data.madreId is string && data.madreId.size() <= 128)) &&
              (!('madreNombre' in data) || (data.madreNombre is string && data.madreNombre.size() <= 80)) &&
              (!('madreRaza' in data) || (data.madreRaza is string && data.madreRaza.size() <= 50)) &&
@@ -173,7 +174,7 @@ service cloud.firestore {
                            'userId', 'arete', 'nombre', 'categoria', 'clasificacionEngorde', 'raza',
                            'sexo', 'fechaRegistro', 'fechaNacimiento', 'lote', 'estadoSalud',
                            'estadoReproductivo', 'pesoActualKg', 'fechaUltimoPeso',
-                           'fechaProbableParto', 'numeroPartos', 'madreId', 'madreNombre', 'madreRaza', 'madrePureza',
+                           'fechaProbableParto', 'numeroPartos', 'promedioLecheKgDia', 'madreId', 'madreNombre', 'madreRaza', 'madrePureza',
                            'padreId', 'padreNombre', 'padreRaza', 'nivelPureza', 'padrePureza', 'notas',
                            'createdAt', 'updatedAt'
                          ]) &&
@@ -193,7 +194,7 @@ service cloud.firestore {
                              'arete', 'nombre', 'categoria', 'clasificacionEngorde', 'raza', 'sexo',
                              'fechaRegistro', 'fechaNacimiento', 'lote', 'estadoSalud', 'estadoReproductivo',
                              'pesoActualKg', 'fechaUltimoPeso', 'fechaProbableParto',
-                             'numeroPartos', 'madreId', 'madreNombre', 'madreRaza', 'madrePureza',
+                             'numeroPartos', 'promedioLecheKgDia', 'madreId', 'madreNombre', 'madreRaza', 'madrePureza',
                              'padreId', 'padreNombre', 'padreRaza',
                              'nivelPureza', 'padrePureza', 'notas', 'updatedAt'
                            ]) ||

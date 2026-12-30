@@ -226,7 +226,7 @@ fun buildHerdAgendaEvents(
         .forEach { insem ->
             val celoDate = insem.fechaChequeoPrenez.trim().ifBlank {
                 if (isoRegex.matches(insem.fechaInseminacion.trim())) {
-                    addDaysIso(insem.fechaInseminacion.trim(), 21)
+                    addDaysIso(insem.fechaInseminacion.trim(), 26)
                 } else ""
             }
             if (isoRegex.matches(celoDate)) {
@@ -238,7 +238,7 @@ fun buildHerdAgendaEvents(
                         type = HerdAgendaType.CHEQUEO_PRENEZ,
                         isoDate = celoDate,
                         title = "Próximo celo: $cowLabel",
-                        description = "Revisar posible retorno a celo (+21 días desde inseminación del ${insem.fechaInseminacion}, toro: $bullLabel).".trim(),
+                        description = "Revisar posible retorno a celo (+26 días desde inseminación del ${insem.fechaInseminacion}, toro: $bullLabel).".trim(),
                         animalLabel = cowLabel
                     )
                 )

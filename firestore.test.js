@@ -118,6 +118,25 @@ test("Owner can create, list, partial-update, and sync Animal with Kotlin-mirror
       estadoReproductivo: "VACIA",
       pesoActualKg: 450.0,
       fechaUltimoPeso: "2026-12-03",
+      promedioLecheKgDia: 22.5,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject out-of-range promedioLecheKgDia
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("animals").doc("cow_milk_invalid").set({
+      userId: ALICE_UID,
+      arete: "ARE-104",
+      nombre: "Exceso",
+      categoria: "VACA",
+      raza: "Holstein",
+      sexo: "HEMBRA",
+      estadoSalud: "SANO",
+      estadoReproductivo: "VACIA",
+      pesoActualKg: 450.0,
+      promedioLecheKgDia: 200.0,
       createdAt: created,
       updatedAt: created,
     })

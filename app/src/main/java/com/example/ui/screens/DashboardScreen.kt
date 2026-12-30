@@ -537,13 +537,13 @@ fun DashboardScreen(
                                 )
                             }
                             pendingChecks.take(1).forEach { insem ->
-                                val celoDate = insem.fechaChequeoPrenez.ifBlank { addDaysIso(insem.fechaInseminacion, 21) }
+                                val celoDate = insem.fechaChequeoPrenez.ifBlank { addDaysIso(insem.fechaInseminacion, 26) }
                                 AgendaRow(
                                     icon = Icons.Default.Science,
                                     tint = StatusWarning,
                                     bg = StatusWarningBg,
                                     title = "Celo • ${formatAnimalLabel(insem.vacaArete, insem.vacaNombre)}",
-                                    tagText = "21d",
+                                    tagText = "26d",
                                     subtitle = "Chequeo ${formatDisplayDate(celoDate)}",
                                     isSynced = "insem_${insem.id}" in syncedCalendarKeys,
                                     onClick = onNavigateToPregnancy

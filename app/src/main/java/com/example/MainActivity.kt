@@ -1661,6 +1661,12 @@ private fun MainGanadoShell(
                         add("Categoría: ${AnimalCategory.fromRaw(animal.categoria).label}")
                         if (animal.raza.isNotBlank()) add("Raza: ${animal.raza}")
                         if (animal.pesoActualKg > 0.0) add("Peso: ${animal.pesoActualKg} kg")
+                        if (animal.categoria == AnimalCategory.VACA.name && animal.sexo == AnimalSex.HEMBRA.name) {
+                            add("Número de partos: ${animal.numeroPartos}")
+                            if (animal.promedioLecheKgDia > 0.0) {
+                                add(String.format(java.util.Locale.US, "Leche prom.: %.1f kg/día", animal.promedioLecheKgDia))
+                            }
+                        }
                     },
                     onConfirm = { viewModel.saveAnimal(animal) { activeModal = null } }
                 )

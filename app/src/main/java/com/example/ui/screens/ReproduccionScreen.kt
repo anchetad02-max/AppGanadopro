@@ -1712,7 +1712,7 @@ fun InseminationFormSheet(
     var toroPureza by remember(initialStraw) { mutableStateOf(initialPurity) }
     var codigoPajilla by remember(initialStraw) { mutableStateOf(initialStrawCode) }
     var inseminador by remember { mutableStateOf("") }
-    var fechaProximoCelo by remember { mutableStateOf(addDaysIso(initialDate, 21)) }
+    var fechaProximoCelo by remember { mutableStateOf(addDaysIso(initialDate, 26)) }
     var notas by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -1906,16 +1906,16 @@ fun InseminationFormSheet(
                     fecha = newDate
                     val trimmed = newDate.trim()
                     if (Regex("""^\d{4}-\d{2}-\d{2}$""").matches(trimmed)) {
-                        fechaProximoCelo = addDaysIso(trimmed, 21)
+                        fechaProximoCelo = addDaysIso(trimmed, 26)
                     }
                 }
             )
 
             DateFieldWithPicker(
-                label = "Próximo celo (+21 días)",
+                label = "Próximo celo (+26 días)",
                 value = fechaProximoCelo,
                 onValueChange = { fechaProximoCelo = it },
-                supportingText = "Calculado automáticamente 21 días después de $serviceOrigin"
+                supportingText = "Calculado automáticamente 26 días después de $serviceOrigin"
             )
 
             OutlinedTextField(

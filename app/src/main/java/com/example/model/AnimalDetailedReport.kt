@@ -61,6 +61,7 @@ data class AnimalPregnancyReport(
 )
 
 data class AnimalCalvingReport(
+    val isCow: Boolean = false,
     val declaredPreviousCalvings: Long = 0L,
     val totalCalvings: Int,
     val completedCount: Int,
@@ -309,8 +310,10 @@ fun buildAnimalDetailedReport(
     val sexClassifiedTotal = femaleCalves + maleCalves + twinCalvings
     val birthWeights = finishedCalvings.mapNotNull { w -> w.pesoCriaKg.takeIf { it > 0.0 } }
 
+    val isCow = animal.categoria == AnimalCategory.VACA.name && animal.sexo == AnimalSex.HEMBRA.name
     val calvingReport = AnimalCalvingReport(
-        declaredPreviousCalvings = animal.numeroPartos.coerceAtLeast(0L),
+        isCow = isCow,
+        declaredPreviousCalvings = if (isCow) animal.numeroPartos.coerceAtLeast(0L) else 0L,
         totalCalvings = totalCalv,
         completedCount = completedCalv,
         assistedCount = assistedCalv,

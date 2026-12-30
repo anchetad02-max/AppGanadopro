@@ -223,4 +223,40 @@ class LocalOfflineRepositoryTest {
         assertEquals("PURO_REGISTRO", savedPreg.toroPureza)
         assertEquals(expectedMonths, savedPreg.mesesGestacion)
     }
+
+    @Test
+    fun cowOnlyMilkAverageAndCalvingCountArePersistedAndResetForNovillas() = runTest {
+        val cowId = repo.saveAnimal(
+            Animal(
+                arete = "V-10",
+                nombre = "Lola",
+                categoria = AnimalCategory.VACA.name,
+                raza = "Holstein",
+                sexo = AnimalSex.HEMBRA.name,
+                numeroPartos = 4L,
+                promedioLecheKgDia = 24.5
+            )
+        ).getOrThrow()
+
+        val novillaId = repo.saveAnimal(
+            Animal(
+                arete = "N-11",
+                nombre = "Nina",
+                categoria = AnimalCategory.NOVILLA.name,
+                raza = "Holstein",
+                sexo = AnimalSex.HEMBRA.name,
+                numeroPartos = 3L,
+                promedioLecheKgDia = 18.0
+            )
+        ).getOrThrow()
+
+        val animals = repo.observeAnimals().first()
+        val cow = animals.first { it.id == cowId }
+        val novilla = animals.first { it.id == novillaId }
+
+        assertEquals(4L, cow.numeroPartos)
+        assertEquals(24.5, cow.promedioLecheKgDia, 0.001)
+        assertEquals(0L, novilla.numeroPartos)
+        assertEquals(0.0, novilla.promedioLecheKgDia, 0.001)
+    }
 }

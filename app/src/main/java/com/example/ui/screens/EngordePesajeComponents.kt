@@ -456,20 +456,30 @@ fun EngordeDetailReportSheet(
                         }
                     }
                     if (!isEngorde && sex == AnimalSex.HEMBRA) {
+                        val isCow = category == AnimalCategory.VACA
                         val reproStatus = ReproductiveStatus.fromRaw(animal.estadoReproductivo)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            SummaryStatCell(
-                                label = "Número de partos",
-                                value = "${animal.numeroPartos}",
-                                modifier = Modifier.weight(1f)
-                            )
+                            if (isCow) {
+                                SummaryStatCell(
+                                    label = "Número de partos",
+                                    value = "${animal.numeroPartos}",
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                             SummaryStatCell(
                                 label = "Estado reproductivo",
                                 value = if (reproStatus != ReproductiveStatus.NO_APLICA) reproStatus.label else "—",
                                 modifier = Modifier.weight(1f)
+                            )
+                        }
+                        if (isCow && animal.promedioLecheKgDia > 0.0) {
+                            SummaryStatCell(
+                                label = "Promedio de leche / día",
+                                value = String.format(Locale.US, "%.1f kg/día", animal.promedioLecheKgDia),
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                         if (animal.fechaProbableParto.isNotBlank()) {

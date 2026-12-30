@@ -83,7 +83,7 @@ class HerdAgendaBuilderTest {
 
         assertEquals(4, events.size)
         assertEquals(HerdAgendaType.CHEQUEO_PRENEZ, events[0].type)
-        assertEquals("2026-11-22", events[0].isoDate)
+        assertEquals("2026-11-27", events[0].isoDate)
 
         assertEquals(HerdAgendaType.PARTO_ACTIVO, events[1].type)
         assertEquals("2026-12-03", events[1].isoDate)

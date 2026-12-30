@@ -174,6 +174,7 @@ data class Animal(
     val fechaUltimoPeso: String = "",
     val fechaProbableParto: String = "",
     val numeroPartos: Long = 0L,
+    val promedioLecheKgDia: Double = 0.0,
     val madreId: String = "",
     val madreNombre: String = "",
     val madreRaza: String = "",

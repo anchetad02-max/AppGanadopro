@@ -1072,7 +1072,9 @@ private fun PregnancyReportCard(report: AnimalPregnancyReport) {
 @Composable
 private fun CalvingReportCard(report: AnimalCalvingReport) {
     val summaryParts = buildList {
-        add("Indicados al registro: ${report.declaredPreviousCalvings}")
+        if (report.isCow) {
+            add("Indicados al registro: ${report.declaredPreviousCalvings}")
+        }
         if (report.totalCalvings > 0) {
             add("${report.totalLiveCalves} cría(s) viva(s)")
             report.avgBirthWeightKg?.let { add(String.format(Locale.US, "Prom. %.1f kg", it)) }
@@ -1080,7 +1082,11 @@ private fun CalvingReportCard(report: AnimalCalvingReport) {
     }.joinToString(" • ")
 
     ReportSectionCard(
-        title = "Partos (${report.declaredPreviousCalvings} reg. / ${report.totalCalvings} eventos)",
+        title = if (report.isCow) {
+            "Partos (${report.declaredPreviousCalvings} reg. / ${report.totalCalvings} eventos)"
+        } else {
+            "Partos (${report.totalCalvings} eventos)"
+        },
         subtitle = summaryParts,
         icon = Icons.Default.ChildFriendly,
         accentColor = StatusCalving
@@ -1096,12 +1102,14 @@ private fun CalvingReportCard(report: AnimalCalvingReport) {
                     .padding(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                WeightKpiStat(
-                    label = "Número de partos (registro)",
-                    value = "${report.declaredPreviousCalvings}",
-                    valueColor = RoyalBlue,
-                    modifier = Modifier.weight(1f)
-                )
+                if (report.isCow) {
+                    WeightKpiStat(
+                        label = "Número de partos (registro)",
+                        value = "${report.declaredPreviousCalvings}",
+                        valueColor = RoyalBlue,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 WeightKpiStat(
                     label = "Eventos en historial",
                     value = "${report.totalCalvings}",
@@ -1112,8 +1120,8 @@ private fun CalvingReportCard(report: AnimalCalvingReport) {
 
         if (report.totalCalvings == 0) {
             Text(
-                text = if (report.declaredPreviousCalvings > 0L) {
-                    "Esta hembra tiene ${report.declaredPreviousCalvings} parto(s) indicado(s) en su ficha. Los nuevos partos que registres se desglosarán aquí en gráficas."
+                text = if (report.isCow && report.declaredPreviousCalvings > 0L) {
+                    "Esta vaca tiene ${report.declaredPreviousCalvings} parto(s) indicado(s) en su ficha. Los nuevos partos que registres se desglosarán aquí en gráficas."
                 } else {
                     "Cuando registres partos se mostrarán porcentajes por tipo de parto y sexo de crías."
                 },

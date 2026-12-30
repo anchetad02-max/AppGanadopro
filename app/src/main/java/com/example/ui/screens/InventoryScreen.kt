@@ -701,12 +701,17 @@ private fun AnimalInventoryCard(
                     }
                 }
             }
+            val isCow = category == AnimalCategory.VACA && animal.sexo == AnimalSex.HEMBRA.name
+            val showMilkBadge = isCow && animal.promedioLecheKgDia > 0.0
             val showEngordeBadge = category == AnimalCategory.ENGORDE
             val showReproBadge = animal.sexo == AnimalSex.HEMBRA.name &&
                 category != AnimalCategory.ENGORDE &&
                 animal.estadoReproductivo != ReproductiveStatus.NO_APLICA.name
-            if (showEngordeBadge || showReproBadge) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (showEngordeBadge || showReproBadge || showMilkBadge) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (showEngordeBadge) {
                         val cls = EngordeClassification.fromRaw(animal.clasificacionEngorde)
                         StatusBadge(
@@ -717,6 +722,13 @@ private fun AnimalInventoryCard(
                     }
                     if (showReproBadge) {
                         ReproductiveBadge(animal.estadoReproductivo)
+                    }
+                    if (showMilkBadge) {
+                        StatusBadge(
+                            label = String.format(Locale.US, "%.1f kg/día leche", animal.promedioLecheKgDia),
+                            textColor = MaterialTheme.colorScheme.primary,
+                            backgroundColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        )
                     }
                 }
             }
@@ -783,6 +795,12 @@ private fun AnimalInventoryListRow(
                         animal.estadoReproductivo != ReproductiveStatus.NO_APLICA.name
                     ) {
                         add(ReproductiveStatus.fromRaw(animal.estadoReproductivo).label)
+                    }
+                    if (category == AnimalCategory.VACA &&
+                        animal.sexo == AnimalSex.HEMBRA.name &&
+                        animal.promedioLecheKgDia > 0.0
+                    ) {
+                        add(String.format(Locale.US, "%.1f kg/d leche", animal.promedioLecheKgDia))
                     }
                 }.joinToString(" • ")
                 Text(
@@ -930,8 +948,15 @@ private fun AnimalDetailSheet(
                     if (animal.fechaNacimiento.isNotBlank()) {
                         DetailLine("Nacimiento", formatDisplayDate(animal.fechaNacimiento))
                     }
-                    if (animal.sexo == AnimalSex.HEMBRA.name && animal.categoria != AnimalCategory.ENGORDE.name) {
+                    val isCowDetail = animal.categoria == AnimalCategory.VACA.name && animal.sexo == AnimalSex.HEMBRA.name
+                    if (isCowDetail) {
                         DetailLine("Número de partos", "${animal.numeroPartos}")
+                        DetailLine(
+                            "Promedio de leche / día",
+                            if (animal.promedioLecheKgDia > 0.0) {
+                                String.format(Locale.US, "%.1f kg/día", animal.promedioLecheKgDia)
+                            } else "Sin registro"
+                        )
                     }
                     if (animal.fechaProbableParto.isNotBlank()) {
                         DetailLine("Parto probable", formatDisplayDate(animal.fechaProbableParto))
@@ -1105,6 +1130,13 @@ fun AnimalFormSheet(
             } else "0"
         )
     }
+    var promedioLecheText by remember(initialAnimal) {
+        mutableStateOf(
+            if (initialAnimal != null && initialAnimal.promedioLecheKgDia > 0.0) {
+                initialAnimal.promedioLecheKgDia.toString()
+            } else ""
+        )
+    }
     var nivelPureza by remember(initialAnimal) { mutableStateOf(initialAnimal?.nivelPureza.orEmpty()) }
     var madreId by remember(initialAnimal) { mutableStateOf(initialAnimal?.madreId.orEmpty()) }
     var madreNombre by remember(initialAnimal) {
@@ -1181,6 +1213,9 @@ fun AnimalFormSheet(
     val initialPartosText = remember(initialAnimal) {
         if (initialAnimal != null && initialAnimal.numeroPartos > 0L) initialAnimal.numeroPartos.toString() else "0"
     }
+    val initialPromedioLecheText = remember(initialAnimal) {
+        if (initialAnimal != null && initialAnimal.promedioLecheKgDia > 0.0) initialAnimal.promedioLecheKgDia.toString() else ""
+    }
     val initialPureza = remember(initialAnimal) { initialAnimal?.nivelPureza.orEmpty() }
     val initialMadreId = remember(initialAnimal) { initialAnimal?.madreId.orEmpty() }
     val initialMadreNombre = remember(initialAnimal, allAnimals) {
@@ -1218,6 +1253,7 @@ fun AnimalFormSheet(
         fechaNacimiento != initialFechaNacimiento ||
         estadoRepro != initialEstadoRepro ||
         numeroPartosText != initialPartosText ||
+        promedioLecheText != initialPromedioLecheText ||
         nivelPureza != initialPureza ||
         madreId != initialMadreId ||
         madreNombre != initialMadreNombre ||
@@ -1426,55 +1462,87 @@ fun AnimalFormSheet(
                     onSelect = { estadoRepro = it }
                 )
 
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                if (categoria == AnimalCategory.VACA) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "Número de partos",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        val currentPartos = numeroPartosText.toLongOrNull() ?: 0L
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            listOf(0L, 1L, 2L, 3L, 4L, 5L).forEach { option ->
-                                val isSelected = if (option < 5L) currentPartos == option else currentPartos >= 5L
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = {
-                                        numeroPartosText = if (option == 5L && currentPartos > 5L) {
-                                            currentPartos.toString()
-                                        } else {
-                                            option.toString()
-                                        }
-                                    },
-                                    label = { Text(if (option == 5L) "5+" else "$option") },
-                                    modifier = Modifier.testTag("animal_partos_chip_$option")
-                                )
-                            }
+                            Text(
+                                text = "Producción de leche (opcional)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            OutlinedTextField(
+                                value = promedioLecheText,
+                                onValueChange = { raw ->
+                                    val filtered = raw.filter { it.isDigit() || it == '.' || it == ',' }.take(7)
+                                    promedioLecheText = filtered
+                                },
+                                label = { Text("Promedio de leche por día (kg/día)") },
+                                placeholder = { Text("Ej. 18.5") },
+                                supportingText = { Text("Promedio diario estimado en kilogramos") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("animal_promedio_leche_input")
+                            )
                         }
-                        OutlinedTextField(
-                            value = numeroPartosText,
-                            onValueChange = { raw ->
-                                val digitsOnly = raw.filter { it.isDigit() }.take(2)
-                                numeroPartosText = digitsOnly
-                            },
-                            label = { Text("Cantidad de partos anteriores / registrados") },
-                            placeholder = { Text("0") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().testTag("animal_numero_partos_input")
-                        )
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Número de partos",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            val currentPartos = numeroPartosText.toLongOrNull() ?: 0L
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf(0L, 1L, 2L, 3L, 4L, 5L).forEach { option ->
+                                    val isSelected = if (option < 5L) currentPartos == option else currentPartos >= 5L
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            numeroPartosText = if (option == 5L && currentPartos > 5L) {
+                                                currentPartos.toString()
+                                            } else {
+                                                option.toString()
+                                            }
+                                        },
+                                        label = { Text(if (option == 5L) "5+" else "$option") },
+                                        modifier = Modifier.testTag("animal_partos_chip_$option")
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = numeroPartosText,
+                                onValueChange = { raw ->
+                                    val digitsOnly = raw.filter { it.isDigit() }.take(2)
+                                    numeroPartosText = digitsOnly
+                                },
+                                label = { Text("Cantidad de partos anteriores / registrados") },
+                                placeholder = { Text("0") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("animal_numero_partos_input")
+                            )
+                        }
                     }
                 }
             }
@@ -1667,10 +1735,13 @@ fun AnimalFormSheet(
             Button(
                 onClick = {
                     val weightVal = if (pesoText.isBlank()) 0.0 else pesoText.replace(",", ".").toDoubleOrNull()
-                    val isBreedingFemale = sexo == AnimalSex.HEMBRA && categoria != AnimalCategory.ENGORDE
-                    val partosParsed = if (isBreedingFemale) {
+                    val isCow = categoria == AnimalCategory.VACA && sexo == AnimalSex.HEMBRA
+                    val partosParsed = if (isCow) {
                         if (numeroPartosText.isBlank()) 0L else numeroPartosText.toLongOrNull()
                     } else 0L
+                    val lecheParsed = if (isCow) {
+                        if (promedioLecheText.isBlank()) 0.0 else promedioLecheText.replace(",", ".").toDoubleOrNull()
+                    } else 0.0
                     when {
                         identificador.isBlank() -> validationError = "Ingresa el nombre, código o arete del animal."
                         raza.isBlank() -> validationError = "Ingresa la raza del animal."
@@ -1680,6 +1751,8 @@ fun AnimalFormSheet(
                             validationError = "Ingresa un peso válido entre 0 y 2500 kg."
                         partosParsed == null || partosParsed < 0L || partosParsed > 50L ->
                             validationError = "Ingresa un número de partos válido (entre 0 y 50)."
+                        lecheParsed == null || lecheParsed < 0.0 || lecheParsed > 150.0 ->
+                            validationError = "Ingresa un promedio de leche válido (entre 0 y 150 kg/día)."
                         else -> {
                             validationError = null
                             val cleanIdentificador = identificador.trim()
@@ -1712,6 +1785,7 @@ fun AnimalFormSheet(
                                     initialAnimal?.fechaUltimoPeso ?: ""
                                 },
                                 numeroPartos = partosParsed,
+                                promedioLecheKgDia = lecheParsed,
                                 madreId = cleanMadreId,
                                 madreNombre = madreNombre.trim().take(80),
                                 madreRaza = madreRaza.trim().take(50).ifBlank {

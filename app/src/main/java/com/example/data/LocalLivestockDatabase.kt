@@ -78,6 +78,7 @@ data class LocalAnimalEntity(
     val fechaUltimoPeso: String,
     val fechaProbableParto: String,
     val numeroPartos: Long = 0L,
+    val promedioLecheKgDia: Double = 0.0,
     val madreId: String = "",
     val madreNombre: String = "",
     val madreRaza: String = "",
@@ -516,7 +517,7 @@ interface LocalGanadoDao {
         LocalCalvingEntity::class,
         LocalLotEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 abstract class LocalLivestockDatabase : RoomDatabase() {
@@ -593,6 +594,12 @@ abstract class LocalLivestockDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN promedioLecheKgDia REAL NOT NULL DEFAULT 0.0")
+            }
+        }
+
         fun getInstance(context: Context): LocalLivestockDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -608,7 +615,8 @@ abstract class LocalLivestockDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
-                    MIGRATION_9_10
+                    MIGRATION_9_10,
+                    MIGRATION_10_11
                 ).build().also { INSTANCE = it }
             }
         }
@@ -678,10 +686,16 @@ class LocalLivestockRepository(
         } else {
             ReproductiveStatus.fromRaw(animal.estadoReproductivo).name
         }
-        val resolvedPartos = if (category == AnimalCategory.ENGORDE.name || sex == AnimalSex.MACHO.name) {
-            0L
-        } else {
+        val isCow = category == AnimalCategory.VACA.name && sex == AnimalSex.HEMBRA.name
+        val resolvedPartos = if (isCow) {
             animal.numeroPartos.coerceIn(0L, 50L)
+        } else {
+            0L
+        }
+        val resolvedLecheKgDia = if (isCow) {
+            animal.promedioLecheKgDia.coerceIn(0.0, 150.0)
+        } else {
+            0.0
         }
         val safeMadreId = animal.madreId.trim().take(128).takeIf { it != id }.orEmpty()
         val safePadreId = animal.padreId.trim().take(128).takeIf { it != id }.orEmpty()
@@ -705,6 +719,7 @@ class LocalLivestockRepository(
             fechaUltimoPeso = animal.fechaUltimoPeso.trim().take(20),
             fechaProbableParto = animal.fechaProbableParto.trim().take(20),
             numeroPartos = resolvedPartos,
+            promedioLecheKgDia = resolvedLecheKgDia,
             madreId = safeMadreId,
             madreNombre = animal.madreNombre.trim().take(80),
             madreRaza = animal.madreRaza.trim().take(50),
@@ -1101,7 +1116,12 @@ class LocalLivestockRepository(
                     pesoActualKg = a.pesoActualKg.coerceIn(0.0, 2500.0),
                     fechaUltimoPeso = a.fechaUltimoPeso.trim().take(20),
                     fechaProbableParto = a.fechaProbableParto.trim().take(20),
-                    numeroPartos = a.numeroPartos.coerceIn(0L, 50L),
+                    numeroPartos = if (AnimalCategory.fromRaw(a.categoria) == AnimalCategory.VACA &&
+                        AnimalSex.fromRaw(a.sexo) == AnimalSex.HEMBRA
+                    ) a.numeroPartos.coerceIn(0L, 50L) else 0L,
+                    promedioLecheKgDia = if (AnimalCategory.fromRaw(a.categoria) == AnimalCategory.VACA &&
+                        AnimalSex.fromRaw(a.sexo) == AnimalSex.HEMBRA
+                    ) a.promedioLecheKgDia.coerceIn(0.0, 150.0) else 0.0,
                     madreId = a.madreId.trim().take(128),
                     madreNombre = a.madreNombre.trim().take(80),
                     madreRaza = a.madreRaza.trim().take(50),
@@ -1258,6 +1278,7 @@ private fun LocalAnimalEntity.toDomain() = Animal(
     fechaUltimoPeso = fechaUltimoPeso,
     fechaProbableParto = fechaProbableParto,
     numeroPartos = numeroPartos,
+    promedioLecheKgDia = promedioLecheKgDia,
     madreId = madreId,
     madreNombre = madreNombre,
     madreRaza = madreRaza,

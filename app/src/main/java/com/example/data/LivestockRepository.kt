@@ -171,6 +171,7 @@ class LivestockRepository(
             require(arete.isNotEmpty() && nombre.isNotEmpty()) { "Ingresa el nombre, código o arete del animal." }
             require(raza.length in 1..50) { "La raza debe tener entre 1 y 50 caracteres." }
             require(animal.pesoActualKg in 0.0..2500.0) { "El peso debe estar entre 0 y 2500 kg." }
+            require(animal.promedioLecheKgDia in 0.0..150.0) { "El promedio de leche debe estar entre 0 y 150 kg/día." }
 
             val collectionRef = db.collection("users").document(uid).collection("animals")
             val docRef = if (isNew) collectionRef.document() else collectionRef.document(animal.id)
@@ -191,10 +192,16 @@ class LivestockRepository(
             if (category == AnimalCategory.ENGORDE.name) {
                 require(fechaRegistro.isNotEmpty()) { "Ingresa la fecha de registro." }
             }
-            val numeroPartos = if (category == AnimalCategory.ENGORDE.name || sex == AnimalSex.MACHO.name) {
-                0L
-            } else {
+            val isCow = category == AnimalCategory.VACA.name && sex == AnimalSex.HEMBRA.name
+            val numeroPartos = if (isCow) {
                 animal.numeroPartos.coerceIn(0L, 50L)
+            } else {
+                0L
+            }
+            val promedioLecheKgDia = if (isCow) {
+                animal.promedioLecheKgDia.coerceIn(0.0, 150.0)
+            } else {
+                0.0
             }
             val safeMadreId = animal.madreId.trim().take(128).takeIf { it != docRef.id }.orEmpty()
             val safeMadreNombre = animal.madreNombre.trim().take(80)
@@ -223,6 +230,7 @@ class LivestockRepository(
                     "fechaUltimoPeso" to animal.fechaUltimoPeso.trim().take(20).takeIf { it.isNotEmpty() },
                     "fechaProbableParto" to animal.fechaProbableParto.trim().take(20).takeIf { it.isNotEmpty() },
                     "numeroPartos" to numeroPartos,
+                    "promedioLecheKgDia" to promedioLecheKgDia,
                     "madreId" to safeMadreId.takeIf { it.isNotEmpty() },
                     "madreNombre" to safeMadreNombre.takeIf { it.isNotEmpty() },
                     "madreRaza" to safeMadreRaza.takeIf { it.isNotEmpty() },
@@ -254,6 +262,7 @@ class LivestockRepository(
                     "fechaUltimoPeso" to animal.fechaUltimoPeso.trim().take(20),
                     "fechaProbableParto" to animal.fechaProbableParto.trim().take(20),
                     "numeroPartos" to numeroPartos,
+                    "promedioLecheKgDia" to promedioLecheKgDia,
                     "madreId" to safeMadreId,
                     "madreNombre" to safeMadreNombre,
                     "madreRaza" to safeMadreRaza,
@@ -1114,7 +1123,12 @@ class LivestockRepository(
                     "pesoActualKg" to animal.pesoActualKg.coerceIn(0.0, 2500.0),
                     "fechaUltimoPeso" to animal.fechaUltimoPeso.trim().take(20).takeIf { it.isNotEmpty() },
                     "fechaProbableParto" to animal.fechaProbableParto.trim().take(20).takeIf { it.isNotEmpty() },
-                    "numeroPartos" to animal.numeroPartos.coerceIn(0L, 50L),
+                    "numeroPartos" to if (AnimalCategory.fromRaw(animal.categoria) == AnimalCategory.VACA &&
+                        AnimalSex.fromRaw(animal.sexo) == AnimalSex.HEMBRA
+                    ) animal.numeroPartos.coerceIn(0L, 50L) else 0L,
+                    "promedioLecheKgDia" to if (AnimalCategory.fromRaw(animal.categoria) == AnimalCategory.VACA &&
+                        AnimalSex.fromRaw(animal.sexo) == AnimalSex.HEMBRA
+                    ) animal.promedioLecheKgDia.coerceIn(0.0, 150.0) else 0.0,
                     "madreId" to animal.madreId.trim().take(128).takeIf { it.isNotEmpty() && it != animal.id },
                     "madreNombre" to animal.madreNombre.trim().take(80).takeIf { it.isNotEmpty() },
                     "madreRaza" to animal.madreRaza.trim().take(50).takeIf { it.isNotEmpty() },
