@@ -320,13 +320,20 @@ fun GuardedFormSheet(
             ) {
                 val isWide = maxWidth >= 600.dp
                 val isCompactHeight = maxHeight < 520.dp
-                val sheetMaxHeight = (maxHeight * if (isWide) 0.90f else 0.94f).coerceAtLeast(240.dp)
-                val horizontalOuterPadding = if (isWide) 24.dp else 0.dp
-                val sheetShape = if (isWide) {
-                    RoundedCornerShape(24.dp)
-                } else {
-                    RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                val horizontalOuterPadding = if (isWide) 28.dp else 12.dp
+                val verticalOuterPadding = when {
+                    isWide -> 20.dp
+                    isCompactHeight -> 8.dp
+                    else -> 12.dp
                 }
+                val availableHeight = (maxHeight - verticalOuterPadding * 2).coerceAtLeast(220.dp)
+                val heightFraction = when {
+                    isWide -> 0.82f
+                    isCompactHeight -> 0.92f
+                    else -> 0.84f
+                }
+                val sheetMaxHeight = (availableHeight * heightFraction).coerceAtLeast(220.dp)
+                val sheetShape = RoundedCornerShape(24.dp)
 
                 AnimatedVisibility(
                     visible = visible,
@@ -339,8 +346,8 @@ fun GuardedFormSheet(
                         targetOffsetY = { it / 2 }
                     ) + fadeOut(tween(GanadoMotion.FORM_EXIT_MS - 40, easing = FastOutSlowInEasing)),
                     modifier = Modifier
-                        .align(if (isWide) Alignment.Center else Alignment.BottomCenter)
-                        .padding(horizontal = horizontalOuterPadding, vertical = if (isWide) 12.dp else 0.dp)
+                        .align(Alignment.Center)
+                        .padding(horizontal = horizontalOuterPadding, vertical = verticalOuterPadding)
                 ) {
                     Surface(
                         shape = sheetShape,
@@ -349,7 +356,7 @@ fun GuardedFormSheet(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         tonalElevation = 0.dp,
                         modifier = Modifier
-                            .widthIn(max = 640.dp)
+                            .widthIn(max = 580.dp)
                             .heightIn(max = sheetMaxHeight)
                             .fillMaxWidth()
                     ) {
@@ -504,7 +511,7 @@ fun GuardedFormSheet(
                                 .padding(horizontal = if (isCompactHeight) 16.dp else 20.dp)
                                 .padding(
                                     top = if (isCompactHeight) 10.dp else 14.dp,
-                                    bottom = if (isCompactHeight) 18.dp else 28.dp
+                                    bottom = if (isCompactHeight) 14.dp else 18.dp
                                 ),
                             verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 12.dp)
                         ) {
