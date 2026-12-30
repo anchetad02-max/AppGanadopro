@@ -1,15 +1,13 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,13 +24,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Vaccines
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,16 +38,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -61,9 +52,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.Animal
-import com.example.model.AnimalCategory
 import com.example.model.CalvingRecord
 import com.example.model.CalvingStatus
 import com.example.model.InseminationRecord
@@ -72,43 +63,35 @@ import com.example.model.LotRecord
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.SprayBathRecord
-import com.example.model.StrawBreedSummary
 import com.example.model.StrawRegistryEntry
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
-import com.example.model.buildStrawBreedSummaries
 import com.example.model.formatAnimalLabel
 import com.example.model.resolvePregnancyGestationMonths
+import com.example.ui.components.CompactHerdCompositionTile
+import com.example.ui.components.CompactLotsGaugeTile
+import com.example.ui.components.CompactReproductionTile
+import com.example.ui.components.CompactSanityGaugeTile
+import com.example.ui.components.CompactSemenBankTile
+import com.example.ui.components.CompactWeightTrendTile
 import com.example.ui.components.EmptyStateCard
-import com.example.ui.components.HerdCompositionInfographicCard
-import com.example.ui.components.ReproductionInfographicCard
-import com.example.ui.components.SanityAndLotsInfographicRow
-import com.example.ui.components.WeightTrendInfographicCard
 import com.example.ui.components.addDaysIso
 import com.example.ui.components.daysUntilIso
 import com.example.ui.components.formatDisplayDate
-import com.example.ui.theme.AzureBlue
 import com.example.ui.theme.MonoCodeStyle
-import com.example.ui.theme.PastureEmerald
 import com.example.ui.theme.RanchGold
-import com.example.ui.theme.SlateCyan
 import com.example.ui.theme.StatusCalving
 import com.example.ui.theme.StatusCalvingBg
 import com.example.ui.theme.StatusHealthy
 import com.example.ui.theme.StatusHealthyBg
-import com.example.ui.theme.StatusInseminated
-import com.example.ui.theme.StatusInseminatedBg
 import com.example.ui.theme.StatusPregnancy
 import com.example.ui.theme.StatusPregnancyBg
 import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.StatusWarningBg
-import com.example.ui.theme.TelemetryHeroNumberStyle
-import com.example.ui.theme.TelemetryValueStyle
 import com.example.viewmodel.HerdKpis
 import com.example.viewmodel.UiState
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(
     rancherName: String,
@@ -152,7 +135,7 @@ fun DashboardScreen(
         it.estado == PregnancyStatus.ACTIVA.name || it.estado == PregnancyStatus.PROXIMA_PARTO.name
     }
     val pendingChecks = inseminations.filter { it.resultado == InseminationResult.PENDIENTE.name }
-    val upcomingVaccines = vaccinations.filter { it.proximaDosis.isNotBlank() }.take(4)
+    val upcomingVaccines = vaccinations.filter { it.proximaDosis.isNotBlank() }.take(2)
 
     val avgWeightDisplay = if (kpis.avgWeightKg > 0.0) {
         String.format(Locale.US, "%.0f kg", kpis.avgWeightKg)
@@ -162,25 +145,28 @@ fun DashboardScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Minimalist Ranch Hero Header
+        // Slim Greeting Header
         item {
             val greetingName = ownerName.trim().ifBlank { rancherName }
             val cleanFarm = farmName.trim()
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(MaterialTheme.shapes.large)
+                    .clickable(onClick = onNavigateToInventory),
                 shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Image(
                         painter = painterResource(id = R.drawable.img_ranch_hero_1796293614377),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        alpha = 0.16f,
+                        alpha = 0.14f,
                         modifier = Modifier.matchParentSize()
                     )
                     Box(
@@ -190,22 +176,22 @@ fun DashboardScreen(
                                 Brush.linearGradient(
                                     colors = listOf(
                                         Color(0xF50A0E14),
-                                        Color(0xE00E1822),
-                                        Color(0xD40D231C)
+                                        Color(0xDE0E1822),
+                                        Color(0xD20D231C)
                                     )
                                 )
                             )
                     )
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
                                 text = if (cleanFarm.isNotBlank()) {
@@ -213,30 +199,31 @@ fun DashboardScreen(
                                 } else {
                                     "PANEL DE HATO"
                                 },
-                                style = MonoCodeStyle,
+                                style = MonoCodeStyle.copy(fontSize = 10.sp),
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "${kpis.totalAnimals} CABEZAS",
-                                style = MonoCodeStyle,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "Hola, $greetingName",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = "${kpis.totalAnimals}",
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.secondary
                             )
                             Text(
-                                text = "Resumen del hato en tiempo real",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "CABEZAS",
+                                style = MonoCodeStyle.copy(fontSize = 9.sp),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -249,13 +236,15 @@ fun DashboardScreen(
         if (animalsState is UiState.Loading) {
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(6.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Sincronizando datos del hato...", style = MaterialTheme.typography.bodyMedium)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Sincronizando datos del hato...", style = MaterialTheme.typography.bodySmall)
                 }
             }
         } else if (animalsState is UiState.Error) {
@@ -267,204 +256,251 @@ fun DashboardScreen(
                     Text(
                         text = animalsState.message,
                         color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(14.dp)
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp)
                     )
                 }
             }
         }
 
-        // Asymmetric Telemetry Cockpit (Replaces the conventional 4-card KPI grid)
+        // 2x2 Compact KPI Mini-Grid
         item {
-            HerdTelemetryCockpit(
-                kpis = kpis,
-                avgWeightDisplay = avgWeightDisplay,
-                totalCalvings = calvings.size,
-                onNavigateToInventory = onNavigateToInventory,
-                onNavigateToPregnancy = onNavigateToPregnancy,
-                onNavigateToCalving = onNavigateToCalving,
-                onNavigateToVaccinations = onNavigateToVaccinations
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompactKpiTile(
+                        label = "Preñeces",
+                        value = "${kpis.pregnantCount}",
+                        detail = "${kpis.pendingInseminations} pend.",
+                        accent = StatusPregnancy,
+                        onClick = onNavigateToPregnancy,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompactKpiTile(
+                        label = "Partos",
+                        value = "${kpis.calvingActiveCount}",
+                        detail = "${calvings.size} total",
+                        accent = StatusCalving,
+                        onClick = onNavigateToCalving,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CompactKpiTile(
+                        label = "Peso prom.",
+                        value = avgWeightDisplay,
+                        detail = "${weights.size} reg.",
+                        accent = RanchGold,
+                        onClick = onNavigateToWeights,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompactKpiTile(
+                        label = "Vacunas",
+                        value = "${kpis.totalVaccinations}",
+                        detail = "${sprayBaths.size} asp.",
+                        accent = StatusHealthy,
+                        onClick = onNavigateToVaccinations,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
         }
 
         if (animalsState is UiState.Success && animals.isEmpty()) {
             item {
-                StrawInventorySummaryCard(
+                CompactSemenBankTile(
                     entries = strawRegistry,
-                    onOpenStraws = onNavigateToStraws
+                    onOpenStraws = onNavigateToStraws,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
             item {
                 EmptyStateCard(
                     title = "Tu inventario ganadero está listo",
-                    subtitle = "Agrega tu primera vaca, novilla, ternero o toro para comenzar el control de peso, vacunación y reproducción.",
+                    subtitle = "Agrega tu primera vaca, novilla, ternero o toro para comenzar el control.",
                     actionLabel = "Registrar primer animal",
                     onAction = onQuickAddAnimal
                 )
             }
         } else {
-            // Active Calving Priority Rail
+            // Compact Active Calving Alert Strip
             if (activeLabors.isNotEmpty()) {
                 item {
                     Surface(
                         color = StatusCalvingBg,
-                        shape = MaterialTheme.shapes.large,
-                        border = BorderStroke(1.dp, StatusCalving.copy(alpha = 0.55f)),
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, StatusCalving.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(MaterialTheme.shapes.large)
-                            .clickable { onNavigateToCalving() }
+                            .clip(MaterialTheme.shapes.medium)
+                            .clickable(onClick = onNavigateToCalving)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(IntrinsicSize.Min)
+                                .padding(end = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(5.dp)
+                                    .width(4.dp)
                                     .fillMaxHeight()
                                     .background(StatusCalving)
                             )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Icon(
+                                painter = painterResource(R.drawable.ic_cow_calving),
+                                contentDescription = null,
+                                tint = StatusCalving,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(vertical = 10.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_cow_calving),
-                                        contentDescription = null,
-                                        tint = StatusCalving,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Atención prioritaria: ${activeLabors.size} vaca(s) en parto",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = StatusCalving
-                                    )
-                                }
-                                activeLabors.forEach { calving ->
-                                    Text(
-                                        text = "• ${formatAnimalLabel(calving.vacaArete, calving.vacaNombre)} — desde ${formatDisplayDate(calving.fechaParto)}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                                Button(
-                                    onClick = onNavigateToCalving,
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = StatusCalving,
-                                        contentColor = Color(0xFF281100)
-                                    ),
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                                    modifier = Modifier.heightIn(min = 48.dp)
-                                ) {
-                                    Text("Ir a Vacas en Parto", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
+                                Text(
+                                    text = "${activeLabors.size} vaca(s) en parto activo",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusCalving,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = activeLabors.take(2).joinToString(", ") {
+                                        formatAnimalLabel(it.vacaArete, it.vacaNombre)
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
+                            Text(
+                                text = "Ver →",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = StatusCalving
+                            )
                         }
                     }
                 }
             }
 
-            // Herd Composition Infographic (Sex ratio + Category vertical bars)
+            // Bento Grid Row 1: Composición | Reproducción
             item {
-                HerdCompositionInfographicCard(
-                    animals = animals,
-                    onOpenInventory = onNavigateToInventory
+                AdaptiveBentoPair(
+                    left = { mod ->
+                        CompactHerdCompositionTile(
+                            animals = animals,
+                            onOpenInventory = onNavigateToInventory,
+                            modifier = mod
+                        )
+                    },
+                    right = { mod ->
+                        CompactReproductionTile(
+                            inseminations = inseminations,
+                            pregnancies = pregnancies,
+                            calvings = calvings,
+                            onOpenServices = onNavigateToServices,
+                            modifier = mod
+                        )
+                    }
                 )
             }
 
-            // Sanity & Lots Radial Semi-Arc Gauges
+            // Bento Grid Row 2: Sanidad | En lotes
             item {
-                SanityAndLotsInfographicRow(
-                    animals = animals,
-                    vaccinations = vaccinations,
-                    sprayBaths = sprayBaths,
-                    lots = lots,
-                    onOpenVaccinations = onNavigateToVaccinations,
-                    onOpenDistribution = onNavigateToDistribution
+                AdaptiveBentoPair(
+                    left = { mod ->
+                        CompactSanityGaugeTile(
+                            animals = animals,
+                            vaccinations = vaccinations,
+                            sprayBaths = sprayBaths,
+                            onOpenVaccinations = onNavigateToVaccinations,
+                            modifier = mod
+                        )
+                    },
+                    right = { mod ->
+                        CompactLotsGaugeTile(
+                            animals = animals,
+                            lots = lots,
+                            onOpenDistribution = onNavigateToDistribution,
+                            modifier = mod
+                        )
+                    }
                 )
             }
 
-            // Reproduction Donut & Funnel Infographic
+            // Bento Grid Row 3: Peso | Banco de Semen
             item {
-                ReproductionInfographicCard(
-                    inseminations = inseminations,
-                    pregnancies = pregnancies,
-                    calvings = calvings,
-                    onOpenServices = onNavigateToServices,
-                    onOpenPregnancy = onNavigateToPregnancy,
-                    onOpenCalving = onNavigateToCalving
+                AdaptiveBentoPair(
+                    left = { mod ->
+                        CompactWeightTrendTile(
+                            animals = animals,
+                            weights = weights,
+                            onOpenWeight = onNavigateToWeights,
+                            modifier = mod
+                        )
+                    },
+                    right = { mod ->
+                        CompactSemenBankTile(
+                            entries = strawRegistry,
+                            onOpenStraws = onNavigateToStraws,
+                            modifier = mod
+                        )
+                    }
                 )
             }
 
-            // Weight Trend Area / Line Chart Infographic
-            item {
-                WeightTrendInfographicCard(
-                    animals = animals,
-                    weights = weights,
-                    onOpenWeight = onNavigateToWeights
-                )
-            }
-
-            // Straw Inventory Summary by Breed (with visual stock vs usage bars)
-            item {
-                StrawInventorySummaryCard(
-                    entries = strawRegistry,
-                    onOpenStraws = onNavigateToStraws
-                )
-            }
-
-            // Upcoming Pregnancies, Checks, Vaccines & Calendar Sync
+            // Compact Agenda del Hato Card
             item {
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                     shape = MaterialTheme.shapes.large,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Agenda del hato",
-                                    style = MaterialTheme.typography.titleLarge
-                                )
-                                Text(
-                                    text = "Partos, celos y refuerzos sanitarios",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Agenda próxima",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
                             FilledTonalButton(
                                 onClick = onOpenCalendarAgenda,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 44.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("dashboard_calendar_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CalendarMonth,
                                     contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = if (isCalendarConnected) "Agenda" else "Conectar",
+                                    style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -473,19 +509,19 @@ fun DashboardScreen(
 
                         if (activePregnancies.isEmpty() && pendingChecks.isEmpty() && upcomingVaccines.isEmpty()) {
                             Text(
-                                text = "No hay fechas próximas de parto, celo o vacuna. Abre Google Calendar para revisar tus eventos.",
-                                style = MaterialTheme.typography.bodyMedium,
+                                text = "Sin partos, celos ni refuerzos pendientes.",
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            activePregnancies.take(3).forEach { preg ->
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                            activePregnancies.take(2).forEach { preg ->
                                 val days = daysUntilIso(preg.fechaProbableParto)
                                 val daysLabel = when {
                                     days == null -> formatDisplayDate(preg.fechaProbableParto)
-                                    days < 0 -> "Vencida (${-days} d)"
-                                    days == 0L -> "Parto hoy"
-                                    else -> "Faltan $days d"
+                                    days < 0 -> "Vencida (${-days}d)"
+                                    days == 0L -> "Hoy"
+                                    else -> "en ${days}d"
                                 }
                                 val gestMonths = resolvePregnancyGestationMonths(preg, inseminations)
                                 AgendaRow(
@@ -494,26 +530,26 @@ fun DashboardScreen(
                                     bg = StatusPregnancyBg,
                                     title = formatAnimalLabel(preg.vacaArete, preg.vacaNombre),
                                     tagText = "${gestMonths}m",
-                                    subtitle = "Parto est.: ${formatDisplayDate(preg.fechaProbableParto)} • $daysLabel",
+                                    subtitle = "Parto est. $daysLabel • ${formatDisplayDate(preg.fechaProbableParto)}",
                                     progress = (gestMonths.toFloat() / 9f).coerceIn(0.05f, 1f),
                                     isSynced = "preg_${preg.id}" in syncedCalendarKeys,
                                     onClick = onNavigateToPregnancy
                                 )
                             }
-                            pendingChecks.take(2).forEach { insem ->
+                            pendingChecks.take(1).forEach { insem ->
                                 val celoDate = insem.fechaChequeoPrenez.ifBlank { addDaysIso(insem.fechaInseminacion, 21) }
                                 AgendaRow(
                                     icon = Icons.Default.Science,
                                     tint = StatusWarning,
                                     bg = StatusWarningBg,
-                                    title = "Próximo celo • ${formatAnimalLabel(insem.vacaArete, insem.vacaNombre)}",
+                                    title = "Celo • ${formatAnimalLabel(insem.vacaArete, insem.vacaNombre)}",
                                     tagText = "21d",
-                                    subtitle = "Chequeo: ${formatDisplayDate(celoDate)} • Serv. ${formatDisplayDate(insem.fechaInseminacion)}",
+                                    subtitle = "Chequeo ${formatDisplayDate(celoDate)}",
                                     isSynced = "insem_${insem.id}" in syncedCalendarKeys,
                                     onClick = onNavigateToPregnancy
                                 )
                             }
-                            upcomingVaccines.take(2).forEach { vacc ->
+                            upcomingVaccines.take(1).forEach { vacc ->
                                 AgendaRow(
                                     icon = Icons.Default.Vaccines,
                                     tint = StatusHealthy,
@@ -528,7 +564,9 @@ fun DashboardScreen(
                             if (herdAgendaCount > 0) {
                                 TextButton(
                                     onClick = onOpenCalendarAgenda,
-                                    modifier = Modifier.align(Alignment.End)
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .heightIn(min = 48.dp)
                                 ) {
                                     Text("Ver agenda completa ($herdAgendaCount)")
                                 }
@@ -542,405 +580,103 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun HerdTelemetryCockpit(
-    kpis: HerdKpis,
-    avgWeightDisplay: String,
-    totalCalvings: Int,
-    onNavigateToInventory: () -> Unit,
-    onNavigateToPregnancy: () -> Unit,
-    onNavigateToCalving: () -> Unit,
-    onNavigateToVaccinations: () -> Unit
+private fun AdaptiveBentoPair(
+    left: @Composable (Modifier) -> Unit,
+    right: @Composable (Modifier) -> Unit
 ) {
-    val trackColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val otherHerd = (kpis.totalAnimals - kpis.pregnantCount - kpis.calvingActiveCount).coerceAtLeast(0)
-
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Section header bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        if (maxWidth < 310.dp) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "TELEMETRÍA DEL HATO",
-                    style = MonoCodeStyle,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = "${kpis.cowsAndHeifers} hembras activas",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                left(Modifier.fillMaxWidth())
+                right(Modifier.fillMaxWidth())
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // Asymmetric Split Cockpit (Gauge left + 3 interactive telemetry lines right)
+        } else {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                verticalAlignment = Alignment.CenterVertically
+                    .height(IntrinsicSize.Max),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Left Zone: Custom Canvas Herd Ring Gauge (tap -> Inventory)
-                Column(
-                    modifier = Modifier
-                        .weight(0.43f)
+                left(
+                    Modifier
+                        .weight(1f)
                         .fillMaxHeight()
-                        .clickable(onClick = onNavigateToInventory)
-                        .padding(horizontal = 12.dp, vertical = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
-                        modifier = Modifier.size(116.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(modifier = Modifier.size(116.dp)) {
-                            val strokeWidth = 11.dp.toPx()
-                            drawArc(
-                                color = trackColor,
-                                startAngle = 0f,
-                                sweepAngle = 360f,
-                                useCenter = false,
-                                style = Stroke(width = strokeWidth)
-                            )
-                            val total = kpis.totalAnimals.toFloat()
-                            if (total > 0f) {
-                                val segments = listOf(
-                                    kpis.pregnantCount.toFloat() to StatusPregnancy,
-                                    kpis.calvingActiveCount.toFloat() to StatusCalving,
-                                    otherHerd.toFloat() to PastureEmerald
-                                ).filter { it.first > 0f }
-                                val gap = if (segments.size > 1) 5f else 0f
-                                var start = -90f
-                                segments.forEach { (count, color) ->
-                                    val rawSweep = (count / total) * 360f
-                                    val sweep = (rawSweep - gap).coerceAtLeast(3f)
-                                    drawArc(
-                                        color = color,
-                                        startAngle = start + gap / 2f,
-                                        sweepAngle = sweep,
-                                        useCenter = false,
-                                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                                    )
-                                    start += rawSweep
-                                }
-                            }
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = "${kpis.totalAnimals}",
-                                style = TelemetryHeroNumberStyle,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "INVENTARIO",
-                                style = MonoCodeStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Ver animales →",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                // Right Zone: 3 Stacked Telemetry Readout Rows (replaces separate cards)
-                Column(modifier = Modifier.weight(0.57f)) {
-                    TelemetryReadoutRow(
-                        label = "Vacas en preñez",
-                        value = "${kpis.pregnantCount}",
-                        detail = "${kpis.pendingInseminations} insem. pendientes",
-                        accent = StatusPregnancy,
-                        onClick = onNavigateToPregnancy
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    TelemetryReadoutRow(
-                        label = "Vacas en parto",
-                        value = "${kpis.calvingActiveCount}",
-                        detail = "$totalCalvings partos registrados",
-                        accent = StatusCalving,
-                        onClick = onNavigateToCalving
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    TelemetryReadoutRow(
-                        label = "Peso promedio",
-                        value = avgWeightDisplay,
-                        detail = "${kpis.totalVaccinations} vacunas aplicadas",
-                        accent = StatusHealthy,
-                        onClick = onNavigateToVaccinations
-                    )
-                }
+                )
+                right(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TelemetryReadoutRow(
+private fun CompactKpiTile(
     label: String,
     value: String,
     detail: String,
     accent: Color,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 64.dp)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(accent)
-        )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = detail,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Text(
-            text = value,
-            style = TelemetryValueStyle,
-            color = accent
-        )
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = label,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp)
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun StrawInventorySummaryCard(
-    entries: List<StrawRegistryEntry>,
-    onOpenStraws: () -> Unit
-) {
-    val palette = listOf(
-        PastureEmerald,
-        StatusPregnancy,
-        SlateCyan,
-        RanchGold,
-        AzureBlue,
-        StatusCalving
-    )
-    val breedSummaries: List<StrawBreedSummary> = remember(entries) { buildStrawBreedSummaries(entries) }
-    val totalAvailable = remember(entries) { entries.sumOf { it.cantidadDisponible.coerceAtLeast(0) } }
-    val totalUsed = remember(entries) { entries.sumOf { it.usageCount.coerceAtLeast(0) } }
-    val barTotal = totalAvailable.coerceAtLeast(1)
-
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .clickable(onClick = onOpenStraws)
-            .testTag("dashboard_straw_summary_card")
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = modifier
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(onClick = onClick)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .heightIn(min = 56.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp)
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Science,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(accent)
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = "Banco de Semen",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = if (breedSummaries.isEmpty()) {
-                                "Sin inventario registrado"
-                            } else {
-                                "${entries.size} código(s) • $totalUsed usada(s) • ${breedSummaries.size} ${if (breedSummaries.size == 1) "raza" else "razas"}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "$totalAvailable DISP.",
-                    style = MonoCodeStyle,
-                    color = if (totalAvailable > 0) StatusHealthy else MaterialTheme.colorScheme.onSurfaceVariant
+                    text = detail,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = 1
                 )
             }
-
-            if (breedSummaries.isEmpty()) {
-                Text(
-                    text = "Añade pajuelas con código, nombre, raza, cantidad y fecha en Banco de Semen para ver el resumen aquí.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(10.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    val withStock = breedSummaries.mapIndexedNotNull { index, summary ->
-                        if (summary.totalAvailable > 0) {
-                            Triple(summary, palette[index % palette.size], summary.totalAvailable)
-                        } else null
-                    }
-                    withStock.forEach { (_, color, count) ->
-                        Box(
-                            modifier = Modifier
-                                .weight((count.toFloat() / barTotal.toFloat()).coerceAtLeast(0.04f))
-                                .fillMaxHeight()
-                                .background(color)
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val maxTotal = breedSummaries.maxOfOrNull { it.totalAvailable + it.totalUsed }?.coerceAtLeast(1) ?: 1
-                    breedSummaries.take(5).forEachIndexed { index, summary ->
-                        val color = palette[index % palette.size]
-                        val combined = summary.totalAvailable + summary.totalUsed
-                        val barFraction = (combined.toFloat() / maxTotal.toFloat()).coerceIn(0.08f, 1f)
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(color)
-                                    )
-                                    Text(
-                                        text = summary.raza,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text(
-                                    text = buildString {
-                                        append("${summary.totalAvailable} disp.")
-                                        if (summary.totalUsed > 0) append(" • ${summary.totalUsed} us.")
-                                    },
-                                    style = MonoCodeStyle,
-                                    color = if (summary.totalAvailable > 0) color else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            ) {
-                                if (combined > 0) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth(barFraction)
-                                            .fillMaxHeight(),
-                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        if (summary.totalAvailable > 0) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(summary.totalAvailable.toFloat())
-                                                    .fillMaxHeight()
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(color)
-                                            )
-                                        }
-                                        if (summary.totalUsed > 0) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(summary.totalUsed.toFloat())
-                                                    .fillMaxHeight()
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(StatusWarning.copy(alpha = 0.72f))
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (breedSummaries.size > 5) {
-                        Text(
-                            text = "+${breedSummaries.size - 5} raza(s) más en Banco de Semen",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = accent,
+                maxLines = 1
+            )
         }
     }
 }
@@ -963,31 +699,30 @@ private fun AgendaRow(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onClick)
-            .padding(vertical = 6.dp, horizontal = 4.dp),
+            .padding(vertical = 5.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(8.dp),
             color = bg,
-            border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
-            modifier = Modifier.size(38.dp)
+            modifier = Modifier.size(32.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 when {
-                    iconPainter != null -> Icon(painter = iconPainter, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-                    icon != null -> Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+                    iconPainter != null -> Icon(painter = iconPainter, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                    icon != null -> Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
                 }
             }
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Spacer(modifier = Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -995,21 +730,21 @@ private fun AgendaRow(
                 )
                 if (!tagText.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(5.dp),
                         color = bg
                     ) {
                         Text(
                             text = tagText,
-                            style = MonoCodeStyle,
+                            style = MonoCodeStyle.copy(fontSize = 9.sp),
                             color = tint,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
                 }
             }
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -1018,7 +753,7 @@ private fun AgendaRow(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(4.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 ) {
@@ -1038,7 +773,7 @@ private fun AgendaRow(
                 imageVector = Icons.Default.CheckCircle,
                 contentDescription = "Sincronizado en Google Calendar",
                 tint = StatusHealthy,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(16.dp)
             )
         }
     }
