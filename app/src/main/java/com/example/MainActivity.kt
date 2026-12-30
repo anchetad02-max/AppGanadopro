@@ -981,9 +981,8 @@ private fun MainGanadoShell(
                             }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = activeSectionMeta.accent.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, activeSectionMeta.accent.copy(alpha = 0.45f)),
-                                modifier = Modifier.size(34.dp)
+                                color = activeSectionMeta.accent.copy(alpha = 0.14f),
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     when {
@@ -1095,8 +1094,8 @@ private fun MainGanadoShell(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(2.dp)
-                                .background(activeSectionMeta.accent.copy(alpha = 0.72f))
+                                .height(1.dp)
+                                .background(activeSectionMeta.accent.copy(alpha = 0.55f))
                         )
                     }
                 }

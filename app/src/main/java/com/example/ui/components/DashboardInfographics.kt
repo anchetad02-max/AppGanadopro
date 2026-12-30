@@ -123,7 +123,7 @@ fun HerdCompositionInfographicCard(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
@@ -331,7 +331,7 @@ fun ReproductionInfographicCard(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("dashboard_repro_infographic")
@@ -614,7 +614,7 @@ fun WeightTrendInfographicCard(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
@@ -639,9 +639,8 @@ fun WeightTrendInfographicCard(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = lineColor.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, lineColor.copy(alpha = 0.4f)),
-                        modifier = Modifier.size(36.dp)
+                        color = lineColor.copy(alpha = 0.12f),
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -976,7 +975,7 @@ private fun RadialGaugeCard(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = modifier
             .clip(MaterialTheme.shapes.large)
             .clickable(onClick = onClick)
@@ -1074,7 +1073,7 @@ private fun RadialGaugeCard(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1120,9 +1119,8 @@ private fun InfographicHeader(
         ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = accent.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.4f)),
-                modifier = Modifier.size(36.dp)
+                color = accent.copy(alpha = 0.12f),
+                modifier = Modifier.size(34.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -1169,8 +1167,7 @@ private fun MiniMetricTile(
 ) {
     Surface(
         shape = MaterialTheme.shapes.small,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f),
         modifier = modifier
     ) {
         Column(

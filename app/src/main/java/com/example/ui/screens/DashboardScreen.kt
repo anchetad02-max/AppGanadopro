@@ -5,7 +5,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,16 +23,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.MonitorWeight
-import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material3.Button
@@ -133,9 +128,9 @@ fun DashboardScreen(
     syncedCalendarKeys: Set<String> = emptySet(),
     isCalendarConnected: Boolean = false,
     onQuickAddAnimal: () -> Unit,
-    onQuickAddVaccination: () -> Unit,
-    onQuickAddWeight: () -> Unit,
-    onQuickAddInsemination: () -> Unit,
+    onQuickAddVaccination: () -> Unit = {},
+    onQuickAddWeight: () -> Unit = {},
+    onQuickAddInsemination: () -> Unit = {},
     onNavigateToInventory: () -> Unit,
     onNavigateToPregnancy: () -> Unit,
     onNavigateToCalving: () -> Unit,
@@ -168,24 +163,24 @@ fun DashboardScreen(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        // Atmospheric Ranch Hero Header
+        // Minimalist Ranch Hero Header
         item {
             val greetingName = ownerName.trim().ifBlank { rancherName }
             val cleanFarm = farmName.trim()
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.extraLarge,
+                shape = MaterialTheme.shapes.large,
                 color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f))
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             ) {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     Image(
                         painter = painterResource(id = R.drawable.img_ranch_hero_1796293614377),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        alpha = 0.24f,
+                        alpha = 0.16f,
                         modifier = Modifier.matchParentSize()
                     )
                     Box(
@@ -194,9 +189,9 @@ fun DashboardScreen(
                             .background(
                                 Brush.linearGradient(
                                     colors = listOf(
-                                        Color(0xF00A0E14),
-                                        Color(0xD80E1822),
-                                        Color(0xCC0D231C)
+                                        Color(0xF50A0E14),
+                                        Color(0xE00E1822),
+                                        Color(0xD40D231C)
                                     )
                                 )
                             )
@@ -204,93 +199,45 @@ fun DashboardScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                            .padding(horizontal = 20.dp, vertical = 20.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-                            ) {
-                                Text(
-                                    text = if (cleanFarm.isNotBlank()) {
-                                        cleanFarm.uppercase(Locale.getDefault())
-                                    } else {
-                                        "PANEL DE HATO"
-                                    },
-                                    style = MonoCodeStyle,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
-                                )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(999.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.9f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                            ) {
-                                Text(
-                                    text = "${kpis.totalAnimals} CABEZAS",
-                                    style = MonoCodeStyle,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
+                            Text(
+                                text = if (cleanFarm.isNotBlank()) {
+                                    cleanFarm.uppercase(Locale.getDefault())
+                                } else {
+                                    "PANEL DE HATO"
+                                },
+                                style = MonoCodeStyle,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${kpis.totalAnimals} CABEZAS",
+                                style = MonoCodeStyle,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "Hola, $greetingName",
-                                style = MaterialTheme.typography.displaySmall,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "Control sanitario, curva de peso y ciclo reproductivo en tiempo real",
+                                text = "Resumen del hato en tiempo real",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        // Compact Quick Actions Docked Inside Hero
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            QuickActionChipTile(
-                                label = "Animal",
-                                icon = Icons.Default.Pets,
-                                accent = StatusHealthy,
-                                onClick = onQuickAddAnimal,
-                                testTag = "quick_add_animal"
-                            )
-                            QuickActionChipTile(
-                                label = "Vacuna",
-                                icon = Icons.Default.Vaccines,
-                                accent = SlateCyan,
-                                onClick = onQuickAddVaccination,
-                                testTag = "quick_add_vaccination"
-                            )
-                            QuickActionChipTile(
-                                label = "Pesaje",
-                                icon = Icons.Default.MonitorWeight,
-                                accent = RanchGold,
-                                onClick = onQuickAddWeight,
-                                testTag = "quick_add_weight"
-                            )
-                            QuickActionChipTile(
-                                label = "Servicio",
-                                icon = Icons.Default.Science,
-                                accent = StatusPregnancy,
-                                onClick = onQuickAddInsemination,
-                                testTag = "quick_add_insemination"
                             )
                         }
                     }
@@ -478,7 +425,7 @@ fun DashboardScreen(
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceContainerLowest,
                     shape = MaterialTheme.shapes.large,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                 ) {
                     Column(
                         modifier = Modifier
@@ -610,7 +557,7 @@ private fun HerdTelemetryCockpit(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Section header bar
@@ -817,7 +764,7 @@ private fun StrawInventorySummaryCard(
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
         shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.large)
@@ -994,51 +941,6 @@ private fun StrawInventorySummaryCard(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun QuickActionChipTile(
-    label: String,
-    icon: ImageVector,
-    accent: Color,
-    onClick: () -> Unit,
-    testTag: String
-) {
-    Surface(
-        onClick = onClick,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.42f)),
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(14.dp)
-            )
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(17.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                softWrap = false
-            )
         }
     }
 }
