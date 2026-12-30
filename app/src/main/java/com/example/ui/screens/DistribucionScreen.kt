@@ -102,14 +102,10 @@ fun DistribucionScreen(
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var detailLotId by rememberSaveable { mutableStateOf<String?>(null) }
-    var deleteLotId by rememberSaveable { mutableStateOf<String?>(null) }
 
     val lotsList = (lotsState as? UiState.Success)?.data.orEmpty()
     val detailLot = remember(detailLotId, lotsList) {
         detailLotId?.let { id -> lotsList.firstOrNull { it.id == id } }
-    }
-    val deleteTargetLot = remember(deleteLotId, lotsList) {
-        deleteLotId?.let { id -> lotsList.firstOrNull { it.id == id } }
     }
 
     val animalsById = remember(animals) { animals.associateBy { it.id } }
@@ -241,7 +237,7 @@ fun DistribucionScreen(
                                         assignedAnimals = assigned,
                                         onOpenDetail = { detailLotId = lot.id },
                                         onEdit = { onEditLot(lot) },
-                                        onDelete = { deleteLotId = lot.id }
+                                        onDelete = { onDeleteLot(lot.id) }
                                     )
                                 }
                             }
@@ -356,45 +352,7 @@ fun DistribucionScreen(
             onDelete = {
                 val id = detailLot.id
                 detailLotId = null
-                deleteLotId = id
-            }
-        )
-    }
-
-    if (deleteTargetLot != null) {
-        AlertDialog(
-            onDismissRequest = { if (!isSaving) deleteLotId = null },
-            title = { Text("Eliminar lote") },
-            text = {
-                Text(
-                    "¿Deseas eliminar el lote \"${deleteTargetLot.nombre}\"? Los animales no serán eliminados del inventario.",
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val id = deleteTargetLot.id
-                        deleteLotId = null
-                        onDeleteLot(id)
-                    },
-                    enabled = !isSaving,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError
-                    ),
-                    modifier = Modifier.testTag("confirm_delete_lot_button")
-                ) {
-                    Text("Eliminar")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { deleteLotId = null },
-                    enabled = !isSaving
-                ) {
-                    Text("Cancelar")
-                }
+                onDeleteLot(id)
             }
         )
     }

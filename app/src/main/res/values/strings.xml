@@ -8,6 +8,7 @@
     <string name="nav_sanidad">Sanidad</string>
     <string name="nav_reproduccion">Reproducción</string>
     <string name="nav_distribucion">Distribución</string>
+    <string name="nav_banco_semen">Banco de Semen</string>
     <string name="error_generic">Ocurrió un error inesperado. Intenta nuevamente.</string>
     <string name="calendar_title">Agenda y Google Calendar</string>
     <string name="calendar_sync_action">Sincronizar Calendar</string>

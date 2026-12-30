@@ -73,15 +73,22 @@ import com.example.model.CalvingRecord
 import com.example.model.CalvingStatus
 import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
+import com.example.model.LotRecord
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
+import com.example.model.SprayBathRecord
 import com.example.model.StrawBreedSummary
 import com.example.model.StrawRegistryEntry
 import com.example.model.VaccinationRecord
+import com.example.model.WeightRecord
 import com.example.model.buildStrawBreedSummaries
 import com.example.model.formatAnimalLabel
 import com.example.model.resolvePregnancyGestationMonths
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.HerdCompositionInfographicCard
+import com.example.ui.components.ReproductionInfographicCard
+import com.example.ui.components.SanityAndLotsInfographicRow
+import com.example.ui.components.WeightTrendInfographicCard
 import com.example.ui.components.addDaysIso
 import com.example.ui.components.daysUntilIso
 import com.example.ui.components.formatDisplayDate
@@ -118,6 +125,9 @@ fun DashboardScreen(
     inseminationsState: UiState<List<InseminationRecord>>,
     pregnanciesState: UiState<List<PregnancyRecord>>,
     calvingsState: UiState<List<CalvingRecord>>,
+    weights: List<WeightRecord> = emptyList(),
+    sprayBaths: List<SprayBathRecord> = emptyList(),
+    lots: List<LotRecord> = emptyList(),
     strawRegistry: List<StrawRegistryEntry> = emptyList(),
     herdAgendaCount: Int = 0,
     syncedCalendarKeys: Set<String> = emptySet(),
@@ -130,6 +140,9 @@ fun DashboardScreen(
     onNavigateToPregnancy: () -> Unit,
     onNavigateToCalving: () -> Unit,
     onNavigateToVaccinations: () -> Unit,
+    onNavigateToWeights: () -> Unit = {},
+    onNavigateToServices: () -> Unit = {},
+    onNavigateToDistribution: () -> Unit = {},
     onNavigateToStraws: () -> Unit = {},
     onOpenCalendarAgenda: () -> Unit = {}
 ) {
@@ -411,12 +424,48 @@ fun DashboardScreen(
                 }
             }
 
-            // Segmented Herd Composition Ribbon
+            // Herd Composition Infographic (Sex ratio + Category vertical bars)
             item {
-                HerdCompositionStrip(animals = animals, onOpenInventory = onNavigateToInventory)
+                HerdCompositionInfographicCard(
+                    animals = animals,
+                    onOpenInventory = onNavigateToInventory
+                )
             }
 
-            // Straw Inventory Summary by Breed
+            // Sanity & Lots Radial Semi-Arc Gauges
+            item {
+                SanityAndLotsInfographicRow(
+                    animals = animals,
+                    vaccinations = vaccinations,
+                    sprayBaths = sprayBaths,
+                    lots = lots,
+                    onOpenVaccinations = onNavigateToVaccinations,
+                    onOpenDistribution = onNavigateToDistribution
+                )
+            }
+
+            // Reproduction Donut & Funnel Infographic
+            item {
+                ReproductionInfographicCard(
+                    inseminations = inseminations,
+                    pregnancies = pregnancies,
+                    calvings = calvings,
+                    onOpenServices = onNavigateToServices,
+                    onOpenPregnancy = onNavigateToPregnancy,
+                    onOpenCalving = onNavigateToCalving
+                )
+            }
+
+            // Weight Trend Area / Line Chart Infographic
+            item {
+                WeightTrendInfographicCard(
+                    animals = animals,
+                    weights = weights,
+                    onOpenWeight = onNavigateToWeights
+                )
+            }
+
+            // Straw Inventory Summary by Breed (with visual stock vs usage bars)
             item {
                 StrawInventorySummaryCard(
                     entries = strawRegistry,
@@ -499,6 +548,7 @@ fun DashboardScreen(
                                     title = formatAnimalLabel(preg.vacaArete, preg.vacaNombre),
                                     tagText = "${gestMonths}m",
                                     subtitle = "Parto est.: ${formatDisplayDate(preg.fechaProbableParto)} • $daysLabel",
+                                    progress = (gestMonths.toFloat() / 9f).coerceIn(0.05f, 1f),
                                     isSynced = "preg_${preg.id}" in syncedCalendarKeys,
                                     onClick = onNavigateToPregnancy
                                 )
@@ -747,117 +797,6 @@ private fun TelemetryReadoutRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun HerdCompositionStrip(
-    animals: List<Animal>,
-    onOpenInventory: () -> Unit
-) {
-    val categoryColors = listOf(
-        AnimalCategory.VACA to StatusPregnancy,
-        AnimalCategory.NOVILLA to SlateCyan,
-        AnimalCategory.TORO to RanchGold,
-        AnimalCategory.TERNERO to StatusHealthy,
-        AnimalCategory.ENGORDE to AzureBlue
-    )
-    val total = animals.size.coerceAtLeast(1)
-
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .clickable(onClick = onOpenInventory)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Distribución del hato",
-                    style = MaterialTheme.typography.titleLarge
-                )
-                Text(
-                    text = "${animals.size} TOTAL",
-                    style = MonoCodeStyle,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            // Segmented proportional bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                val nonEmpty = categoryColors.mapNotNull { (cat, color) ->
-                    val count = animals.count { it.categoria == cat.name }
-                    if (count > 0) Triple(cat, count, color) else null
-                }
-                nonEmpty.forEach { (_, count, color) ->
-                    Box(
-                        modifier = Modifier
-                            .weight((count.toFloat() / total.toFloat()).coerceAtLeast(0.03f))
-                            .fillMaxHeight()
-                            .background(color)
-                    )
-                }
-            }
-
-            // Compact Mono Legend Chips
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                categoryColors.forEach { (cat, color) ->
-                    val count = animals.count { it.categoria == cat.name }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                            )
-                            Text(
-                                text = cat.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "$count",
-                                style = MonoCodeStyle,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
 private fun StrawInventorySummaryCard(
     entries: List<StrawRegistryEntry>,
     onOpenStraws: () -> Unit
@@ -909,7 +848,7 @@ private fun StrawInventorySummaryCard(
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         Text(
-                            text = "Pajuelas por raza",
+                            text = "Banco de Semen",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -934,7 +873,7 @@ private fun StrawInventorySummaryCard(
 
             if (breedSummaries.isEmpty()) {
                 Text(
-                    text = "Añade pajuelas con código, nombre, raza y cantidad en Servicio para ver el resumen aquí.",
+                    text = "Añade pajuelas con código, nombre, raza, cantidad y fecha en Banco de Semen para ver el resumen aquí.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -962,50 +901,96 @@ private fun StrawInventorySummaryCard(
                     }
                 }
 
-                FlowRow(
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    breedSummaries.forEachIndexed { index, summary ->
+                    val maxTotal = breedSummaries.maxOfOrNull { it.totalAvailable + it.totalUsed }?.coerceAtLeast(1) ?: 1
+                    breedSummaries.take(5).forEachIndexed { index, summary ->
                         val color = palette[index % palette.size]
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        val combined = summary.totalAvailable + summary.totalUsed
+                        val barFraction = (combined.toFloat() / maxTotal.toFloat()).coerceIn(0.08f, 1f)
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(if (summary.totalAvailable > 0) color else MaterialTheme.colorScheme.onSurfaceVariant)
-                                )
-                                Text(
-                                    text = summary.raza,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${summary.totalAvailable}",
-                                    style = MonoCodeStyle,
-                                    color = if (summary.totalAvailable > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (summary.totalUsed > 0) {
-                                    Text(
-                                        text = "(${summary.totalUsed} us.)",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = StatusWarning
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(color)
                                     )
+                                    Text(
+                                        text = summary.raza,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = buildString {
+                                        append("${summary.totalAvailable} disp.")
+                                        if (summary.totalUsed > 0) append(" • ${summary.totalUsed} us.")
+                                    },
+                                    style = MonoCodeStyle,
+                                    color = if (summary.totalAvailable > 0) color else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            ) {
+                                if (combined > 0) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth(barFraction)
+                                            .fillMaxHeight(),
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        if (summary.totalAvailable > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(summary.totalAvailable.toFloat())
+                                                    .fillMaxHeight()
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(color)
+                                            )
+                                        }
+                                        if (summary.totalUsed > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(summary.totalUsed.toFloat())
+                                                    .fillMaxHeight()
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(StatusWarning.copy(alpha = 0.72f))
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
+                    }
+                    if (breedSummaries.size > 5) {
+                        Text(
+                            text = "+${breedSummaries.size - 5} raza(s) más en Banco de Semen",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
@@ -1067,6 +1052,7 @@ private fun AgendaRow(
     title: String,
     tagText: String? = null,
     subtitle: String,
+    progress: Float? = null,
     isSynced: Boolean = false,
     onClick: () -> Unit
 ) {
@@ -1092,7 +1078,7 @@ private fun AgendaRow(
             }
         }
         Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1126,6 +1112,23 @@ private fun AgendaRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            if (progress != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceIn(0.05f, 1f))
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(tint)
+                    )
+                }
+            }
         }
         if (isSynced) {
             Spacer(modifier = Modifier.width(6.dp))

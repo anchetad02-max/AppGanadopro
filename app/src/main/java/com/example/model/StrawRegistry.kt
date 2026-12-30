@@ -8,7 +8,8 @@ data class StrawCatalogItem(
     val raza: String = "",
     val toroRaza: String = "",
     val toroPureza: String = "",
-    val cantidad: Int = 0
+    val cantidad: Int = 0,
+    val fechaRegistro: String = ""
 )
 
 data class StrawRegistryEntry(
@@ -18,6 +19,7 @@ data class StrawRegistryEntry(
     val toroRaza: String = "",
     val toroPureza: String = "",
     val cantidadDisponible: Int = 0,
+    val fechaRegistro: String = "",
     val usageCount: Int = 0,
     val lastUsedDate: String = "",
     val servedCowLabels: List<String> = emptyList(),
@@ -75,7 +77,8 @@ fun buildStrawRegistry(
                 raza = cleanBreed,
                 toroRaza = cleanLegacy,
                 toroPureza = item.toroPureza.trim().take(50),
-                cantidad = item.cantidad.coerceAtLeast(0)
+                cantidad = item.cantidad.coerceAtLeast(0),
+                fechaRegistro = item.fechaRegistro.trim().take(20)
             )
         }
     }
@@ -105,6 +108,7 @@ fun buildStrawRegistry(
             toroRaza = resolvedBull,
             toroPureza = resolvedPurity,
             cantidadDisponible = catalogItem?.cantidad?.coerceAtLeast(0) ?: 0,
+            fechaRegistro = catalogItem?.fechaRegistro.orEmpty().trim().ifBlank { sortedByDate.last().fechaInseminacion.trim() },
             usageCount = records.size,
             lastUsedDate = latest.fechaInseminacion.trim(),
             servedCowLabels = cows,
@@ -124,6 +128,7 @@ fun buildStrawRegistry(
                 toroRaza = item.toroRaza,
                 toroPureza = item.toroPureza,
                 cantidadDisponible = item.cantidad.coerceAtLeast(0),
+                fechaRegistro = item.fechaRegistro.trim(),
                 usageCount = 0,
                 lastUsedDate = "",
                 servedCowLabels = emptyList(),
@@ -178,6 +183,7 @@ fun filterStrawRegistry(
             entry.nombre.lowercase(Locale.getDefault()).contains(clean) ||
             entry.raza.lowercase(Locale.getDefault()).contains(clean) ||
             entry.toroRaza.lowercase(Locale.getDefault()).contains(clean) ||
+            entry.fechaRegistro.lowercase(Locale.getDefault()).contains(clean) ||
             resolveBullPurityDisplay(entry.toroPureza).lowercase(Locale.getDefault()).contains(clean)
     }
 }

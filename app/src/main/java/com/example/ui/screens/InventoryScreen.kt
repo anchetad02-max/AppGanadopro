@@ -834,7 +834,6 @@ private fun AnimalDetailSheet(
     onAddSprayBath: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -875,7 +874,7 @@ private fun AnimalDetailSheet(
                         Icon(Icons.Default.Edit, contentDescription = "Editar animal")
                     }
                     IconButton(
-                        onClick = { showDeleteConfirm = true },
+                        onClick = onDelete,
                         enabled = !isSaving,
                         modifier = Modifier.testTag("delete_animal_button")
                     ) {
@@ -1027,36 +1026,6 @@ private fun AnimalDetailSheet(
                 onSelectRelatedAnimal = onSelectRelatedAnimal
             )
         }
-    }
-
-    if (showDeleteConfirm) {
-        val animalLabel = formatAnimalLabel(animal.arete, animal.nombre)
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Eliminar $animalLabel") },
-            text = {
-                Text(
-                    text = "Se eliminará a $animalLabel del inventario. Esta acción no se puede deshacer.",
-                    modifier = Modifier.verticalScroll(rememberScrollState())
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showDeleteConfirm = false
-                        onDelete()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) {
-                    Text("Eliminar")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancelar")
-                }
-            }
-        )
     }
 }
 

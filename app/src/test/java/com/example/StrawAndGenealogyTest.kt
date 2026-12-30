@@ -317,4 +317,80 @@ class StrawAndGenealogyTest {
         assertEquals("", legacyAnimal.madreRaza)
         assertEquals("", legacyAnimal.padreRaza)
     }
+
+    @Test
+    fun strawFechaRegistroPersistsPreservesFallsBackAndFilters() {
+        StrawCatalogStore.addOrUpdate(
+            context,
+            StrawCatalogItem(
+                codigo = "BS-01",
+                nombre = "Sultán",
+                raza = "Brahman Rojo",
+                cantidad = 4,
+                fechaRegistro = "2026-11-20"
+            ),
+            addToExistingQuantity = true
+        )
+        // Updating with blank fechaRegistro preserves the existing registration date
+        StrawCatalogStore.addOrUpdate(
+            context,
+            StrawCatalogItem(
+                codigo = "bs-01",
+                cantidad = 2,
+                fechaRegistro = ""
+            ),
+            addToExistingQuantity = true
+        )
+        val stored = StrawCatalogStore.readAll(context).single()
+        assertEquals("2026-11-20", stored.fechaRegistro)
+        assertEquals(6, stored.cantidad)
+
+        // Updating with a new date overwrites it
+        val updated = StrawCatalogStore.addOrUpdate(
+            context,
+            StrawCatalogItem(
+                codigo = "BS-01",
+                nombre = "Sultán",
+                raza = "Brahman Rojo",
+                cantidad = 5,
+                fechaRegistro = "2026-12-01"
+            ),
+            addToExistingQuantity = false
+        ).single()
+        assertEquals("2026-12-01", updated.fechaRegistro)
+
+        // Used straw without catalog date falls back to last insemination date
+        val inseminations = listOf(
+            InseminationRecord(
+                id = "i1",
+                codigoPajilla = "BS-02",
+                toroRaza = "Nelore",
+                fechaInseminacion = "2026-09-14"
+            )
+        )
+        val registry = buildStrawRegistry(inseminations, listOf(updated))
+        val bs01 = registry.first { it.codigo == "BS-01" }
+        val bs02 = registry.first { it.codigo == "BS-02" }
+        assertEquals("2026-12-01", bs01.fechaRegistro)
+        assertEquals("2026-09-14", bs02.fechaRegistro)
+
+        // Search filter matches fechaRegistro
+        val byDate = filterStrawRegistry(registry, "2026-09-14")
+        assertEquals(1, byDate.size)
+        assertEquals("BS-02", byDate.first().codigo)
+
+        // Legacy JSON without fechaRegistro defaults to ""
+        context.getSharedPreferences("ganadopro_straw_catalog", Context.MODE_PRIVATE)
+            .edit()
+            .putString(
+                "items_json",
+                """[{"codigo":"OLD-2","nombre":"Viejo","raza":"Gyr","cantidad":3}]"""
+            )
+            .commit()
+        val legacy = StrawCatalogStore.readAll(context).single()
+        assertEquals("OLD-2", legacy.codigo)
+        assertEquals("", legacy.fechaRegistro)
+        assertEquals(3, legacy.cantidad)
+    }
 }
+

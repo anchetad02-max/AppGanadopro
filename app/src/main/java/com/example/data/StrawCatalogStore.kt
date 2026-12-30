@@ -28,6 +28,7 @@ object StrawCatalogStore {
                         val raza = obj.optString("raza", "").trim().take(60)
                         val legacyBull = obj.optString("toroRaza", "").trim().take(80)
                         val cantidad = obj.optInt("cantidad", 0).coerceAtLeast(0)
+                        val fechaRegistro = obj.optString("fechaRegistro", "").trim().take(20)
                         add(
                             StrawCatalogItem(
                                 codigo = code,
@@ -35,7 +36,8 @@ object StrawCatalogStore {
                                 raza = raza,
                                 toroRaza = legacyBull,
                                 toroPureza = obj.optString("toroPureza", "").trim().take(50),
-                                cantidad = cantidad
+                                cantidad = cantidad,
+                                fechaRegistro = fechaRegistro
                             )
                         )
                     }
@@ -61,6 +63,7 @@ object StrawCatalogStore {
         }
         val cleanPurity = item.toroPureza.trim().take(50)
         val cleanQty = item.cantidad.coerceAtLeast(0)
+        val cleanDate = item.fechaRegistro.trim().take(20)
 
         if (index >= 0) {
             val prev = existing[index]
@@ -74,13 +77,15 @@ object StrawCatalogStore {
             } else {
                 cleanQty
             }
+            val mergedDate = cleanDate.ifBlank { prev.fechaRegistro }
             existing[index] = StrawCatalogItem(
                 codigo = cleanCode,
                 nombre = mergedName,
                 raza = mergedBreed,
                 toroRaza = mergedLegacy,
                 toroPureza = cleanPurity.ifBlank { prev.toroPureza },
-                cantidad = mergedQty
+                cantidad = mergedQty,
+                fechaRegistro = mergedDate
             )
         } else {
             existing.add(
@@ -90,7 +95,8 @@ object StrawCatalogStore {
                     raza = cleanBreed,
                     toroRaza = cleanLegacy,
                     toroPureza = cleanPurity,
-                    cantidad = cleanQty
+                    cantidad = cleanQty,
+                    fechaRegistro = cleanDate
                 )
             )
         }
@@ -158,6 +164,7 @@ object StrawCatalogStore {
                     put("toroRaza", item.toroRaza)
                     put("toroPureza", item.toroPureza)
                     put("cantidad", item.cantidad.coerceAtLeast(0))
+                    put("fechaRegistro", item.fechaRegistro)
                 }
             )
         }
