@@ -7,6 +7,7 @@ import com.example.model.CalvingType
 import com.example.model.CalfSex
 import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
+import com.example.model.LotRecord
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.SprayBathRecord
@@ -22,6 +23,7 @@ interface LivestockDataSource {
     fun observeInseminations(): Flow<List<InseminationRecord>>
     fun observePregnancies(): Flow<List<PregnancyRecord>>
     fun observeCalvings(): Flow<List<CalvingRecord>>
+    fun observeLots(): Flow<List<LotRecord>>
 
     suspend fun saveAnimal(animal: Animal): Result<String>
     suspend fun deleteAnimal(animalId: String): Result<Unit>
@@ -73,6 +75,9 @@ interface LivestockDataSource {
     ): Result<Unit>
     suspend fun deleteCalving(calvingId: String): Result<Unit>
 
+    suspend fun saveLot(lot: LotRecord): Result<String>
+    suspend fun deleteLot(lotId: String): Result<Unit>
+
     suspend fun importBackupRecords(
         animals: List<Animal>,
         vaccinations: List<VaccinationRecord>,
@@ -80,6 +85,7 @@ interface LivestockDataSource {
         inseminations: List<InseminationRecord>,
         pregnancies: List<PregnancyRecord>,
         calvings: List<CalvingRecord>,
-        sprayBaths: List<SprayBathRecord> = emptyList()
+        sprayBaths: List<SprayBathRecord> = emptyList(),
+        lots: List<LotRecord> = emptyList()
     ): Result<Int>
 }

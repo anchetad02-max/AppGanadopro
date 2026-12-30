@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,8 +111,7 @@ fun SanidadPesoScreen(
     onDeleteWeight: (String) -> Unit,
     onDeleteSprayBath: (String) -> Unit
 ) {
-    var selectedSubTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab) }
-    var selectedPesajeAnimalId by remember { mutableStateOf<String?>(null) }
+    var selectedPesajeAnimalId by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCategory by remember { mutableStateOf<AnimalCategory?>(null) }
     var selectedClassification by remember { mutableStateOf<EngordeClassification?>(null) }
     var pesajeSearchQuery by remember { mutableStateOf("") }
@@ -124,14 +124,14 @@ fun SanidadPesoScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
-                    when (selectedSubTab) {
+                    when (initialSubTab) {
                         0 -> onOpenAddVaccination()
                         1 -> if (animals.isNotEmpty()) onOpenAddWeight() else onOpenAddEngordeAnimal()
                         else -> onOpenAddSprayBath()
                     }
                 },
                 modifier = Modifier.testTag(
-                    when (selectedSubTab) {
+                    when (initialSubTab) {
                         0 -> "fab_add_vaccination"
                         1 -> "fab_add_weight"
                         else -> "fab_add_spray_bath"
@@ -142,7 +142,7 @@ fun SanidadPesoScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
-                    contentDescription = when (selectedSubTab) {
+                    contentDescription = when (initialSubTab) {
                         0 -> "Registrar vacuna"
                         1 -> "Registrar pesaje"
                         else -> "Registrar baño de aspersión"
@@ -157,19 +157,9 @@ fun SanidadPesoScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 14.dp)
         ) {
-            Spacer(modifier = Modifier.height(6.dp))
-            CompactSubTabBar(
-                options = listOf(
-                    SubTabOption("Vacunación", Icons.Default.Vaccines),
-                    SubTabOption("Pesaje", Icons.Default.MonitorWeight),
-                    SubTabOption("Aspersión", Icons.Default.WaterDrop)
-                ),
-                selectedIndex = selectedSubTab,
-                onSelect = { selectedSubTab = it }
-            )
             Spacer(modifier = Modifier.height(8.dp))
 
-            when (selectedSubTab) {
+            when (initialSubTab) {
                 0 -> VaccinationsContent(
                     vaccinationsState = vaccinationsState,
                     displayMode = displayMode,

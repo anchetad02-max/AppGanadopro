@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,7 +29,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material3.AlertDialog
@@ -37,6 +42,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
@@ -45,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -57,10 +66,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -83,10 +94,14 @@ import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.ServiceType
+import com.example.model.StrawCatalogItem
+import com.example.model.StrawRegistryEntry
 import com.example.model.calculateGestationFromDates
 import com.example.model.daysBetweenIsoUtc
+import com.example.model.filterStrawRegistry
 import com.example.model.formatAnimalLabel
 import com.example.model.formatGestationSummaryText
+import com.example.model.normalizeStrawCode
 import com.example.model.resolveBullDisplayWithPurity
 import com.example.model.resolveBullPurityDisplay
 import com.example.model.resolvePregnancyGestationMonths
@@ -97,7 +112,7 @@ import com.example.ui.components.AnimalPickerField
 import com.example.ui.components.AnimalSelectionField
 import com.example.ui.components.CalvingStatusBadge
 import com.example.ui.components.CompactFilterPill
-import com.example.ui.components.CompactSubTabBar
+import com.example.ui.components.CompactSearchField
 import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EnumChipsRow
@@ -107,7 +122,6 @@ import com.example.ui.components.PregnancyStatusBadge
 import androidx.compose.material.icons.filled.Edit
 import com.example.ui.components.RecordDisplayModeToggle
 import com.example.ui.components.StatusBadge
-import com.example.ui.components.SubTabOption
 import com.example.ui.components.addDaysIso
 import com.example.ui.components.daysUntilIso
 import com.example.ui.components.formatDisplayDate
@@ -134,10 +148,14 @@ fun ReproduccionScreen(
     inseminationsState: UiState<List<InseminationRecord>>,
     pregnanciesState: UiState<List<PregnancyRecord>>,
     calvingsState: UiState<List<CalvingRecord>>,
+    strawRegistry: List<StrawRegistryEntry> = emptyList(),
     displayMode: RecordDisplayMode,
     isSaving: Boolean,
     onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onOpenAddInsemination: (Animal?) -> Unit,
+    onOpenAddInseminationWithStraw: (StrawRegistryEntry) -> Unit = { onOpenAddInsemination(null) },
+    onAddStrawCatalogItem: (StrawCatalogItem) -> Unit = {},
+    onRemoveStrawCatalogItem: (String) -> Unit = {},
     onOpenAddPregnancy: () -> Unit,
     onOpenAddCalving: (Animal?, PregnancyRecord?) -> Unit,
     onConfirmInseminationOutcome: (InseminationRecord, InseminationResult, String, String, Long) -> Unit,
@@ -147,7 +165,6 @@ fun ReproduccionScreen(
     onDeletePregnancy: (String) -> Unit,
     onDeleteCalving: (String) -> Unit
 ) {
-    var selectedSubTab by remember(initialSubTab) { mutableIntStateOf(initialSubTab) }
     val females = remember(animals) { animals.filter { it.sexo == AnimalSex.HEMBRA.name } }
 
     Scaffold(
@@ -155,7 +172,7 @@ fun ReproduccionScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
-                    when (selectedSubTab) {
+                    when (initialSubTab) {
                         0 -> onOpenAddInsemination(null)
                         1 -> onOpenAddPregnancy()
                         else -> onOpenAddCalving(null, null)
@@ -175,27 +192,21 @@ fun ReproduccionScreen(
                 .padding(innerPadding)
                 .padding(horizontal = 14.dp)
         ) {
-            Spacer(modifier = Modifier.height(6.dp))
-            CompactSubTabBar(
-                options = listOf(
-                    SubTabOption("Insem.", icon = Icons.Default.Science),
-                    SubTabOption("Preñez", iconPainter = painterResource(R.drawable.ic_cow_pregnant)),
-                    SubTabOption("Partos", iconPainter = painterResource(R.drawable.ic_cow_calving))
-                ),
-                selectedIndex = selectedSubTab,
-                onSelect = { selectedSubTab = it }
-            )
             Spacer(modifier = Modifier.height(8.dp))
 
-            when (selectedSubTab) {
+            when (initialSubTab) {
                 0 -> InseminationsTab(
                     state = inseminationsState,
                     females = females,
+                    strawRegistry = strawRegistry,
                     displayMode = displayMode,
                     isSaving = isSaving,
                     onDisplayModeChange = onDisplayModeChange,
                     onAdd = { onOpenAddInsemination(null) },
                     onReinseminate = { cow -> onOpenAddInsemination(cow) },
+                    onUseStraw = onOpenAddInseminationWithStraw,
+                    onAddStraw = onAddStrawCatalogItem,
+                    onRemoveStraw = onRemoveStrawCatalogItem,
                     onConfirmOutcome = onConfirmInseminationOutcome,
                     onDelete = onDeleteInsemination
                 )
@@ -233,16 +244,21 @@ fun ReproduccionScreen(
 private fun InseminationsTab(
     state: UiState<List<InseminationRecord>>,
     females: List<Animal>,
+    strawRegistry: List<StrawRegistryEntry>,
     displayMode: RecordDisplayMode,
     isSaving: Boolean,
     onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onAdd: () -> Unit,
     onReinseminate: (Animal) -> Unit,
+    onUseStraw: (StrawRegistryEntry) -> Unit,
+    onAddStraw: (StrawCatalogItem) -> Unit,
+    onRemoveStraw: (String) -> Unit,
     onConfirmOutcome: (InseminationRecord, InseminationResult, String, String, Long) -> Unit,
     onDelete: (String) -> Unit
 ) {
     var confirmDialogTarget by remember { mutableStateOf<InseminationRecord?>(null) }
     var detailTarget by remember { mutableStateOf<InseminationRecord?>(null) }
+    var showAddStrawDialog by remember { mutableStateOf(false) }
 
     when (state) {
         is UiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -252,12 +268,26 @@ private fun InseminationsTab(
         is UiState.Success -> {
             val list = state.data
             if (list.isEmpty()) {
-                EmptyStateCard(
-                    title = "Sin registros de servicio",
-                    subtitle = "Registra servicios artificiales o de monta natural, pajillas, inseminador y próximo celo.",
-                    actionLabel = "Registrar servicio",
-                    onAction = onAdd
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    StrawRegistryCard(
+                        entries = strawRegistry,
+                        onAddNewStraw = { showAddStrawDialog = true },
+                        onUseStraw = onUseStraw,
+                        onRemoveUnusedStraw = onRemoveStraw
+                    )
+                    EmptyStateCard(
+                        title = "Sin registros de servicio",
+                        subtitle = "Registra servicios artificiales o de monta natural, pajillas, inseminador y próximo celo.",
+                        actionLabel = "Registrar servicio",
+                        onAction = onAdd
+                    )
+                }
             } else {
                 val stats = remember(list) { calculateInseminationStats(list) }
                 val failedByCow = remember(list) {
@@ -271,6 +301,13 @@ private fun InseminationsTab(
                 ) {
                     item {
                         InseminationStatsCard(stats = stats)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        StrawRegistryCard(
+                            entries = strawRegistry,
+                            onAddNewStraw = { showAddStrawDialog = true },
+                            onUseStraw = onUseStraw,
+                            onRemoveUnusedStraw = onRemoveStraw
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                         Row(
                             modifier = Modifier
@@ -683,7 +720,10 @@ private fun InseminationsTab(
                 Text(text = formatAnimalLabel(item.vacaArete, item.vacaNombre))
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     InseminationResultBadge(item.resultado)
                     Text("Fecha de servicio: ${formatDisplayDate(item.fechaInseminacion)}")
                     Text("Raza del toro: ${item.toroRaza.ifBlank { "—" }}")
@@ -851,7 +891,10 @@ private fun InseminationsTab(
             onDismissRequest = { confirmDialogTarget = null },
             title = { Text("Confirmar preñez") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text("${formatAnimalLabel(target.vacaArete, target.vacaNombre)} pasará automáticamente al seguimiento de Vacas en Preñez.")
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -935,6 +978,17 @@ private fun InseminationsTab(
             },
             dismissButton = {
                 TextButton(onClick = { confirmDialogTarget = null }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    if (showAddStrawDialog) {
+        AddStrawDialog(
+            existingStraws = strawRegistry,
+            onDismiss = { showAddStrawDialog = false },
+            onSave = { item ->
+                onAddStraw(item)
+                showAddStrawDialog = false
             }
         )
     }
@@ -1669,6 +1723,9 @@ fun InseminationFormSheet(
     females: List<Animal>,
     bulls: List<Animal> = emptyList(),
     preselectedCows: List<Animal> = emptyList(),
+    existingStraws: List<StrawRegistryEntry> = emptyList(),
+    initialStraw: StrawRegistryEntry? = null,
+    onAddStrawCatalogItem: (StrawCatalogItem) -> Unit = {},
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSaveBatch: (List<InseminationRecord>) -> Unit
@@ -1683,20 +1740,24 @@ fun InseminationFormSheet(
     }
     val initialIds = remember(initialCows) { initialCows.map { it.id }.toSet() }
     val initialDate = remember { todayIsoDate() }
+    val initialStrawCode = initialStraw?.codigo.orEmpty()
+    val initialBull = initialStraw?.toroRaza.orEmpty()
+    val initialPurity = initialStraw?.toroPureza.orEmpty()
+
     var selectedCows by remember(initialCows) { mutableStateOf(initialCows) }
     var fecha by remember { mutableStateOf(initialDate) }
     var tipoServicio by remember { mutableStateOf(ServiceType.ARTIFICIAL) }
-    var toroRaza by remember { mutableStateOf("") }
-    var toroPureza by remember { mutableStateOf("") }
-    var codigoPajilla by remember { mutableStateOf("") }
+    var toroRaza by remember(initialStraw) { mutableStateOf(initialBull) }
+    var toroPureza by remember(initialStraw) { mutableStateOf(initialPurity) }
+    var codigoPajilla by remember(initialStraw) { mutableStateOf(initialStrawCode) }
     var inseminador by remember { mutableStateOf("") }
     var fechaProximoCelo by remember { mutableStateOf(addDaysIso(initialDate, 21)) }
     var notas by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val hasUnsavedChanges = toroRaza.isNotBlank() ||
-        toroPureza.isNotBlank() ||
-        codigoPajilla.isNotBlank() ||
+    val hasUnsavedChanges = toroRaza != initialBull ||
+        toroPureza != initialPurity ||
+        codigoPajilla != initialStrawCode ||
         inseminador.isNotBlank() ||
         notas.isNotBlank() ||
         tipoServicio != ServiceType.ARTIFICIAL ||
@@ -1815,21 +1876,56 @@ fun InseminationFormSheet(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = codigoPajilla,
-                    onValueChange = { if (it.length <= 40) codigoPajilla = it },
-                    label = { Text("Cód. Pajilla") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = inseminador,
-                    onValueChange = { if (it.length <= 60) inseminador = it },
-                    label = { Text("Inseminador") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f)
-                )
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val stackFields = maxWidth < 380.dp
+                val strawField: @Composable (Modifier) -> Unit = { mod ->
+                    StrawPickerField(
+                        value = codigoPajilla,
+                        onValueChange = { if (it.length <= 40) codigoPajilla = it },
+                        existingStraws = existingStraws,
+                        onSelectStraw = { entry ->
+                            codigoPajilla = entry.codigo
+                            if (entry.toroRaza.isNotBlank()) toroRaza = entry.toroRaza
+                            if (entry.toroPureza.isNotBlank()) toroPureza = entry.toroPureza
+                        },
+                        onRegisterNewStraw = { newCode ->
+                            onAddStrawCatalogItem(
+                                StrawCatalogItem(
+                                    codigo = newCode.trim().take(40),
+                                    toroRaza = toroRaza.trim().take(80),
+                                    toroPureza = toroPureza.trim().take(50)
+                                )
+                            )
+                        },
+                        modifier = mod
+                    )
+                }
+                val inseminatorField: @Composable (Modifier) -> Unit = { mod ->
+                    OutlinedTextField(
+                        value = inseminador,
+                        onValueChange = { if (it.length <= 60) inseminador = it },
+                        label = { Text("Inseminador") },
+                        singleLine = true,
+                        modifier = mod
+                    )
+                }
+                if (stackFields) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        strawField(Modifier.fillMaxWidth())
+                        inseminatorField(Modifier.fillMaxWidth())
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        strawField(Modifier.weight(1f))
+                        inseminatorField(Modifier.weight(1f))
+                    }
+                }
             }
 
             val serviceOrigin = if (tipoServicio == ServiceType.MONTA_NATURAL) "la monta natural" else "la inseminación"
@@ -2506,3 +2602,550 @@ private fun formatShortDate(isoDate: String): String {
         if (d != null) outFmt.format(d) else isoDate
     }.getOrDefault(isoDate)
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StrawPickerField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    existingStraws: List<StrawRegistryEntry>,
+    onSelectStraw: (StrawRegistryEntry) -> Unit,
+    onRegisterNewStraw: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val normalizedInput = normalizeStrawCode(value)
+    val alreadyRegistered = normalizedInput.isNotEmpty() &&
+        existingStraws.any { normalizeStrawCode(it.codigo) == normalizedInput }
+    val filtered = remember(existingStraws, value) {
+        filterStrawRegistry(existingStraws, value)
+    }
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = modifier
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = {
+                onValueChange(it)
+                expanded = true
+            },
+            label = { Text("Cód. Pajilla") },
+            placeholder = { Text("Ej. PJ-104") },
+            singleLine = true,
+            supportingText = when {
+                normalizedInput.isNotEmpty() && alreadyRegistered -> {
+                    val match = existingStraws.firstOrNull { normalizeStrawCode(it.codigo) == normalizedInput }
+                    val label = if (match?.isUsed == true) {
+                        "Usada (${match.usageCount}x)"
+                    } else {
+                        "En registro (sin usar)"
+                    }
+                    { Text(label, color = if (match?.isUsed == true) StatusWarning else StatusHealthy) }
+                }
+                normalizedInput.isNotEmpty() -> {
+                    { Text("Nueva pajilla: puedes añadirla desde la lista", color = MaterialTheme.colorScheme.primary) }
+                }
+                else -> null
+            },
+            trailingIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (value.isNotBlank()) {
+                        IconButton(
+                            onClick = {
+                                onValueChange("")
+                                expanded = false
+                            }
+                        ) {
+                            Icon(Icons.Default.Clear, contentDescription = "Limpiar código de pajilla")
+                        }
+                    }
+                    IconButton(onClick = { expanded = !expanded }) {
+                        Icon(Icons.Default.ArrowDropDown, contentDescription = "Ver lista de pajuelas")
+                    }
+                }
+            },
+            modifier = Modifier
+                .menuAnchor(MenuAnchorType.PrimaryEditable, enabled = true)
+                .fillMaxWidth()
+                .testTag("insemination_straw_input")
+        )
+
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false }
+        ) {
+            if (normalizedInput.isNotEmpty() && !alreadyRegistered) {
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "Añadir pajuela \"${value.trim()}\" al registro",
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    onClick = {
+                        onRegisterNewStraw(value)
+                        expanded = false
+                    },
+                    modifier = Modifier.testTag("straw_dropdown_add_new")
+                )
+                if (filtered.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+            }
+
+            if (filtered.isEmpty() && (normalizedInput.isEmpty() || alreadyRegistered)) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "Sin pajuelas registradas aún. Escribe un código para añadirla.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    onClick = { expanded = false },
+                    enabled = false
+                )
+            } else {
+                val usedFiltered = filtered.filter { it.isUsed }
+                val unusedFiltered = filtered.filterNot { it.isUsed }
+                if (usedFiltered.isNotEmpty()) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "PAJUELAS USADAS (${usedFiltered.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        onClick = {},
+                        enabled = false
+                    )
+                    usedFiltered.take(20).forEach { entry ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = "${entry.codigo} • Usada ${entry.usageCount}x",
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    val sub = buildList {
+                                        val bullDisp = resolveBullDisplayWithPurity(entry.toroRaza, entry.toroPureza)
+                                        if (bullDisp.isNotBlank()) add(bullDisp)
+                                        if (entry.lastUsedDate.isNotBlank()) add(formatShortDate(entry.lastUsedDate))
+                                    }.joinToString(" • ")
+                                    if (sub.isNotBlank()) {
+                                        Text(
+                                            text = sub,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            },
+                            onClick = {
+                                onSelectStraw(entry)
+                                expanded = false
+                            }
+                        )
+                    }
+                }
+                if (unusedFiltered.isNotEmpty()) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "DISPONIBLES SIN USAR (${unusedFiltered.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusHealthy
+                            )
+                        },
+                        onClick = {},
+                        enabled = false
+                    )
+                    unusedFiltered.take(20).forEach { entry ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(
+                                        text = "${entry.codigo} • Sin usar",
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    val bullDisp = resolveBullDisplayWithPurity(entry.toroRaza, entry.toroPureza)
+                                    if (bullDisp.isNotBlank()) {
+                                        Text(
+                                            text = bullDisp,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            },
+                            onClick = {
+                                onSelectStraw(entry)
+                                expanded = false
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StrawRegistryCard(
+    entries: List<StrawRegistryEntry>,
+    onAddNewStraw: () -> Unit,
+    onUseStraw: (StrawRegistryEntry) -> Unit,
+    onRemoveUnusedStraw: (String) -> Unit
+) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    val usedCount = remember(entries) { entries.count { it.isUsed } }
+    val unusedCount = remember(entries) { entries.count { !it.isUsed } }
+    val filtered = remember(entries, search) { filterStrawRegistry(entries, search) }
+    val usedEntries = remember(filtered) { filtered.filter { it.isUsed } }
+    val unusedEntries = remember(filtered) { filtered.filterNot { it.isUsed } }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("straw_registry_card")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .heightIn(min = 56.dp)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Science,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Registro de pajuelas (${entries.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "$usedCount usadas • $unusedCount sin usar",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Ocultar registro de pajuelas" else "Mostrar registro de pajuelas",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (expanded) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (entries.isNotEmpty()) {
+                        CompactSearchField(
+                            query = search,
+                            onQueryChange = { search = it },
+                            placeholder = "Buscar pajuela o toro...",
+                            inputTestTag = "straw_registry_search_input"
+                        )
+                    }
+
+                    FilledTonalButton(
+                        onClick = onAddNewStraw,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("add_straw_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Añadir pajuela nueva", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    if (filtered.isEmpty()) {
+                        Text(
+                            text = if (entries.isEmpty()) {
+                                "Aún no tienes pajuelas registradas. Añade una o regístrala al hacer una inseminación."
+                            } else {
+                                "No hay pajuelas que coincidan con \"$search\"."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        if (usedEntries.isNotEmpty()) {
+                            Text(
+                                text = "Ya usadas (${usedEntries.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusWarning
+                            )
+                            usedEntries.forEach { entry ->
+                                StrawRegistryItemRow(
+                                    entry = entry,
+                                    onUse = { onUseStraw(entry) },
+                                    onRemove = null
+                                )
+                            }
+                        }
+                        if (unusedEntries.isNotEmpty()) {
+                            Text(
+                                text = "Disponibles sin usar (${unusedEntries.size})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = StatusHealthy,
+                                modifier = Modifier.padding(top = if (usedEntries.isNotEmpty()) 4.dp else 0.dp)
+                            )
+                            unusedEntries.forEach { entry ->
+                                StrawRegistryItemRow(
+                                    entry = entry,
+                                    onUse = { onUseStraw(entry) },
+                                    onRemove = { onRemoveUnusedStraw(entry.codigo) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StrawRegistryItemRow(
+    entry: StrawRegistryEntry,
+    onUse: () -> Unit,
+    onRemove: (() -> Unit)?
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = entry.codigo,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    StatusBadge(
+                        label = if (entry.isUsed) {
+                            if (entry.usageCount == 1) "1 uso" else "${entry.usageCount} usos"
+                        } else {
+                            "Sin usar"
+                        },
+                        textColor = if (entry.isUsed) StatusWarning else StatusHealthy,
+                        backgroundColor = if (entry.isUsed) StatusWarningBg else StatusHealthyBg
+                    )
+                }
+                val bullDisp = resolveBullDisplayWithPurity(entry.toroRaza, entry.toroPureza)
+                if (bullDisp.isNotBlank()) {
+                    Text(
+                        text = bullDisp,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (entry.isUsed && entry.lastUsedDate.isNotBlank()) {
+                    Text(
+                        text = "Último uso: ${formatShortDate(entry.lastUsedDate)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            TextButton(
+                onClick = onUse,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("use_straw_${normalizeStrawCode(entry.codigo)}")
+            ) {
+                Text("Usar", maxLines = 1)
+            }
+            if (onRemove != null) {
+                IconButton(
+                    onClick = onRemove,
+                    modifier = Modifier.testTag("delete_straw_${normalizeStrawCode(entry.codigo)}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Quitar pajuela ${entry.codigo}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddStrawDialog(
+    existingStraws: List<StrawRegistryEntry>,
+    onDismiss: () -> Unit,
+    onSave: (StrawCatalogItem) -> Unit
+) {
+    var codigo by remember { mutableStateOf("") }
+    var toroRaza by remember { mutableStateOf("") }
+    var toroPureza by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val matchingUsed = remember(existingStraws, codigo) {
+        val norm = normalizeStrawCode(codigo)
+        if (norm.isEmpty()) null
+        else existingStraws.firstOrNull { normalizeStrawCode(it.codigo) == norm }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Añadir pajuela al registro") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = codigo,
+                    onValueChange = {
+                        if (it.length <= 40) {
+                            codigo = it
+                            errorMsg = null
+                        }
+                    },
+                    label = { Text("Código de pajuela *") },
+                    placeholder = { Text("Ej. PJ-205") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("new_straw_code_input")
+                )
+                if (matchingUsed != null) {
+                    Text(
+                        text = if (matchingUsed.isUsed) {
+                            "Esta pajuela ya se usó ${matchingUsed.usageCount}x. Puedes actualizar su información si lo necesitas."
+                        } else {
+                            "Esta pajuela ya está en tu registro sin usar; se actualizarán sus datos."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusWarning
+                    )
+                }
+                OutlinedTextField(
+                    value = toroRaza,
+                    onValueChange = { if (it.length <= 80) toroRaza = it },
+                    label = { Text("Toro / Raza (opcional)") },
+                    placeholder = { Text("Ej. Brahman Gris #44") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("new_straw_bull_input")
+                )
+                Text(
+                    text = "Nivel de pureza (opcional)",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                val selectedPurity = BullPurityLevel.fromRaw(toroPureza)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BullPurityLevel.entries.forEach { level ->
+                        val isSelected = selectedPurity == level
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { toroPureza = if (isSelected) "" else level.name },
+                            label = { Text(level.shortLabel) }
+                        )
+                    }
+                }
+                if (errorMsg != null) {
+                    Text(errorMsg!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanCode = codigo.trim()
+                    if (cleanCode.isEmpty()) {
+                        errorMsg = "Ingresa el código de la pajuela."
+                    } else {
+                        onSave(
+                            StrawCatalogItem(
+                                codigo = cleanCode.take(40),
+                                toroRaza = toroRaza.trim().take(80),
+                                toroPureza = toroPureza.trim().take(50)
+                            )
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("save_new_straw_button")
+            ) {
+                Text("Guardar pajuela")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Cancelar")
+            }
+        }
+    )
+}
+

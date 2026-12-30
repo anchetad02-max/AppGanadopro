@@ -17,6 +17,7 @@ import com.example.model.CalvingType
 import com.example.model.CalfSex
 import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
+import com.example.model.LotRecord
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
@@ -129,6 +130,9 @@ class GanadoViewModel(
 
     val calvingsState: StateFlow<UiState<List<CalvingRecord>>> =
         dataSource.observeCalvings().toUiStateFlow("partos")
+
+    val lotsState: StateFlow<UiState<List<LotRecord>>> =
+        dataSource.observeLots().toUiStateFlow("lotes")
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -642,6 +646,39 @@ class GanadoViewModel(
         }
     }
 
+    fun saveLot(lot: LotRecord, onDone: () -> Unit = {}) {
+        val isNew = lot.id.isBlank()
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.saveLot(lot)
+            _isSaving.value = false
+            res.onSuccess {
+                _feedbackMessage.value = if (isNew) {
+                    "Lote \"${lot.nombre.trim()}\" creado"
+                } else {
+                    "Lote \"${lot.nombre.trim()}\" actualizado"
+                }
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al guardar el lote"
+            }
+        }
+    }
+
+    fun deleteLot(id: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.deleteLot(id)
+            _isSaving.value = false
+            res.onSuccess {
+                _feedbackMessage.value = "Lote eliminado"
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al eliminar el lote"
+            }
+        }
+    }
+
     suspend fun restoreBackupRecords(payload: GanadoDriveBackupPayload): Result<Int> {
         val domain = payload.toDomainLists()
         _isSaving.value = true
@@ -652,7 +689,8 @@ class GanadoViewModel(
             inseminations = domain.inseminations,
             pregnancies = domain.pregnancies,
             calvings = domain.calvings,
-            sprayBaths = domain.sprayBaths
+            sprayBaths = domain.sprayBaths,
+            lots = domain.lots
         )
         _isSaving.value = false
         res.onSuccess { count ->

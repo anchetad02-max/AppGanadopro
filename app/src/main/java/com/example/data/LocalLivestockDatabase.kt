@@ -23,6 +23,7 @@ import com.example.model.CalfSex
 import com.example.model.HealthStatus
 import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
+import com.example.model.LotRecord
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
@@ -35,9 +36,29 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 import java.util.UUID
 
 private fun newLocalId(): String = UUID.randomUUID().toString().replace("-", "")
+
+internal fun encodeStringListJson(values: List<String>): String {
+    val array = JSONArray()
+    values.map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { array.put(it) }
+    return array.toString()
+}
+
+internal fun decodeStringListJson(raw: String): List<String> {
+    if (raw.isBlank()) return emptyList()
+    return runCatching {
+        val array = JSONArray(raw)
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optString(i).trim()
+                if (item.isNotEmpty()) add(item)
+            }
+        }.distinct()
+    }.getOrDefault(emptyList())
+}
 
 @Entity(tableName = "local_animals")
 data class LocalAnimalEntity(
@@ -59,9 +80,11 @@ data class LocalAnimalEntity(
     val numeroPartos: Long = 0L,
     val madreId: String = "",
     val madreNombre: String = "",
+    val madreRaza: String = "",
     val madrePureza: String = "",
     val padreId: String = "",
     val padreNombre: String = "",
+    val padreRaza: String = "",
     val nivelPureza: String = "",
     val padrePureza: String = "",
     val notas: String,
@@ -162,6 +185,18 @@ data class LocalCalvingEntity(
     val pesoCriaKg: Double,
     val observaciones: String,
     val createdAtMillis: Long
+)
+
+@Entity(tableName = "local_lots")
+data class LocalLotEntity(
+    @PrimaryKey val id: String,
+    val nombre: String,
+    val ubicacion: String,
+    val fecha: String,
+    val animalIdsJson: String,
+    val notas: String,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long
 )
 
 @Dao
@@ -399,6 +434,22 @@ interface LocalGanadoDao {
         }
     }
 
+    // Lots
+    @Query("SELECT * FROM local_lots ORDER BY fecha DESC, updatedAtMillis DESC")
+    fun observeLots(): Flow<List<LocalLotEntity>>
+
+    @Query("SELECT * FROM local_lots ORDER BY fecha DESC, updatedAtMillis DESC")
+    suspend fun getLotsOnce(): List<LocalLotEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertLot(entity: LocalLotEntity)
+
+    @Query("DELETE FROM local_lots WHERE id = :id")
+    suspend fun deleteLot(id: String)
+
+    @Query("DELETE FROM local_lots")
+    suspend fun clearLots()
+
     @Query("DELETE FROM local_calvings")
     suspend fun clearCalvings()
 
@@ -422,6 +473,7 @@ interface LocalGanadoDao {
 
     @Transaction
     suspend fun clearAll() {
+        clearLots()
         clearCalvings()
         clearPregnancies()
         clearInseminations()
@@ -439,7 +491,8 @@ interface LocalGanadoDao {
         inseminations: List<LocalInseminationEntity>,
         pregnancies: List<LocalPregnancyEntity>,
         calvings: List<LocalCalvingEntity>,
-        sprayBaths: List<LocalSprayBathEntity> = emptyList()
+        sprayBaths: List<LocalSprayBathEntity> = emptyList(),
+        lots: List<LocalLotEntity> = emptyList()
     ) {
         animals.forEach { upsertAnimal(it) }
         vaccinations.forEach { insertVaccination(it) }
@@ -448,6 +501,7 @@ interface LocalGanadoDao {
         inseminations.forEach { insertInsemination(it) }
         pregnancies.forEach { insertPregnancy(it) }
         calvings.forEach { insertCalving(it) }
+        lots.forEach { upsertLot(it) }
     }
 }
 
@@ -459,9 +513,10 @@ interface LocalGanadoDao {
         LocalWeightEntity::class,
         LocalInseminationEntity::class,
         LocalPregnancyEntity::class,
-        LocalCalvingEntity::class
+        LocalCalvingEntity::class,
+        LocalLotEntity::class
     ],
-    version = 8,
+    version = 10,
     exportSchema = false
 )
 abstract class LocalLivestockDatabase : RoomDatabase() {
@@ -523,6 +578,21 @@ abstract class LocalLivestockDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN madreRaza TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE local_animals ADD COLUMN padreRaza TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `local_lots` (`id` TEXT NOT NULL, `nombre` TEXT NOT NULL, `ubicacion` TEXT NOT NULL, `fecha` TEXT NOT NULL, `animalIdsJson` TEXT NOT NULL, `notas` TEXT NOT NULL, `createdAtMillis` INTEGER NOT NULL, `updatedAtMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+                )
+            }
+        }
+
         fun getInstance(context: Context): LocalLivestockDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -536,7 +606,9 @@ abstract class LocalLivestockDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
-                    MIGRATION_7_8
+                    MIGRATION_7_8,
+                    MIGRATION_8_9,
+                    MIGRATION_9_10
                 ).build().also { INSTANCE = it }
             }
         }
@@ -556,7 +628,8 @@ class LocalLivestockRepository(
         dao.observeWeights(),
         dao.observeInseminations(),
         dao.observePregnancies(),
-        dao.observeCalvings()
+        dao.observeCalvings(),
+        dao.observeLots()
     ) { lists ->
         lists.sumOf { it.size }
     }
@@ -586,6 +659,10 @@ class LocalLivestockRepository(
     }
 
     override fun observeCalvings(): Flow<List<CalvingRecord>> = dao.observeCalvings().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    override fun observeLots(): Flow<List<LotRecord>> = dao.observeLots().map { list ->
         list.map { it.toDomain() }
     }
 
@@ -630,9 +707,11 @@ class LocalLivestockRepository(
             numeroPartos = resolvedPartos,
             madreId = safeMadreId,
             madreNombre = animal.madreNombre.trim().take(80),
+            madreRaza = animal.madreRaza.trim().take(50),
             madrePureza = safeMadrePureza,
             padreId = safePadreId,
             padreNombre = animal.padreNombre.trim().take(80),
+            padreRaza = animal.padreRaza.trim().take(50),
             nivelPureza = safeNivelPureza,
             padrePureza = safePadrePureza,
             notas = animal.notas.trim().take(500),
@@ -933,6 +1012,34 @@ class LocalLivestockRepository(
         dao.deleteCalving(calvingId)
     }
 
+    override suspend fun saveLot(lot: LotRecord): Result<String> = runSafely {
+        val now = System.currentTimeMillis()
+        val id = lot.id.ifBlank { newLocalId() }
+        val nombre = lot.nombre.trim().take(60)
+        val ubicacion = lot.ubicacion.trim().take(80)
+        val fecha = lot.fecha.trim().take(20)
+        require(nombre.isNotEmpty()) { "Ingresa el nombre del lote." }
+        require(ubicacion.isNotEmpty()) { "Ingresa la ubicación del lote." }
+        require(fecha.isNotEmpty()) { "Selecciona la fecha del lote." }
+        dao.upsertLot(
+            LocalLotEntity(
+                id = id,
+                nombre = nombre,
+                ubicacion = ubicacion,
+                fecha = fecha,
+                animalIdsJson = encodeStringListJson(lot.animalIds.take(500)),
+                notas = lot.notas.trim().take(400),
+                createdAtMillis = now,
+                updatedAtMillis = now
+            )
+        )
+        id
+    }
+
+    override suspend fun deleteLot(lotId: String): Result<Unit> = runSafely {
+        dao.deleteLot(lotId)
+    }
+
     suspend fun syncAllToCloud(cloudRepo: LivestockRepository): Result<Int> = runSafely {
         val animals = dao.getAnimalsOnce().map { it.toDomain() }
         val vaccinations = dao.getVaccinationsOnce().map { it.toDomain() }
@@ -941,9 +1048,10 @@ class LocalLivestockRepository(
         val inseminations = dao.getInseminationsOnce().map { it.toDomain() }
         val pregnancies = dao.getPregnanciesOnce().map { it.toDomain() }
         val calvings = dao.getCalvingsOnce().map { it.toDomain() }
+        val lots = dao.getLotsOnce().map { it.toDomain() }
 
         val total = animals.size + vaccinations.size + sprayBaths.size + weights.size +
-            inseminations.size + pregnancies.size + calvings.size
+            inseminations.size + pregnancies.size + calvings.size + lots.size
 
         if (total == 0) return@runSafely 0
 
@@ -954,7 +1062,8 @@ class LocalLivestockRepository(
             inseminations = inseminations,
             pregnancies = pregnancies,
             calvings = calvings,
-            sprayBaths = sprayBaths
+            sprayBaths = sprayBaths,
+            lots = lots
         ).getOrThrow()
 
         dao.clearAll()
@@ -968,7 +1077,8 @@ class LocalLivestockRepository(
         inseminations: List<InseminationRecord>,
         pregnancies: List<PregnancyRecord>,
         calvings: List<CalvingRecord>,
-        sprayBaths: List<SprayBathRecord>
+        sprayBaths: List<SprayBathRecord>,
+        lots: List<LotRecord>
     ): Result<Int> = runSafely {
         val now = System.currentTimeMillis()
         dao.importAll(
@@ -994,9 +1104,11 @@ class LocalLivestockRepository(
                     numeroPartos = a.numeroPartos.coerceIn(0L, 50L),
                     madreId = a.madreId.trim().take(128),
                     madreNombre = a.madreNombre.trim().take(80),
+                    madreRaza = a.madreRaza.trim().take(50),
                     madrePureza = a.madrePureza.trim().take(50),
                     padreId = a.padreId.trim().take(128),
                     padreNombre = a.padreNombre.trim().take(80),
+                    padreRaza = a.padreRaza.trim().take(50),
                     nivelPureza = a.nivelPureza.trim().take(50),
                     padrePureza = a.padrePureza.trim().take(50),
                     notas = a.notas.trim().take(500),
@@ -1098,10 +1210,22 @@ class LocalLivestockRepository(
                     observaciones = s.observaciones.trim().take(300),
                     createdAtMillis = now
                 )
+            },
+            lots = lots.map { l ->
+                LocalLotEntity(
+                    id = l.id.ifBlank { newLocalId() },
+                    nombre = l.nombre.trim().take(60),
+                    ubicacion = l.ubicacion.trim().take(80),
+                    fecha = l.fecha.trim().take(20),
+                    animalIdsJson = encodeStringListJson(l.animalIds.take(500)),
+                    notas = l.notas.trim().take(400),
+                    createdAtMillis = now,
+                    updatedAtMillis = now
+                )
             }
         )
         animals.size + vaccinations.size + sprayBaths.size + weights.size +
-            inseminations.size + pregnancies.size + calvings.size
+            inseminations.size + pregnancies.size + calvings.size + lots.size
     }
 
     suspend fun clearAllLocal(): Result<Unit> = runSafely {
@@ -1136,9 +1260,11 @@ private fun LocalAnimalEntity.toDomain() = Animal(
     numeroPartos = numeroPartos,
     madreId = madreId,
     madreNombre = madreNombre,
+    madreRaza = madreRaza,
     madrePureza = madrePureza,
     padreId = padreId,
     padreNombre = padreNombre,
+    padreRaza = padreRaza,
     nivelPureza = nivelPureza,
     padrePureza = padrePureza,
     notas = notas
@@ -1226,4 +1352,13 @@ private fun LocalCalvingEntity.toDomain() = CalvingRecord(
     sexoCria = sexoCria,
     pesoCriaKg = pesoCriaKg,
     observaciones = observaciones
+)
+
+private fun LocalLotEntity.toDomain() = LotRecord(
+    id = id,
+    nombre = nombre,
+    ubicacion = ubicacion,
+    fecha = fecha,
+    animalIds = decodeStringListJson(animalIdsJson),
+    notas = notas
 )

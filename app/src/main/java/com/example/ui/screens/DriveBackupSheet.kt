@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -147,6 +149,7 @@ fun DriveBackupSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 640.dp,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp
@@ -154,6 +157,8 @@ fun DriveBackupSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
@@ -843,7 +848,10 @@ fun DriveBackupSheet(
             onDismissRequest = { showRestoreConfirm = false },
             title = { Text("Restaurar desde Google Drive") },
             text = {
-                Text("Se descargará el archivo $DRIVE_BACKUP_FILE_NAME de tu cuenta de Drive y se importarán todos tus animales, vacunas, pesajes, inseminaciones, preñeces y partos.")
+                Text(
+                    text = "Se descargará el archivo $DRIVE_BACKUP_FILE_NAME de tu cuenta de Drive y se importarán todos tus animales, vacunas, pesajes, inseminaciones, preñeces y partos.",
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
             },
             confirmButton = {
                 Button(

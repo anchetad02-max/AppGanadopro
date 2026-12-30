@@ -13,18 +13,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -134,10 +139,22 @@ fun GuardedFormSheet(
             decorFitsSystemWindows = false
         )
     ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.BottomCenter
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+                .imePadding()
         ) {
+            val isWide = maxWidth >= 600.dp
+            val isCompactHeight = maxHeight < 520.dp
+            val sheetMaxHeight = (maxHeight * if (isWide) 0.90f else 0.94f).coerceAtLeast(240.dp)
+            val horizontalOuterPadding = if (isWide) 24.dp else 0.dp
+            val sheetShape = if (isWide) {
+                RoundedCornerShape(24.dp)
+            } else {
+                RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            }
+
             // Smooth dimmed scrim that intentionally swallows stray touches outside the form
             AnimatedVisibility(
                 visible = visible,
@@ -165,31 +182,35 @@ fun GuardedFormSheet(
                 exit = slideOutVertically(
                     animationSpec = tween(GanadoMotion.FORM_EXIT_MS, easing = FastOutSlowInEasing),
                     targetOffsetY = { it / 2 }
-                ) + fadeOut(tween(GanadoMotion.FORM_EXIT_MS - 40, easing = FastOutSlowInEasing))
+                ) + fadeOut(tween(GanadoMotion.FORM_EXIT_MS - 40, easing = FastOutSlowInEasing)),
+                modifier = Modifier
+                    .align(if (isWide) Alignment.Center else Alignment.BottomCenter)
+                    .padding(horizontal = horizontalOuterPadding, vertical = if (isWide) 12.dp else 0.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                    shape = sheetShape,
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     contentColor = MaterialTheme.colorScheme.onSurface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     tonalElevation = 0.dp,
                     modifier = Modifier
-                        .statusBarsPadding()
-                        .padding(top = 18.dp)
                         .widthIn(max = 640.dp)
+                        .heightIn(max = sheetMaxHeight)
                         .fillMaxWidth()
                 ) {
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .imePadding()
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         // Pinned header bar with explicit close action (no accidental swipe-to-dismiss handle)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
+                                .padding(
+                                    start = if (isCompactHeight) 16.dp else 20.dp,
+                                    end = 8.dp,
+                                    top = if (isCompactHeight) 8.dp else 12.dp,
+                                    bottom = if (isCompactHeight) 6.dp else 10.dp
+                                ),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
@@ -199,7 +220,11 @@ fun GuardedFormSheet(
                             ) {
                                 Text(
                                     text = title,
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = if (isCompactHeight) {
+                                        MaterialTheme.typography.titleMedium
+                                    } else {
+                                        MaterialTheme.typography.titleLarge
+                                    },
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -238,10 +263,14 @@ fun GuardedFormSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .weight(1f, fill = false)
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 20.dp)
-                                .padding(top = 14.dp, bottom = 28.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                .padding(horizontal = if (isCompactHeight) 16.dp else 20.dp)
+                                .padding(
+                                    top = if (isCompactHeight) 10.dp else 14.dp,
+                                    bottom = if (isCompactHeight) 18.dp else 28.dp
+                                ),
+                            verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 10.dp else 12.dp)
                         ) {
                             content()
 
@@ -267,7 +296,12 @@ fun GuardedFormSheet(
         AlertDialog(
             onDismissRequest = { showDiscardDialog = false },
             title = { Text(discardTitle) },
-            text = { Text(discardMessage) },
+            text = {
+                Text(
+                    text = discardMessage,
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = { animateAndDismiss() },

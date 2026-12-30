@@ -53,9 +53,11 @@ service cloud.firestore {
              (!('numeroPartos' in data) || (data.numeroPartos is int && data.numeroPartos >= 0 && data.numeroPartos <= 50)) &&
              (!('madreId' in data) || (data.madreId is string && data.madreId.size() <= 128)) &&
              (!('madreNombre' in data) || (data.madreNombre is string && data.madreNombre.size() <= 80)) &&
+             (!('madreRaza' in data) || (data.madreRaza is string && data.madreRaza.size() <= 50)) &&
              (!('madrePureza' in data) || (data.madrePureza is string && data.madrePureza.size() <= 50)) &&
              (!('padreId' in data) || (data.padreId is string && data.padreId.size() <= 128)) &&
              (!('padreNombre' in data) || (data.padreNombre is string && data.padreNombre.size() <= 80)) &&
+             (!('padreRaza' in data) || (data.padreRaza is string && data.padreRaza.size() <= 50)) &&
              (!('nivelPureza' in data) || (data.nivelPureza is string && data.nivelPureza.size() <= 50)) &&
              (!('padrePureza' in data) || (data.padrePureza is string && data.padrePureza.size() <= 50)) &&
              (!('notas' in data) || (data.notas is string && data.notas.size() <= 500));
@@ -145,6 +147,15 @@ service cloud.firestore {
              (!('observaciones' in data) || (data.observaciones is string && data.observaciones.size() <= 400));
     }
 
+    function isValidLot(data, userId) {
+      return data.userId == userId &&
+             data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 60 &&
+             data.ubicacion is string && data.ubicacion.size() >= 1 && data.ubicacion.size() <= 80 &&
+             data.fecha is string && data.fecha.size() >= 1 && data.fecha.size() <= 20 &&
+             data.animalIds is list && data.animalIds.size() <= 500 &&
+             (!('notas' in data) || (data.notas is string && data.notas.size() <= 400));
+    }
+
     // 4. User-Scoped Collections
     match /users/{userId} {
       // Animals Inventory
@@ -162,8 +173,8 @@ service cloud.firestore {
                            'userId', 'arete', 'nombre', 'categoria', 'clasificacionEngorde', 'raza',
                            'sexo', 'fechaRegistro', 'fechaNacimiento', 'lote', 'estadoSalud',
                            'estadoReproductivo', 'pesoActualKg', 'fechaUltimoPeso',
-                           'fechaProbableParto', 'numeroPartos', 'madreId', 'madreNombre', 'madrePureza',
-                           'padreId', 'padreNombre', 'nivelPureza', 'padrePureza', 'notas',
+                           'fechaProbableParto', 'numeroPartos', 'madreId', 'madreNombre', 'madreRaza', 'madrePureza',
+                           'padreId', 'padreNombre', 'padreRaza', 'nivelPureza', 'padrePureza', 'notas',
                            'createdAt', 'updatedAt'
                          ]) &&
                          incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
@@ -182,7 +193,8 @@ service cloud.firestore {
                              'arete', 'nombre', 'categoria', 'clasificacionEngorde', 'raza', 'sexo',
                              'fechaRegistro', 'fechaNacimiento', 'lote', 'estadoSalud', 'estadoReproductivo',
                              'pesoActualKg', 'fechaUltimoPeso', 'fechaProbableParto',
-                             'numeroPartos', 'madreId', 'madreNombre', 'madrePureza', 'padreId', 'padreNombre',
+                             'numeroPartos', 'madreId', 'madreNombre', 'madreRaza', 'madrePureza',
+                             'padreId', 'padreNombre', 'padreRaza',
                              'nivelPureza', 'padrePureza', 'notas', 'updatedAt'
                            ]) ||
                            // Action: Weight sync from WeightRecord
@@ -425,6 +437,35 @@ service cloud.firestore {
                                'observaciones', 'updatedAt'
                              ]))
                          );
+      }
+
+      // Distribution Lots (Lotes de Distribución)
+      match /lots/{lotId} {
+        allow list: if isOwner(userId);
+        allow get, delete: if isOwner(userId) && isValidId(lotId);
+        allow create: if isOwner(userId) &&
+                         isValidId(lotId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'nombre', 'ubicacion', 'fecha',
+                           'animalIds', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'nombre', 'ubicacion', 'fecha',
+                           'animalIds', 'notas', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         isValidLot(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(lotId) &&
+                         isValidLot(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'nombre', 'ubicacion', 'fecha', 'animalIds', 'notas', 'updatedAt'
+                         ]);
       }
     }
   }

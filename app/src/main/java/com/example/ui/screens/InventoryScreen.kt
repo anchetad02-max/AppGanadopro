@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -95,7 +97,9 @@ import com.example.model.WeightRecord
 import com.example.model.buildAnimalDetailedReport
 import com.example.model.formatAnimalLabel
 import com.example.model.resolveBullPurityDisplay
+import com.example.model.resolveDamBreed
 import com.example.model.resolveDamPurity
+import com.example.model.resolveSireBreed
 import com.example.model.resolveSirePurity
 import com.example.ui.components.AnimalDetailedReportSection
 import com.example.ui.components.CompactFilterPill
@@ -835,6 +839,7 @@ private fun AnimalDetailSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = 640.dp,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp
@@ -842,6 +847,8 @@ private fun AnimalDetailSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
@@ -937,19 +944,27 @@ private fun AnimalDetailSheet(
                     val madreDisplay = animal.madreId.takeIf { it.isNotBlank() }?.let { id ->
                         allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
                     } ?: animal.madreNombre
+                    val damBreedDisp = resolveDamBreed(animal, allAnimals)
                     val damPurityDisp = resolveBullPurityDisplay(resolveDamPurity(animal, allAnimals))
                     val padreDisplay = animal.padreId.takeIf { it.isNotBlank() }?.let { id ->
                         allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
                     } ?: animal.padreNombre
+                    val sireBreedDisp = resolveSireBreed(animal, allAnimals)
                     val sirePurityDisp = resolveBullPurityDisplay(resolveSirePurity(animal, allAnimals))
                     if (madreDisplay.isNotBlank()) {
                         DetailLine("Madre", madreDisplay)
+                    }
+                    if (damBreedDisp.isNotBlank()) {
+                        DetailLine("Raza de la madre", damBreedDisp)
                     }
                     if (damPurityDisp.isNotBlank()) {
                         DetailLine("Pureza madre", damPurityDisp)
                     }
                     if (padreDisplay.isNotBlank()) {
                         DetailLine("Padre", padreDisplay)
+                    }
+                    if (sireBreedDisp.isNotBlank()) {
+                        DetailLine("Raza del padre", sireBreedDisp)
                     }
                     if (sirePurityDisp.isNotBlank()) {
                         DetailLine("Pureza padre", sirePurityDisp)
@@ -1019,7 +1034,12 @@ private fun AnimalDetailSheet(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Eliminar $animalLabel") },
-            text = { Text("Se eliminará a $animalLabel del inventario. Esta acción no se puede deshacer.") },
+            text = {
+                Text(
+                    text = "Se eliminará a $animalLabel del inventario. Esta acción no se puede deshacer.",
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1044,10 +1064,22 @@ private fun AnimalDetailSheet(
 private fun DetailLine(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(0.42f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(0.58f)
+        )
     }
 }
 
@@ -1112,12 +1144,24 @@ fun AnimalFormSheet(
         } ?: initialAnimal?.madreNombre.orEmpty()
         mutableStateOf(resolved)
     }
+    var madreRaza by remember(initialAnimal, allAnimals) {
+        val resolved = initialAnimal?.madreId?.takeIf { it.isNotBlank() }?.let { id ->
+            allAnimals.firstOrNull { it.id == id }?.raza
+        }?.takeIf { it.isNotBlank() } ?: initialAnimal?.madreRaza.orEmpty()
+        mutableStateOf(resolved)
+    }
     var madrePureza by remember(initialAnimal) { mutableStateOf(initialAnimal?.madrePureza.orEmpty()) }
     var padreId by remember(initialAnimal) { mutableStateOf(initialAnimal?.padreId.orEmpty()) }
     var padreNombre by remember(initialAnimal) {
         val resolved = initialAnimal?.padreId?.takeIf { it.isNotBlank() }?.let { id ->
             allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
         } ?: initialAnimal?.padreNombre.orEmpty()
+        mutableStateOf(resolved)
+    }
+    var padreRaza by remember(initialAnimal, allAnimals) {
+        val resolved = initialAnimal?.padreId?.takeIf { it.isNotBlank() }?.let { id ->
+            allAnimals.firstOrNull { it.id == id }?.raza
+        }?.takeIf { it.isNotBlank() } ?: initialAnimal?.padreRaza.orEmpty()
         mutableStateOf(resolved)
     }
     var padrePureza by remember(initialAnimal) { mutableStateOf(initialAnimal?.padrePureza.orEmpty()) }
@@ -1175,12 +1219,22 @@ fun AnimalFormSheet(
             allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
         } ?: initialAnimal?.madreNombre.orEmpty()
     }
+    val initialMadreRaza = remember(initialAnimal, allAnimals) {
+        initialAnimal?.madreId?.takeIf { it.isNotBlank() }?.let { id ->
+            allAnimals.firstOrNull { it.id == id }?.raza
+        }?.takeIf { it.isNotBlank() } ?: initialAnimal?.madreRaza.orEmpty()
+    }
     val initialMadrePureza = remember(initialAnimal) { initialAnimal?.madrePureza.orEmpty() }
     val initialPadreId = remember(initialAnimal) { initialAnimal?.padreId.orEmpty() }
     val initialPadreNombre = remember(initialAnimal, allAnimals) {
         initialAnimal?.padreId?.takeIf { it.isNotBlank() }?.let { id ->
             allAnimals.firstOrNull { it.id == id }?.let { formatAnimalLabel(it.arete, it.nombre) }
         } ?: initialAnimal?.padreNombre.orEmpty()
+    }
+    val initialPadreRaza = remember(initialAnimal, allAnimals) {
+        initialAnimal?.padreId?.takeIf { it.isNotBlank() }?.let { id ->
+            allAnimals.firstOrNull { it.id == id }?.raza
+        }?.takeIf { it.isNotBlank() } ?: initialAnimal?.padreRaza.orEmpty()
     }
     val initialPadrePureza = remember(initialAnimal) { initialAnimal?.padrePureza.orEmpty() }
     val initialNotas = remember(initialAnimal) { initialAnimal?.notas ?: "" }
@@ -1198,9 +1252,11 @@ fun AnimalFormSheet(
         nivelPureza != initialPureza ||
         madreId != initialMadreId ||
         madreNombre != initialMadreNombre ||
+        madreRaza != initialMadreRaza ||
         madrePureza != initialMadrePureza ||
         padreId != initialPadreId ||
         padreNombre != initialPadreNombre ||
+        padreRaza != initialPadreRaza ||
         padrePureza != initialPadrePureza ||
         notas != initialNotas
 
@@ -1494,6 +1550,7 @@ fun AnimalFormSheet(
                         onSelectCandidate = { selected ->
                             madreId = selected.id
                             madreNombre = formatAnimalLabel(selected.arete, selected.nombre)
+                            madreRaza = selected.raza
                             madrePureza = selected.nivelPureza
                         },
                         onCustomTextChange = { text ->
@@ -1503,12 +1560,23 @@ fun AnimalFormSheet(
                         onClear = {
                             madreId = ""
                             madreNombre = ""
+                            madreRaza = ""
                             madrePureza = ""
                         }
                     )
                     val linkedMother = remember(madreId, allAnimals) {
                         madreId.takeIf { it.isNotBlank() }?.let { id -> allAnimals.firstOrNull { it.id == id } }
                     }
+                    OutlinedTextField(
+                        value = madreRaza,
+                        onValueChange = { if (it.length <= 50) madreRaza = it },
+                        label = { Text("Raza de la madre (opcional)") },
+                        placeholder = { Text("Ej. Holstein, Brahman, Gyr") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("animal_madre_raza_input")
+                    )
                     if (linkedMother != null && linkedMother.nivelPureza.isNotBlank()) {
                         Text(
                             text = "Pureza de madre en hato: ${BullPurityLevel.fromRaw(linkedMother.nivelPureza)?.label ?: linkedMother.nivelPureza}",
@@ -1550,6 +1618,7 @@ fun AnimalFormSheet(
                         onSelectCandidate = { selected ->
                             padreId = selected.id
                             padreNombre = formatAnimalLabel(selected.arete, selected.nombre)
+                            padreRaza = selected.raza
                             padrePureza = selected.nivelPureza
                         },
                         onCustomTextChange = { text ->
@@ -1559,12 +1628,23 @@ fun AnimalFormSheet(
                         onClear = {
                             padreId = ""
                             padreNombre = ""
+                            padreRaza = ""
                             padrePureza = ""
                         }
                     )
                     val linkedFather = remember(padreId, allAnimals) {
                         padreId.takeIf { it.isNotBlank() }?.let { id -> allAnimals.firstOrNull { it.id == id } }
                     }
+                    OutlinedTextField(
+                        value = padreRaza,
+                        onValueChange = { if (it.length <= 50) padreRaza = it },
+                        label = { Text("Raza del padre (opcional)") },
+                        placeholder = { Text("Ej. Angus, Brahman, Holstein") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("animal_padre_raza_input")
+                    )
                     if (linkedFather != null && linkedFather.nivelPureza.isNotBlank()) {
                         Text(
                             text = "Pureza de toro padre en hato: ${BullPurityLevel.fromRaw(linkedFather.nivelPureza)?.label ?: linkedFather.nivelPureza}",
@@ -1665,9 +1745,15 @@ fun AnimalFormSheet(
                                 numeroPartos = partosParsed,
                                 madreId = cleanMadreId,
                                 madreNombre = madreNombre.trim().take(80),
+                                madreRaza = madreRaza.trim().take(50).ifBlank {
+                                    allAnimals.firstOrNull { it.id == cleanMadreId }?.raza.orEmpty().take(50)
+                                },
                                 madrePureza = if (cleanMadreId.isBlank() && madreNombre.isNotBlank()) madrePureza.trim().take(50) else "",
                                 padreId = cleanPadreId,
                                 padreNombre = padreNombre.trim().take(80),
+                                padreRaza = padreRaza.trim().take(50).ifBlank {
+                                    allAnimals.firstOrNull { it.id == cleanPadreId }?.raza.orEmpty().take(50)
+                                },
                                 padrePureza = if (cleanPadreId.isBlank() && padreNombre.isNotBlank()) padrePureza.trim().take(50) else "",
                                 notas = notas.trim()
                             )

@@ -13,6 +13,7 @@ import com.example.model.EngordeClassification
 import com.example.model.HealthStatus
 import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
+import com.example.model.LotRecord
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
@@ -154,6 +155,9 @@ class LivestockRepository(
     override fun observeCalvings(): Flow<List<CalvingRecord>> =
         observeUserCollection("calvings", CalvingRecord::class.java, "fechaParto")
 
+    override fun observeLots(): Flow<List<LotRecord>> =
+        observeUserCollection("lots", LotRecord::class.java, "fecha")
+
     // --- ANIMALS ---
 
     override suspend fun saveAnimal(animal: Animal): Result<String> {
@@ -194,9 +198,11 @@ class LivestockRepository(
             }
             val safeMadreId = animal.madreId.trim().take(128).takeIf { it != docRef.id }.orEmpty()
             val safeMadreNombre = animal.madreNombre.trim().take(80)
+            val safeMadreRaza = animal.madreRaza.trim().take(50)
             val safeMadrePureza = animal.madrePureza.trim().take(50)
             val safePadreId = animal.padreId.trim().take(128).takeIf { it != docRef.id }.orEmpty()
             val safePadreNombre = animal.padreNombre.trim().take(80)
+            val safePadreRaza = animal.padreRaza.trim().take(50)
             val safeNivelPureza = animal.nivelPureza.trim().take(50)
             val safePadrePureza = animal.padrePureza.trim().take(50)
 
@@ -219,9 +225,11 @@ class LivestockRepository(
                     "numeroPartos" to numeroPartos,
                     "madreId" to safeMadreId.takeIf { it.isNotEmpty() },
                     "madreNombre" to safeMadreNombre.takeIf { it.isNotEmpty() },
+                    "madreRaza" to safeMadreRaza.takeIf { it.isNotEmpty() },
                     "madrePureza" to safeMadrePureza.takeIf { it.isNotEmpty() },
                     "padreId" to safePadreId.takeIf { it.isNotEmpty() },
                     "padreNombre" to safePadreNombre.takeIf { it.isNotEmpty() },
+                    "padreRaza" to safePadreRaza.takeIf { it.isNotEmpty() },
                     "nivelPureza" to safeNivelPureza.takeIf { it.isNotEmpty() },
                     "padrePureza" to safePadrePureza.takeIf { it.isNotEmpty() },
                     "notas" to animal.notas.trim().take(500).takeIf { it.isNotEmpty() },
@@ -248,9 +256,11 @@ class LivestockRepository(
                     "numeroPartos" to numeroPartos,
                     "madreId" to safeMadreId,
                     "madreNombre" to safeMadreNombre,
+                    "madreRaza" to safeMadreRaza,
                     "madrePureza" to safeMadrePureza,
                     "padreId" to safePadreId,
                     "padreNombre" to safePadreNombre,
+                    "padreRaza" to safePadreRaza,
                     "nivelPureza" to safeNivelPureza,
                     "padrePureza" to safePadrePureza,
                     "notas" to animal.notas.trim().take(500),
@@ -981,6 +991,66 @@ class LivestockRepository(
         }
     }
 
+    // --- LOTS (Distribución por Lotes) ---
+
+    override suspend fun saveLot(lot: LotRecord): Result<String> {
+        val isNew = lot.id.isBlank()
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/lots"
+        return try {
+            val uid = requireUserId()
+            val nombre = lot.nombre.trim().take(60)
+            val ubicacion = lot.ubicacion.trim().take(80)
+            val fecha = lot.fecha.trim().take(20)
+            val animalIds = lot.animalIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(500)
+            val notas = lot.notas.trim().take(400)
+            require(nombre.isNotEmpty()) { "Ingresa el nombre del lote." }
+            require(ubicacion.isNotEmpty()) { "Ingresa la ubicación del lote." }
+            require(fecha.isNotEmpty()) { "Selecciona la fecha del lote." }
+
+            val colRef = db.collection("users").document(uid).collection("lots")
+            val docRef = if (isNew) colRef.document() else colRef.document(lot.id)
+            docPath = docRef.path
+
+            if (isNew) {
+                val payload = buildLotPayload(uid, lot.copy(nombre = nombre, ubicacion = ubicacion, fecha = fecha, animalIds = animalIds, notas = notas))
+                awaitWriteOrQueueOffline(docRef.set(payload), OperationType.CREATE, docPath)
+            } else {
+                val updatePayload = mapOf(
+                    "nombre" to nombre,
+                    "ubicacion" to ubicacion,
+                    "fecha" to fecha,
+                    "animalIds" to animalIds,
+                    "notas" to notas,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                awaitWriteOrQueueOffline(docRef.update(updatePayload), OperationType.UPDATE, docPath)
+            }
+            Result.success(docRef.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (isNew) OperationType.CREATE else OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteLot(lotId: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/lots/$lotId"
+        return try {
+            val uid = requireUserId()
+            require(lotId.isNotBlank()) { "ID inválido." }
+            val docRef = db.collection("users").document(uid).collection("lots").document(lotId)
+            docPath = docRef.path
+            awaitWriteOrQueueOffline(docRef.delete(), OperationType.DELETE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     // --- LOCAL-TO-CLOUD MIGRATION & DRIVE RESTORE ---
 
     override suspend fun importBackupRecords(
@@ -990,10 +1060,11 @@ class LivestockRepository(
         inseminations: List<InseminationRecord>,
         pregnancies: List<PregnancyRecord>,
         calvings: List<CalvingRecord>,
-        sprayBaths: List<SprayBathRecord>
+        sprayBaths: List<SprayBathRecord>,
+        lots: List<LotRecord>
     ): Result<Int> {
         val total = animals.size + vaccinations.size + sprayBaths.size + weights.size +
-            inseminations.size + pregnancies.size + calvings.size
+            inseminations.size + pregnancies.size + calvings.size + lots.size
         if (total == 0) return Result.success(0)
         return importLocalRecords(
             animals = animals,
@@ -1002,7 +1073,8 @@ class LivestockRepository(
             inseminations = inseminations,
             pregnancies = pregnancies,
             calvings = calvings,
-            sprayBaths = sprayBaths
+            sprayBaths = sprayBaths,
+            lots = lots
         ).map { total }
     }
 
@@ -1013,7 +1085,8 @@ class LivestockRepository(
         inseminations: List<InseminationRecord>,
         pregnancies: List<PregnancyRecord>,
         calvings: List<CalvingRecord>,
-        sprayBaths: List<SprayBathRecord> = emptyList()
+        sprayBaths: List<SprayBathRecord> = emptyList(),
+        lots: List<LotRecord> = emptyList()
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/animals"
         return try {
@@ -1044,9 +1117,11 @@ class LivestockRepository(
                     "numeroPartos" to animal.numeroPartos.coerceIn(0L, 50L),
                     "madreId" to animal.madreId.trim().take(128).takeIf { it.isNotEmpty() && it != animal.id },
                     "madreNombre" to animal.madreNombre.trim().take(80).takeIf { it.isNotEmpty() },
+                    "madreRaza" to animal.madreRaza.trim().take(50).takeIf { it.isNotEmpty() },
                     "madrePureza" to animal.madrePureza.trim().take(50).takeIf { it.isNotEmpty() },
                     "padreId" to animal.padreId.trim().take(128).takeIf { it.isNotEmpty() && it != animal.id },
                     "padreNombre" to animal.padreNombre.trim().take(80).takeIf { it.isNotEmpty() },
+                    "padreRaza" to animal.padreRaza.trim().take(50).takeIf { it.isNotEmpty() },
                     "nivelPureza" to animal.nivelPureza.trim().take(50).takeIf { it.isNotEmpty() },
                     "padrePureza" to animal.padrePureza.trim().take(50).takeIf { it.isNotEmpty() },
                     "notas" to animal.notas.trim().take(500).takeIf { it.isNotEmpty() },
@@ -1086,6 +1161,11 @@ class LivestockRepository(
                 val docRef = userDoc.collection("calvings").document(calv.id)
                 docPath = docRef.path
                 docRef.set(buildCalvingPayload(uid, calv)).await()
+            }
+            for (lot in lots) {
+                val docRef = userDoc.collection("lots").document(lot.id)
+                docPath = docRef.path
+                docRef.set(buildLotPayload(uid, lot)).await()
             }
 
             Result.success(Unit)
@@ -1193,6 +1273,17 @@ class LivestockRepository(
         "sexoCria" to CalfSex.fromRaw(record.sexoCria).name,
         "pesoCriaKg" to record.pesoCriaKg.takeIf { it in 0.1..120.0 },
         "observaciones" to record.observaciones.trim().take(400).takeIf { it.isNotEmpty() },
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    ).filterValues { it != null }
+
+    private fun buildLotPayload(uid: String, lot: LotRecord): Map<String, Any?> = mapOf(
+        "userId" to uid,
+        "nombre" to lot.nombre.trim().take(60),
+        "ubicacion" to lot.ubicacion.trim().take(80),
+        "fecha" to lot.fecha.trim().take(20),
+        "animalIds" to lot.animalIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(500),
+        "notas" to lot.notas.trim().take(400).takeIf { it.isNotEmpty() },
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     ).filterValues { it != null }

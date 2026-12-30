@@ -654,6 +654,16 @@ private fun TreeCompactNodeBox(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
+            if (node != null && node.breed.isNotBlank()) {
+                Text(
+                    text = node.breed,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             val purityDisp = node?.let { resolveBullPurityDisplay(it.purity) }.orEmpty()
             if (purityDisp.isNotBlank()) {
                 Text(
@@ -713,6 +723,15 @@ private fun TreeParentNodeBox(
                 overflow = TextOverflow.Ellipsis
             )
             if (node != null) {
+                if (node.breed.isNotBlank()) {
+                    Text(
+                        text = "Raza: ${node.breed}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 val purityDisp = resolveBullPurityDisplay(node.purity)
                 if (purityDisp.isNotBlank()) {
                     Text(

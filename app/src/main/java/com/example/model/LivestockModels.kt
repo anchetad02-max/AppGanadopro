@@ -176,9 +176,11 @@ data class Animal(
     val numeroPartos: Long = 0L,
     val madreId: String = "",
     val madreNombre: String = "",
+    val madreRaza: String = "",
     val madrePureza: String = "",
     val padreId: String = "",
     val padreNombre: String = "",
+    val padreRaza: String = "",
     val nivelPureza: String = "",
     val padrePureza: String = "",
     val notas: String = "",
@@ -233,6 +235,26 @@ fun resolveDamPurity(animal: Animal, allAnimals: List<Animal> = emptyList()): St
         }
     }
     return animal.madrePureza.trim()
+}
+
+fun resolveSireBreed(animal: Animal, allAnimals: List<Animal> = emptyList()): String {
+    if (animal.padreId.isNotBlank()) {
+        val linkedFather = allAnimals.firstOrNull { it.id == animal.padreId }
+        if (linkedFather != null && linkedFather.raza.isNotBlank()) {
+            return linkedFather.raza.trim()
+        }
+    }
+    return animal.padreRaza.trim()
+}
+
+fun resolveDamBreed(animal: Animal, allAnimals: List<Animal> = emptyList()): String {
+    if (animal.madreId.isNotBlank()) {
+        val linkedMother = allAnimals.firstOrNull { it.id == animal.madreId }
+        if (linkedMother != null && linkedMother.raza.isNotBlank()) {
+            return linkedMother.raza.trim()
+        }
+    }
+    return animal.madreRaza.trim()
 }
 
 fun parsePurityPercentage(rawPurity: String): Double? {
@@ -537,3 +559,44 @@ data class CalvingRecord(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class LotRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val nombre: String = "",
+    val ubicacion: String = "",
+    val fecha: String = "",
+    val animalIds: List<String> = emptyList(),
+    val notas: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+fun resolveLotAnimals(lot: LotRecord, allAnimals: List<Animal>): List<Animal> {
+    if (lot.animalIds.isEmpty() || allAnimals.isEmpty()) return emptyList()
+    val idSet = lot.animalIds.toSet()
+    return allAnimals.filter { it.id in idSet }
+}
+
+fun filterLots(
+    lots: List<LotRecord>,
+    allAnimals: List<Animal>,
+    query: String
+): List<LotRecord> {
+    val q = query.trim().lowercase(java.util.Locale.getDefault())
+    if (q.isEmpty()) return lots
+    val animalsById = allAnimals.associateBy { it.id }
+    return lots.filter { lot ->
+        lot.nombre.lowercase(java.util.Locale.getDefault()).contains(q) ||
+            lot.ubicacion.lowercase(java.util.Locale.getDefault()).contains(q) ||
+            lot.fecha.lowercase(java.util.Locale.getDefault()).contains(q) ||
+            lot.notas.lowercase(java.util.Locale.getDefault()).contains(q) ||
+            lot.animalIds.any { id ->
+                val animal = animalsById[id] ?: return@any false
+                animal.nombre.lowercase(java.util.Locale.getDefault()).contains(q) ||
+                    animal.arete.lowercase(java.util.Locale.getDefault()).contains(q)
+            }
+    }
+}

@@ -34,7 +34,9 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Agriculture
@@ -44,25 +46,33 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Vaccines
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.outlined.Dashboard
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Pets
 import androidx.compose.material.icons.outlined.Vaccines
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -71,6 +81,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -80,6 +91,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,22 +125,28 @@ import com.example.data.FarmProfilePrefs
 import com.example.data.LivestockRepository
 import com.example.data.LocalLivestockRepository
 import com.example.data.NetworkMonitor
+import com.example.data.StrawCatalogStore
 import com.example.data.buildHeaderDisplayTitle
 import com.example.data.buildHeaderSubtitle
 import com.example.drive.buildDriveBackupPayload
 import com.example.model.Animal
 import com.example.model.AnimalCategory
 import com.example.model.AnimalSex
+import com.example.model.LotRecord
 import com.example.model.PregnancyRecord
+import com.example.model.StrawRegistryEntry
+import com.example.model.buildStrawRegistry
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.AppUpdateDialogPhase
 import com.example.ui.screens.AgendaCalendarSheet
 import com.example.ui.screens.AnimalFormSheet
 import com.example.ui.screens.CalvingFormSheet
 import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.DistribucionScreen
 import com.example.ui.screens.DriveBackupSheet
 import com.example.ui.screens.InseminationFormSheet
 import com.example.ui.screens.InventoryScreen
+import com.example.ui.screens.LotFormSheet
 import com.example.ui.screens.PregnancyFormSheet
 import com.example.ui.screens.ReproduccionScreen
 import com.example.ui.screens.SanidadPesoScreen
@@ -166,7 +184,8 @@ enum class GanadoTab(
     RESUMEN(R.string.nav_resumen, Icons.Filled.Dashboard, Icons.Outlined.Dashboard),
     INVENTARIO(R.string.nav_inventario, Icons.Filled.Pets, Icons.Outlined.Pets),
     SANIDAD(R.string.nav_sanidad, Icons.Filled.Vaccines, Icons.Outlined.Vaccines),
-    REPRODUCCION(R.string.nav_reproduccion, customIconRes = R.drawable.ic_cow_pregnant)
+    REPRODUCCION(R.string.nav_reproduccion, customIconRes = R.drawable.ic_cow_pregnant),
+    DISTRIBUCION(R.string.nav_distribucion, Icons.Filled.Layers, Icons.Outlined.Layers)
 }
 
 private sealed interface ActiveFormModal {
@@ -180,9 +199,13 @@ private sealed interface ActiveFormModal {
         val engordeOnly: Boolean = false
     ) : ActiveFormModal
     data class SprayBathModal(val preselected: List<Animal> = emptyList()) : ActiveFormModal
-    data class InseminationModal(val preselectedCows: List<Animal> = emptyList()) : ActiveFormModal
+    data class InseminationModal(
+        val preselectedCows: List<Animal> = emptyList(),
+        val prefillStraw: StrawRegistryEntry? = null
+    ) : ActiveFormModal
     data object PregnancyModal : ActiveFormModal
     data class CalvingModal(val preselectedCow: Animal? = null, val linkedPregnancy: PregnancyRecord? = null) : ActiveFormModal
+    data class LotModal(val initial: LotRecord? = null) : ActiveFormModal
 }
 
 private const val PREFS_NAME = "ganado_prefs"
@@ -329,6 +352,7 @@ private fun MainGanadoShell(
     val inseminationsState by viewModel.inseminationsState.collectAsStateWithLifecycle()
     val pregnanciesState by viewModel.pregnanciesState.collectAsStateWithLifecycle()
     val calvingsState by viewModel.calvingsState.collectAsStateWithLifecycle()
+    val lotsState by viewModel.lotsState.collectAsStateWithLifecycle()
     val kpis by viewModel.kpis.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
@@ -363,6 +387,11 @@ private fun MainGanadoShell(
     val inseminationsList = (inseminationsState as? UiState.Success)?.data.orEmpty()
     val pregnanciesList = (pregnanciesState as? UiState.Success)?.data.orEmpty()
     val calvingsList = (calvingsState as? UiState.Success)?.data.orEmpty()
+    val lotsList = (lotsState as? UiState.Success)?.data.orEmpty()
+    var strawCatalog by remember(context) { mutableStateOf(StrawCatalogStore.readAll(context)) }
+    val strawRegistry = remember(inseminationsList, strawCatalog) {
+        buildStrawRegistry(inseminationsList, strawCatalog)
+    }
     val femalesList = remember(animalsList) { animalsList.filter { it.sexo == AnimalSex.HEMBRA.name } }
     val bullsList = remember(animalsList) { animalsList.filter { it.sexo == AnimalSex.MACHO.name } }
     val herdAgendaEvents = remember(pregnanciesList, inseminationsList, vaccinationsList, calvingsList) {
@@ -380,7 +409,8 @@ private fun MainGanadoShell(
         sprayBathsState is UiState.Success &&
         inseminationsState is UiState.Success &&
         pregnanciesState is UiState.Success &&
-        calvingsState is UiState.Success
+        calvingsState is UiState.Success &&
+        lotsState is UiState.Success
 
     val currentBackupPayload = remember(
         animalsList,
@@ -390,6 +420,7 @@ private fun MainGanadoShell(
         inseminationsList,
         pregnanciesList,
         calvingsList,
+        lotsList,
         isCloudSession,
         farmProfile.farmName,
         farmProfile.ownerName
@@ -404,7 +435,8 @@ private fun MainGanadoShell(
             sourceMode = if (isCloudSession) "cloud" else "local",
             farmName = farmProfile.farmName,
             ownerName = farmProfile.ownerName,
-            sprayBaths = sprayBathsList
+            sprayBaths = sprayBathsList,
+            lots = lotsList
         )
     }
 
@@ -445,16 +477,16 @@ private fun MainGanadoShell(
         driveAuthLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
     }
 
-    var currentTab by remember { mutableStateOf(GanadoTab.RESUMEN) }
-    var sanidadSubTab by remember { mutableIntStateOf(0) }
-    var reproSubTab by remember { mutableIntStateOf(0) }
+    var currentTab by rememberSaveable { mutableStateOf(GanadoTab.RESUMEN) }
+    var sanidadSubTab by rememberSaveable { mutableIntStateOf(0) }
+    var reproSubTab by rememberSaveable { mutableIntStateOf(0) }
     var activeModal by remember { mutableStateOf<ActiveFormModal?>(null) }
-    var showAccountDialog by remember { mutableStateOf(false) }
-    var showFarmProfileDialog by remember(sessionKey) {
+    var showAccountDialog by rememberSaveable { mutableStateOf(false) }
+    var showFarmProfileDialog by rememberSaveable(sessionKey) {
         mutableStateOf(!farmProfile.profileConfigured && farmProfile.farmName.isBlank())
     }
-    var showCalendarSheet by remember { mutableStateOf(false) }
-    var showDriveSheet by remember { mutableStateOf(false) }
+    var showCalendarSheet by rememberSaveable { mutableStateOf(false) }
+    var showDriveSheet by rememberSaveable { mutableStateOf(false) }
     var isSyncingLocal by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -537,258 +569,415 @@ private fun MainGanadoShell(
         }
     }
 
-    if (currentTab != GanadoTab.RESUMEN) {
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+
+    val activeSectionLabel = when (currentTab) {
+        GanadoTab.RESUMEN -> stringResource(R.string.nav_resumen)
+        GanadoTab.INVENTARIO -> stringResource(R.string.nav_inventario)
+        GanadoTab.SANIDAD -> when (sanidadSubTab) {
+            0 -> "Vacunación"
+            1 -> "Pesaje"
+            else -> "Aspersión"
+        }
+        GanadoTab.REPRODUCCION -> when (reproSubTab) {
+            0 -> "Inseminación"
+            1 -> "Preñez"
+            else -> "Partos"
+        }
+        GanadoTab.DISTRIBUCION -> stringResource(R.string.nav_distribucion)
+    }
+
+    val navigateTo: (GanadoTab, Int?, Int?) -> Unit = { tab, sanidadSub, reproSub ->
+        if (sanidadSub != null) sanidadSubTab = sanidadSub
+        if (reproSub != null) reproSubTab = reproSub
+        currentTab = tab
+        scope.launch { drawerState.close() }
+    }
+
+    if (drawerState.isOpen) {
+        BackHandler {
+            scope.launch { drawerState.close() }
+        }
+    } else if (currentTab != GanadoTab.RESUMEN) {
         BackHandler {
             currentTab = GanadoTab.RESUMEN
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val useRail = maxWidth >= 600.dp
+    val drawerItemColors = NavigationDrawerItemDefaults.colors(
+        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+        selectedIconColor = MaterialTheme.colorScheme.primary,
+        selectedTextColor = MaterialTheme.colorScheme.primary,
+        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+        selectedBadgeColor = MaterialTheme.colorScheme.primary,
+        unselectedBadgeColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 
-        Row(modifier = Modifier.fillMaxSize()) {
-            if (useRail) {
-                NavigationRail(
-                    containerColor = MaterialTheme.colorScheme.surface,
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = true,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                drawerContentColor = MaterialTheme.colorScheme.onSurface,
+                drawerTonalElevation = 0.dp,
+                modifier = Modifier.widthIn(max = 310.dp)
+            ) {
+                Column(
                     modifier = Modifier
                         .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .windowInsetsPadding(WindowInsets.statusBars)
                         .windowInsetsPadding(WindowInsets.navigationBars)
+                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    GanadoTab.entries.forEach { tab ->
-                        val selected = currentTab == tab
-                        NavigationRailItem(
-                            selected = selected,
-                            onClick = { currentTab = tab },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = buildHeaderDisplayTitle(
+                                farmName = farmProfile.farmName,
+                                fallbackAppName = stringResource(R.string.app_name)
                             ),
-                            icon = {
-                                val iconRes = tab.customIconRes
-                                if (iconRes != null) {
-                                    Icon(
-                                        painter = painterResource(iconRes),
-                                        contentDescription = stringResource(tab.labelRes),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                } else {
-                                    val vector = if (selected) tab.selectedIcon else tab.unselectedIcon
-                                    if (vector != null) {
-                                        Icon(
-                                            imageVector = vector,
-                                            contentDescription = stringResource(tab.labelRes)
-                                        )
-                                    }
-                                }
-                            },
-                            label = { Text(stringResource(tab.labelRes)) }
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        Text(
+                            text = farmProfile.ownerName.ifBlank { rancherName },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+
+                    Text(
+                        text = "PRINCIPAL",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.nav_resumen)) },
+                        icon = {
+                            Icon(
+                                imageVector = if (currentTab == GanadoTab.RESUMEN) Icons.Filled.Dashboard else Icons.Outlined.Dashboard,
+                                contentDescription = null
+                            )
+                        },
+                        selected = currentTab == GanadoTab.RESUMEN,
+                        onClick = { navigateTo(GanadoTab.RESUMEN, null, null) },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("nav_resumen")
+                    )
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.nav_inventario)) },
+                        icon = {
+                            Icon(
+                                imageVector = if (currentTab == GanadoTab.INVENTARIO) Icons.Filled.Pets else Icons.Outlined.Pets,
+                                contentDescription = null
+                            )
+                        },
+                        badge = if (animalsList.isNotEmpty()) {
+                            { Text("${animalsList.size}", style = MaterialTheme.typography.labelSmall) }
+                        } else null,
+                        selected = currentTab == GanadoTab.INVENTARIO,
+                        onClick = { navigateTo(GanadoTab.INVENTARIO, null, null) },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("nav_inventario")
+                    )
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.nav_distribucion)) },
+                        icon = {
+                            Icon(
+                                imageVector = if (currentTab == GanadoTab.DISTRIBUCION) Icons.Filled.Layers else Icons.Outlined.Layers,
+                                contentDescription = null
+                            )
+                        },
+                        badge = if (lotsList.isNotEmpty()) {
+                            { Text("${lotsList.size}", style = MaterialTheme.typography.labelSmall) }
+                        } else null,
+                        selected = currentTab == GanadoTab.DISTRIBUCION,
+                        onClick = { navigateTo(GanadoTab.DISTRIBUCION, null, null) },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("nav_distribucion")
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+
+                    Text(
+                        text = "SANIDAD Y PESO",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Vacunación") },
+                        icon = { Icon(Icons.Default.Vaccines, contentDescription = null) },
+                        selected = currentTab == GanadoTab.SANIDAD && sanidadSubTab == 0,
+                        onClick = { navigateTo(GanadoTab.SANIDAD, 0, null) },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("nav_sanidad_vacunacion")
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Pesaje") },
+                        icon = { Icon(Icons.Default.MonitorWeight, contentDescription = null) },
+                        selected = currentTab == GanadoTab.SANIDAD && sanidadSubTab == 1,
+                        onClick = { navigateTo(GanadoTab.SANIDAD, 1, null) },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("nav_sanidad_pesaje")
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Aspersión") },
+                        icon = { Icon(Icons.Default.WaterDrop, contentDescription = null) },
+                        selected = currentTab == GanadoTab.SANIDAD && sanidadSubTab == 2,
+                        onClick = { navigateTo(GanadoTab.SANIDAD, 2, null) },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("nav_sanidad_aspersion")
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+
+                    Text(
+                        text = "REPRODUCCIÓN",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Inseminación") },
+                        icon = { Icon(Icons.Default.Science, contentDescription = null) },
+                        selected = currentTab == GanadoTab.REPRODUCCION && reproSubTab == 0,
+                        onClick = { navigateTo(GanadoTab.REPRODUCCION, null, 0) },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("nav_repro_inseminacion")
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Preñez") },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_cow_pregnant),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        },
+                        selected = currentTab == GanadoTab.REPRODUCCION && reproSubTab == 1,
+                        onClick = { navigateTo(GanadoTab.REPRODUCCION, null, 1) },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("nav_repro_prenez")
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Partos") },
+                        icon = {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_cow_calving),
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        },
+                        selected = currentTab == GanadoTab.REPRODUCCION && reproSubTab == 2,
+                        onClick = { navigateTo(GanadoTab.REPRODUCCION, null, 2) },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("nav_repro_partos")
+                    )
+
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+
+                    Text(
+                        text = "HERRAMIENTAS",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    )
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.calendar_title)) },
+                        icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            showCalendarSheet = true
+                        },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("drawer_calendar_item")
+                    )
+                    NavigationDrawerItem(
+                        label = { Text(stringResource(R.string.drive_backup_title)) },
+                        icon = { Icon(Icons.Default.Backup, contentDescription = null) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            showDriveSheet = true
+                        },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("drawer_drive_item")
+                    )
+                    NavigationDrawerItem(
+                        label = { Text("Finca y cuenta") },
+                        icon = { Icon(Icons.Default.Person, contentDescription = null) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            showAccountDialog = true
+                        },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("drawer_account_item")
+                    )
+                }
+            }
+        }
+    ) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 0.dp
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .windowInsetsPadding(WindowInsets.statusBars)
+                                .height(52.dp)
+                                .padding(start = 4.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { scope.launch { drawerState.open() } },
+                                modifier = Modifier.testTag("open_navigation_drawer_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = "Abrir menú",
+                                    tint = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(0.dp)
+                            ) {
+                                Text(
+                                    text = buildHeaderDisplayTitle(
+                                        farmName = farmProfile.farmName,
+                                        fallbackAppName = stringResource(R.string.app_name)
+                                    ),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("top_bar_farm_title")
+                                )
+                                Text(
+                                    text = buildHeaderSubtitle(
+                                        ownerName = farmProfile.ownerName,
+                                        tabLabel = activeSectionLabel
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { showDriveSheet = true },
+                                modifier = Modifier
+                                    .testTag("open_drive_backup_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Backup,
+                                    contentDescription = stringResource(R.string.drive_backup_title),
+                                    modifier = Modifier.size(20.dp),
+                                    tint = if (driveState.pendingBackup) {
+                                        StatusWarning
+                                    } else if (driveState.isConnected) {
+                                        StatusHealthy
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            IconButton(
+                                onClick = { showCalendarSheet = true },
+                                modifier = Modifier
+                                    .testTag("open_calendar_agenda_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CalendarMonth,
+                                    contentDescription = stringResource(R.string.calendar_title),
+                                    modifier = Modifier.size(20.dp),
+                                    tint = if (calendarState.isIntegrated) {
+                                        StatusHealthy
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
+                                )
+                            }
+                            ConnectivityStatusChip(
+                                isCloudSession = isCloudSession,
+                                isOnline = isOnline,
+                                onClick = { showAccountDialog = true }
+                            )
+                            IconButton(
+                                onClick = { showAccountDialog = true },
+                                modifier = Modifier
+                                    .testTag("account_action_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (isCloudSession) {
+                                        Icons.AutoMirrored.Filled.Logout
+                                    } else {
+                                        Icons.Default.Person
+                                    },
+                                    contentDescription = if (isCloudSession) {
+                                        stringResource(R.string.sign_out)
+                                    } else {
+                                        "Finca y cuenta"
+                                    },
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
-
-            Scaffold(
-                modifier = Modifier.weight(1f),
-                containerColor = MaterialTheme.colorScheme.background,
-                snackbarHost = { SnackbarHost(snackbarHostState) },
-                topBar = {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp
-                    ) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .windowInsetsPadding(WindowInsets.statusBars)
-                                    .height(48.dp)
-                                    .padding(start = 14.dp, end = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(0.dp)
-                                ) {
-                                    Text(
-                                        text = buildHeaderDisplayTitle(
-                                            farmName = farmProfile.farmName,
-                                            fallbackAppName = stringResource(R.string.app_name)
-                                        ),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.testTag("top_bar_farm_title")
-                                    )
-                                    Text(
-                                        text = buildHeaderSubtitle(
-                                            ownerName = farmProfile.ownerName,
-                                            tabLabel = stringResource(currentTab.labelRes)
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { showDriveSheet = true },
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .testTag("open_drive_backup_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Backup,
-                                        contentDescription = stringResource(R.string.drive_backup_title),
-                                        modifier = Modifier.size(20.dp),
-                                        tint = if (driveState.pendingBackup) {
-                                            StatusWarning
-                                        } else if (driveState.isConnected) {
-                                            StatusHealthy
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { showCalendarSheet = true },
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .testTag("open_calendar_agenda_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.CalendarMonth,
-                                        contentDescription = stringResource(R.string.calendar_title),
-                                        modifier = Modifier.size(20.dp),
-                                        tint = if (calendarState.isIntegrated) {
-                                            StatusHealthy
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                }
-                                ConnectivityStatusChip(
-                                    isCloudSession = isCloudSession,
-                                    isOnline = isOnline,
-                                    onClick = { showAccountDialog = true }
-                                )
-                                IconButton(
-                                    onClick = { showAccountDialog = true },
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .testTag("account_action_button")
-                                ) {
-                                    Icon(
-                                        imageVector = if (isCloudSession) {
-                                            Icons.AutoMirrored.Filled.Logout
-                                        } else {
-                                            Icons.Default.Person
-                                        },
-                                        contentDescription = if (isCloudSession) {
-                                            stringResource(R.string.sign_out)
-                                        } else {
-                                            "Finca y cuenta"
-                                        },
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        }
-                    }
-                },
-                bottomBar = {
-                    if (!useRail) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .windowInsetsPadding(WindowInsets.navigationBars)
-                                        .height(54.dp)
-                                        .padding(horizontal = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    GanadoTab.entries.forEach { tab ->
-                                        val selected = currentTab == tab
-                                        val label = stringResource(tab.labelRes)
-                                        val tint = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .fillMaxHeight()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .clickable { currentTab = tab }
-                                                .testTag("nav_${tab.name.lowercase()}"),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.Center
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .width(42.dp)
-                                                    .height(24.dp)
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(
-                                                        if (selected) MaterialTheme.colorScheme.primaryContainer
-                                                        else Color.Transparent
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                val iconRes = tab.customIconRes
-                                                if (iconRes != null) {
-                                                    Icon(
-                                                        painter = painterResource(iconRes),
-                                                        contentDescription = label,
-                                                        tint = tint,
-                                                        modifier = Modifier.size(19.dp)
-                                                    )
-                                                } else {
-                                                    val vector = if (selected) tab.selectedIcon else tab.unselectedIcon
-                                                    if (vector != null) {
-                                                        Icon(
-                                                            imageVector = vector,
-                                                            contentDescription = label,
-                                                            tint = tint,
-                                                            modifier = Modifier.size(19.dp)
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                            Spacer(modifier = Modifier.height(2.dp))
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = tint,
-                                                maxLines = 1,
-                                                softWrap = false,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            ) { innerPadding ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
                     // Offline / Local-to-Cloud Sync Status Banner
                     if (!isOnline) {
                         Surface(
@@ -970,11 +1159,23 @@ private fun MainGanadoShell(
                                 inseminationsState = inseminationsState,
                                 pregnanciesState = pregnanciesState,
                                 calvingsState = calvingsState,
+                                strawRegistry = strawRegistry,
                                 displayMode = displayMode,
                                 isSaving = isSaving,
                                 onDisplayModeChange = handleDisplayModeChange,
                                 onOpenAddInsemination = { cow ->
                                     activeModal = ActiveFormModal.InseminationModal(cow?.let { listOf(it) } ?: emptyList())
+                                },
+                                onOpenAddInseminationWithStraw = { straw ->
+                                    activeModal = ActiveFormModal.InseminationModal(prefillStraw = straw)
+                                },
+                                onAddStrawCatalogItem = { item ->
+                                    strawCatalog = StrawCatalogStore.addOrUpdate(context, item)
+                                    viewModel.showFeedback("Pajuela ${item.codigo} guardada en el registro")
+                                },
+                                onRemoveStrawCatalogItem = { code ->
+                                    strawCatalog = StrawCatalogStore.remove(context, code)
+                                    viewModel.showFeedback("Pajuela $code quitada del registro")
                                 },
                                 onOpenAddPregnancy = { activeModal = ActiveFormModal.PregnancyModal },
                                 onOpenAddCalving = { cow, preg ->
@@ -993,12 +1194,22 @@ private fun MainGanadoShell(
                                 onDeletePregnancy = viewModel::deletePregnancy,
                                 onDeleteCalving = viewModel::deleteCalving
                             )
+
+                            GanadoTab.DISTRIBUCION -> DistribucionScreen(
+                                lotsState = lotsState,
+                                animals = animalsList,
+                                displayMode = displayMode,
+                                isSaving = isSaving,
+                                onDisplayModeChange = handleDisplayModeChange,
+                                onOpenAddLot = { activeModal = ActiveFormModal.LotModal() },
+                                onEditLot = { lot -> activeModal = ActiveFormModal.LotModal(lot) },
+                                onDeleteLot = { id -> viewModel.deleteLot(id) }
+                            )
                         }
                     }
                 }
             }
         }
-    }
 
     when (val modal = activeModal) {
         is ActiveFormModal.AnimalModal -> AnimalFormSheet(
@@ -1046,6 +1257,12 @@ private fun MainGanadoShell(
             females = femalesList,
             bulls = bullsList,
             preselectedCows = modal.preselectedCows,
+            existingStraws = strawRegistry,
+            initialStraw = modal.prefillStraw,
+            onAddStrawCatalogItem = { item ->
+                strawCatalog = StrawCatalogStore.addOrUpdate(context, item)
+                viewModel.showFeedback("Pajuela ${item.codigo} añadida al registro")
+            },
             isSaving = isSaving,
             onDismiss = { activeModal = null },
             onSaveBatch = { records ->
@@ -1070,6 +1287,16 @@ private fun MainGanadoShell(
             onDismiss = { activeModal = null },
             onSave = { record ->
                 viewModel.addCalving(record) { activeModal = null }
+            }
+        )
+        is ActiveFormModal.LotModal -> LotFormSheet(
+            initialLot = modal.initial,
+            allAnimals = animalsList,
+            existingLots = lotsList,
+            isSaving = isSaving,
+            onDismiss = { activeModal = null },
+            onSave = { lot ->
+                viewModel.saveLot(lot) { activeModal = null }
             }
         )
         null -> Unit
@@ -1193,7 +1420,10 @@ private fun MainGanadoShell(
                 Text(if (isCloudSession) "Finca y cuenta" else "Finca y modo local")
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
                         shape = MaterialTheme.shapes.medium,
@@ -1465,7 +1695,10 @@ private fun MainGanadoShell(
             },
             title = { Text("Nombre de la finca y propietario") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Text(
                         text = "El nombre de la finca se mostrará en el título del encabezado principal.",
                         style = MaterialTheme.typography.bodySmall,

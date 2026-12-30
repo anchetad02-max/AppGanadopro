@@ -6,6 +6,7 @@ import android.content.Context
 import com.example.model.Animal
 import com.example.model.CalvingRecord
 import com.example.model.InseminationRecord
+import com.example.model.LotRecord
 import com.example.model.PregnancyRecord
 import com.example.model.SprayBathRecord
 import com.example.model.VaccinationRecord
@@ -67,11 +68,12 @@ data class GanadoDriveBackupPayload(
     val inseminations: List<InseminationBackupDto> = emptyList(),
     val pregnancies: List<PregnancyBackupDto> = emptyList(),
     val calvings: List<CalvingBackupDto> = emptyList(),
-    val sprayBaths: List<SprayBathBackupDto> = emptyList()
+    val sprayBaths: List<SprayBathBackupDto> = emptyList(),
+    val lots: List<LotBackupDto> = emptyList()
 ) {
     fun totalRecordCount(): Int =
         animals.size + vaccinations.size + sprayBaths.size + weights.size +
-            inseminations.size + pregnancies.size + calvings.size
+            inseminations.size + pregnancies.size + calvings.size + lots.size
 }
 
 @JsonClass(generateAdapter = true)
@@ -94,9 +96,11 @@ data class AnimalBackupDto(
     val numeroPartos: Long = 0L,
     val madreId: String = "",
     val madreNombre: String = "",
+    val madreRaza: String = "",
     val madrePureza: String = "",
     val padreId: String = "",
     val padreNombre: String = "",
+    val padreRaza: String = "",
     val nivelPureza: String = "",
     val padrePureza: String = "",
     val notas: String = ""
@@ -190,6 +194,16 @@ data class CalvingBackupDto(
     val sexoCria: String = "",
     val pesoCriaKg: Double = 0.0,
     val observaciones: String = ""
+)
+
+@JsonClass(generateAdapter = true)
+data class LotBackupDto(
+    val id: String = "",
+    val nombre: String = "",
+    val ubicacion: String = "",
+    val fecha: String = "",
+    val animalIds: List<String> = emptyList(),
+    val notas: String = ""
 )
 
 @JsonClass(generateAdapter = true)
@@ -324,7 +338,8 @@ fun buildDriveBackupPayload(
     exportedAtIso: String = currentIsoTimestampUtc(),
     farmName: String = "",
     ownerName: String = "",
-    sprayBaths: List<SprayBathRecord> = emptyList()
+    sprayBaths: List<SprayBathRecord> = emptyList(),
+    lots: List<LotRecord> = emptyList()
 ): GanadoDriveBackupPayload {
     return GanadoDriveBackupPayload(
         version = 1,
@@ -352,9 +367,11 @@ fun buildDriveBackupPayload(
                 numeroPartos = it.numeroPartos,
                 madreId = it.madreId,
                 madreNombre = it.madreNombre,
+                madreRaza = it.madreRaza,
                 madrePureza = it.madrePureza,
                 padreId = it.padreId,
                 padreNombre = it.padreNombre,
+                padreRaza = it.padreRaza,
                 nivelPureza = it.nivelPureza,
                 padrePureza = it.padrePureza,
                 notas = it.notas
@@ -449,6 +466,16 @@ fun buildDriveBackupPayload(
                 fechaAplicacion = it.fechaAplicacion,
                 observaciones = it.observaciones
             )
+        },
+        lots = lots.sortedBy { it.id }.map {
+            LotBackupDto(
+                id = it.id,
+                nombre = it.nombre,
+                ubicacion = it.ubicacion,
+                fecha = it.fecha,
+                animalIds = it.animalIds.distinct(),
+                notas = it.notas
+            )
         }
     )
 }
@@ -474,9 +501,11 @@ fun GanadoDriveBackupPayload.toDomainLists(): BackupDomainLists = BackupDomainLi
             numeroPartos = it.numeroPartos,
             madreId = it.madreId,
             madreNombre = it.madreNombre,
+            madreRaza = it.madreRaza,
             madrePureza = it.madrePureza,
             padreId = it.padreId,
             padreNombre = it.padreNombre,
+            padreRaza = it.padreRaza,
             nivelPureza = it.nivelPureza,
             padrePureza = it.padrePureza,
             notas = it.notas
@@ -571,6 +600,16 @@ fun GanadoDriveBackupPayload.toDomainLists(): BackupDomainLists = BackupDomainLi
             fechaAplicacion = it.fechaAplicacion,
             observaciones = it.observaciones
         )
+    },
+    lots = lots.map {
+        LotRecord(
+            id = it.id,
+            nombre = it.nombre,
+            ubicacion = it.ubicacion,
+            fecha = it.fecha,
+            animalIds = it.animalIds.distinct(),
+            notas = it.notas
+        )
     }
 )
 
@@ -581,7 +620,8 @@ data class BackupDomainLists(
     val inseminations: List<InseminationRecord>,
     val pregnancies: List<PregnancyRecord>,
     val calvings: List<CalvingRecord>,
-    val sprayBaths: List<SprayBathRecord> = emptyList()
+    val sprayBaths: List<SprayBathRecord> = emptyList(),
+    val lots: List<LotRecord> = emptyList()
 )
 
 private val sharedMoshi: Moshi by lazy {
