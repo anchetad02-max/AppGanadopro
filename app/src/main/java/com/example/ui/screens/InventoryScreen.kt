@@ -10,15 +10,16 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -108,6 +109,8 @@ import com.example.ui.components.DateFieldWithPicker
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.EnumChipsRow
 import com.example.ui.components.GuardedFormSheet
+import com.example.ui.components.modalSheetSafeBottomPadding
+import com.example.ui.components.rememberHostNavigationBarBottomInset
 import com.example.ui.components.RecordDisplayModeToggle
 import com.example.ui.components.ReproductiveBadge
 import com.example.ui.components.StatusBadge
@@ -852,11 +855,13 @@ private fun AnimalDetailSheet(
     onAddSprayBath: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val hostBottomInset = rememberHostNavigationBarBottomInset()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         sheetMaxWidth = 640.dp,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         tonalElevation = 0.dp
@@ -864,8 +869,7 @@ private fun AnimalDetailSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .imePadding()
+                .modalSheetSafeBottomPadding(hostBottomInset)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
@@ -1077,6 +1081,7 @@ private fun DetailLine(label: String, value: String) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AnimalFormSheet(
     initialAnimal: Animal?,
@@ -1508,11 +1513,10 @@ fun AnimalFormSheet(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             val currentPartos = numeroPartosText.toLongOrNull() ?: 0L
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 listOf(0L, 1L, 2L, 3L, 4L, 5L).forEach { option ->
                                     val isSelected = if (option < 5L) currentPartos == option else currentPartos >= 5L
