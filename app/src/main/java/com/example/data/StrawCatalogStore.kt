@@ -24,11 +24,18 @@ object StrawCatalogStore {
                     val obj = arr.optJSONObject(i) ?: continue
                     val code = obj.optString("codigo", "").trim().take(40)
                     if (code.isNotEmpty()) {
+                        val nombre = obj.optString("nombre", "").trim().take(80)
+                        val raza = obj.optString("raza", "").trim().take(60)
+                        val legacyBull = obj.optString("toroRaza", "").trim().take(80)
+                        val cantidad = obj.optInt("cantidad", 0).coerceAtLeast(0)
                         add(
                             StrawCatalogItem(
                                 codigo = code,
-                                toroRaza = obj.optString("toroRaza", "").trim().take(80),
-                                toroPureza = obj.optString("toroPureza", "").trim().take(50)
+                                nombre = nombre,
+                                raza = raza,
+                                toroRaza = legacyBull,
+                                toroPureza = obj.optString("toroPureza", "").trim().take(50),
+                                cantidad = cantidad
                             )
                         )
                     }
@@ -37,28 +44,99 @@ object StrawCatalogStore {
         }.getOrDefault(emptyList())
     }
 
-    fun addOrUpdate(context: Context, item: StrawCatalogItem): List<StrawCatalogItem> {
+    fun addOrUpdate(
+        context: Context,
+        item: StrawCatalogItem,
+        addToExistingQuantity: Boolean = false
+    ): List<StrawCatalogItem> {
         val cleanCode = item.codigo.trim().take(40)
         if (cleanCode.isEmpty()) return readAll(context)
         val normalized = normalizeStrawCode(cleanCode)
         val existing = readAll(context).toMutableList()
         val index = existing.indexOfFirst { normalizeStrawCode(it.codigo) == normalized }
-        val sanitized = StrawCatalogItem(
-            codigo = cleanCode,
-            toroRaza = item.toroRaza.trim().take(80),
-            toroPureza = item.toroPureza.trim().take(50)
-        )
+        val cleanName = item.nombre.trim().take(80)
+        val cleanBreed = item.raza.trim().take(60)
+        val cleanLegacy = item.toroRaza.trim().take(80).ifBlank {
+            listOf(cleanName, cleanBreed).filter { it.isNotEmpty() }.joinToString(" - ").take(80)
+        }
+        val cleanPurity = item.toroPureza.trim().take(50)
+        val cleanQty = item.cantidad.coerceAtLeast(0)
+
         if (index >= 0) {
             val prev = existing[index]
+            val mergedName = cleanName.ifBlank { prev.nombre }
+            val mergedBreed = cleanBreed.ifBlank { prev.raza }
+            val mergedLegacy = cleanLegacy.ifBlank {
+                listOf(mergedName, mergedBreed).filter { it.isNotEmpty() }.joinToString(" - ").take(80)
+            }.ifBlank { prev.toroRaza }
+            val mergedQty = if (addToExistingQuantity) {
+                (prev.cantidad.coerceAtLeast(0) + cleanQty).coerceAtLeast(0)
+            } else {
+                cleanQty
+            }
             existing[index] = StrawCatalogItem(
-                codigo = sanitized.codigo,
-                toroRaza = sanitized.toroRaza.ifBlank { prev.toroRaza },
-                toroPureza = sanitized.toroPureza.ifBlank { prev.toroPureza }
+                codigo = cleanCode,
+                nombre = mergedName,
+                raza = mergedBreed,
+                toroRaza = mergedLegacy,
+                toroPureza = cleanPurity.ifBlank { prev.toroPureza },
+                cantidad = mergedQty
             )
         } else {
-            existing.add(sanitized)
+            existing.add(
+                StrawCatalogItem(
+                    codigo = cleanCode,
+                    nombre = cleanName,
+                    raza = cleanBreed,
+                    toroRaza = cleanLegacy,
+                    toroPureza = cleanPurity,
+                    cantidad = cleanQty
+                )
+            )
         }
         persist(context, existing)
+        return existing
+    }
+
+    fun consumeBatch(
+        context: Context,
+        countsByNormalizedCode: Map<String, Int>
+    ): List<StrawCatalogItem> {
+        if (countsByNormalizedCode.isEmpty()) return readAll(context)
+        val existing = readAll(context).toMutableList()
+        var changed = false
+        for (i in existing.indices) {
+            val item = existing[i]
+            val delta = countsByNormalizedCode[normalizeStrawCode(item.codigo)] ?: 0
+            if (delta > 0) {
+                val updatedQty = (item.cantidad - delta).coerceAtLeast(0)
+                if (updatedQty != item.cantidad) {
+                    existing[i] = item.copy(cantidad = updatedQty)
+                    changed = true
+                }
+            }
+        }
+        if (changed) {
+            persist(context, existing)
+        }
+        return existing
+    }
+
+    fun restore(
+        context: Context,
+        codigo: String,
+        amount: Int = 1
+    ): List<StrawCatalogItem> {
+        val cleanAmount = amount.coerceAtLeast(0)
+        val normalized = normalizeStrawCode(codigo)
+        if (normalized.isEmpty() || cleanAmount == 0) return readAll(context)
+        val existing = readAll(context).toMutableList()
+        val index = existing.indexOfFirst { normalizeStrawCode(it.codigo) == normalized }
+        if (index >= 0) {
+            val prev = existing[index]
+            existing[index] = prev.copy(cantidad = (prev.cantidad.coerceAtLeast(0) + cleanAmount))
+            persist(context, existing)
+        }
         return existing
     }
 
@@ -75,8 +153,11 @@ object StrawCatalogStore {
             arr.put(
                 JSONObject().apply {
                     put("codigo", item.codigo)
+                    put("nombre", item.nombre)
+                    put("raza", item.raza)
                     put("toroRaza", item.toroRaza)
                     put("toroPureza", item.toroPureza)
+                    put("cantidad", item.cantidad.coerceAtLeast(0))
                 }
             )
         }

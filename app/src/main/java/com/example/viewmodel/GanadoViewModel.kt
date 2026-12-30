@@ -528,10 +528,13 @@ class GanadoViewModel(
         }
     }
 
-    fun deleteInsemination(id: String) {
+    fun deleteInsemination(id: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             dataSource.deleteInsemination(id)
-                .onSuccess { _feedbackMessage.value = "Inseminación eliminada" }
+                .onSuccess {
+                    _feedbackMessage.value = "Servicio eliminado"
+                    onDone()
+                }
                 .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Error al eliminar" }
         }
     }

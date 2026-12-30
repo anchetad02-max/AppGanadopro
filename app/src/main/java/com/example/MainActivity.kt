@@ -136,6 +136,7 @@ import com.example.model.LotRecord
 import com.example.model.PregnancyRecord
 import com.example.model.StrawRegistryEntry
 import com.example.model.buildStrawRegistry
+import com.example.model.normalizeStrawCode
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.AppUpdateDialogPhase
 import com.example.ui.screens.AgendaCalendarSheet
@@ -580,7 +581,7 @@ private fun MainGanadoShell(
             else -> "Aspersión"
         }
         GanadoTab.REPRODUCCION -> when (reproSubTab) {
-            0 -> "Inseminación"
+            0 -> "Servicio"
             1 -> "Preñez"
             else -> "Partos"
         }
@@ -767,7 +768,7 @@ private fun MainGanadoShell(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     )
                     NavigationDrawerItem(
-                        label = { Text("Inseminación") },
+                        label = { Text("Servicio") },
                         icon = { Icon(Icons.Default.Science, contentDescription = null) },
                         selected = currentTab == GanadoTab.REPRODUCCION && reproSubTab == 0,
                         onClick = { navigateTo(GanadoTab.REPRODUCCION, null, 0) },
@@ -1079,6 +1080,7 @@ private fun MainGanadoShell(
                                 inseminationsState = inseminationsState,
                                 pregnanciesState = pregnanciesState,
                                 calvingsState = calvingsState,
+                                strawRegistry = strawRegistry,
                                 herdAgendaCount = herdAgendaEvents.size,
                                 syncedCalendarKeys = calendarState.syncedKeys,
                                 isCalendarConnected = calendarState.isIntegrated,
@@ -1098,6 +1100,10 @@ private fun MainGanadoShell(
                                 onNavigateToVaccinations = {
                                     sanidadSubTab = 0
                                     currentTab = GanadoTab.SANIDAD
+                                },
+                                onNavigateToStraws = {
+                                    reproSubTab = 0
+                                    currentTab = GanadoTab.REPRODUCCION
                                 },
                                 onOpenCalendarAgenda = { showCalendarSheet = true }
                             )
@@ -1169,13 +1175,22 @@ private fun MainGanadoShell(
                                 onOpenAddInseminationWithStraw = { straw ->
                                     activeModal = ActiveFormModal.InseminationModal(prefillStraw = straw)
                                 },
-                                onAddStrawCatalogItem = { item ->
-                                    strawCatalog = StrawCatalogStore.addOrUpdate(context, item)
-                                    viewModel.showFeedback("Pajuela ${item.codigo} guardada en el registro")
+                                onAddStrawCatalogItem = { item, addToExisting ->
+                                    strawCatalog = StrawCatalogStore.addOrUpdate(
+                                        context = context,
+                                        item = item,
+                                        addToExistingQuantity = addToExisting
+                                    )
+                                    val msg = if (addToExisting) {
+                                        "Pajuela ${item.codigo} (+${item.cantidad}) guardada en inventario"
+                                    } else {
+                                        "Pajuela ${item.codigo} actualizada (${item.cantidad} disp.)"
+                                    }
+                                    viewModel.showFeedback(msg)
                                 },
                                 onRemoveStrawCatalogItem = { code ->
                                     strawCatalog = StrawCatalogStore.remove(context, code)
-                                    viewModel.showFeedback("Pajuela $code quitada del registro")
+                                    viewModel.showFeedback("Pajuela $code quitada del inventario")
                                 },
                                 onOpenAddPregnancy = { activeModal = ActiveFormModal.PregnancyModal },
                                 onOpenAddCalving = { cow, preg ->
@@ -1190,7 +1205,15 @@ private fun MainGanadoShell(
                                 onCompleteCalving = { calv, status, tipo, crias, sexo, peso, obs ->
                                     viewModel.completeCalving(calv, status, tipo, crias, sexo, peso, obs)
                                 },
-                                onDeleteInsemination = viewModel::deleteInsemination,
+                                onDeleteInsemination = { id ->
+                                    val target = inseminationsList.firstOrNull { it.id == id }
+                                    viewModel.deleteInsemination(id) {
+                                        val code = target?.codigoPajilla.orEmpty()
+                                        if (code.isNotBlank()) {
+                                            strawCatalog = StrawCatalogStore.restore(context, code, 1)
+                                        }
+                                    }
+                                },
                                 onDeletePregnancy = viewModel::deletePregnancy,
                                 onDeleteCalving = viewModel::deleteCalving
                             )
@@ -1260,13 +1283,26 @@ private fun MainGanadoShell(
             existingStraws = strawRegistry,
             initialStraw = modal.prefillStraw,
             onAddStrawCatalogItem = { item ->
-                strawCatalog = StrawCatalogStore.addOrUpdate(context, item)
-                viewModel.showFeedback("Pajuela ${item.codigo} añadida al registro")
+                strawCatalog = StrawCatalogStore.addOrUpdate(
+                    context = context,
+                    item = item,
+                    addToExistingQuantity = true
+                )
+                viewModel.showFeedback("Pajuela ${item.codigo} añadida al inventario")
             },
             isSaving = isSaving,
             onDismiss = { activeModal = null },
             onSaveBatch = { records ->
-                viewModel.addInseminations(records) { activeModal = null }
+                viewModel.addInseminations(records) {
+                    val consumedByCode = records
+                        .filter { it.codigoPajilla.isNotBlank() }
+                        .groupingBy { normalizeStrawCode(it.codigoPajilla) }
+                        .eachCount()
+                    if (consumedByCode.isNotEmpty()) {
+                        strawCatalog = StrawCatalogStore.consumeBatch(context, consumedByCode)
+                    }
+                    activeModal = null
+                }
             }
         )
         is ActiveFormModal.PregnancyModal -> PregnancyFormSheet(

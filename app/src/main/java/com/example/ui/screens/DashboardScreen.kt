@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -74,7 +75,10 @@ import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
 import com.example.model.PregnancyStatus
+import com.example.model.StrawBreedSummary
+import com.example.model.StrawRegistryEntry
 import com.example.model.VaccinationRecord
+import com.example.model.buildStrawBreedSummaries
 import com.example.model.formatAnimalLabel
 import com.example.model.resolvePregnancyGestationMonths
 import com.example.ui.components.EmptyStateCard
@@ -114,6 +118,7 @@ fun DashboardScreen(
     inseminationsState: UiState<List<InseminationRecord>>,
     pregnanciesState: UiState<List<PregnancyRecord>>,
     calvingsState: UiState<List<CalvingRecord>>,
+    strawRegistry: List<StrawRegistryEntry> = emptyList(),
     herdAgendaCount: Int = 0,
     syncedCalendarKeys: Set<String> = emptySet(),
     isCalendarConnected: Boolean = false,
@@ -125,6 +130,7 @@ fun DashboardScreen(
     onNavigateToPregnancy: () -> Unit,
     onNavigateToCalving: () -> Unit,
     onNavigateToVaccinations: () -> Unit,
+    onNavigateToStraws: () -> Unit = {},
     onOpenCalendarAgenda: () -> Unit = {}
 ) {
     val animals = (animalsState as? UiState.Success)?.data.orEmpty()
@@ -323,6 +329,12 @@ fun DashboardScreen(
 
         if (animalsState is UiState.Success && animals.isEmpty()) {
             item {
+                StrawInventorySummaryCard(
+                    entries = strawRegistry,
+                    onOpenStraws = onNavigateToStraws
+                )
+            }
+            item {
                 EmptyStateCard(
                     title = "Tu inventario ganadero está listo",
                     subtitle = "Agrega tu primera vaca, novilla, ternero o toro para comenzar el control de peso, vacunación y reproducción.",
@@ -402,6 +414,14 @@ fun DashboardScreen(
             // Segmented Herd Composition Ribbon
             item {
                 HerdCompositionStrip(animals = animals, onOpenInventory = onNavigateToInventory)
+            }
+
+            // Straw Inventory Summary by Breed
+            item {
+                StrawInventorySummaryCard(
+                    entries = strawRegistry,
+                    onOpenStraws = onNavigateToStraws
+                )
             }
 
             // Upcoming Pregnancies, Checks, Vaccines & Calendar Sync
@@ -828,6 +848,163 @@ private fun HerdCompositionStrip(
                                 style = MonoCodeStyle,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StrawInventorySummaryCard(
+    entries: List<StrawRegistryEntry>,
+    onOpenStraws: () -> Unit
+) {
+    val palette = listOf(
+        PastureEmerald,
+        StatusPregnancy,
+        SlateCyan,
+        RanchGold,
+        AzureBlue,
+        StatusCalving
+    )
+    val breedSummaries: List<StrawBreedSummary> = remember(entries) { buildStrawBreedSummaries(entries) }
+    val totalAvailable = remember(entries) { entries.sumOf { it.cantidadDisponible.coerceAtLeast(0) } }
+    val totalUsed = remember(entries) { entries.sumOf { it.usageCount.coerceAtLeast(0) } }
+    val barTotal = totalAvailable.coerceAtLeast(1)
+
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .clickable(onClick = onOpenStraws)
+            .testTag("dashboard_straw_summary_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Science,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "Pajuelas por raza",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (breedSummaries.isEmpty()) {
+                                "Sin inventario registrado"
+                            } else {
+                                "${entries.size} código(s) • $totalUsed usada(s) • ${breedSummaries.size} ${if (breedSummaries.size == 1) "raza" else "razas"}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "$totalAvailable DISP.",
+                    style = MonoCodeStyle,
+                    color = if (totalAvailable > 0) StatusHealthy else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            if (breedSummaries.isEmpty()) {
+                Text(
+                    text = "Añade pajuelas con código, nombre, raza y cantidad en Servicio para ver el resumen aquí.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    val withStock = breedSummaries.mapIndexedNotNull { index, summary ->
+                        if (summary.totalAvailable > 0) {
+                            Triple(summary, palette[index % palette.size], summary.totalAvailable)
+                        } else null
+                    }
+                    withStock.forEach { (_, color, count) ->
+                        Box(
+                            modifier = Modifier
+                                .weight((count.toFloat() / barTotal.toFloat()).coerceAtLeast(0.04f))
+                                .fillMaxHeight()
+                                .background(color)
+                        )
+                    }
+                }
+
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    breedSummaries.forEachIndexed { index, summary ->
+                        val color = palette[index % palette.size]
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(if (summary.totalAvailable > 0) color else MaterialTheme.colorScheme.onSurfaceVariant)
+                                )
+                                Text(
+                                    text = summary.raza,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${summary.totalAvailable}",
+                                    style = MonoCodeStyle,
+                                    color = if (summary.totalAvailable > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (summary.totalUsed > 0) {
+                                    Text(
+                                        text = "(${summary.totalUsed} us.)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = StatusWarning
+                                    )
+                                }
+                            }
                         }
                     }
                 }

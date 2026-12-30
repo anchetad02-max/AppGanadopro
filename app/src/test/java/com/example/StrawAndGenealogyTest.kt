@@ -14,6 +14,7 @@ import com.example.model.BullPurityLevel
 import com.example.model.InseminationRecord
 import com.example.model.StrawCatalogItem
 import com.example.model.buildAnimalGenealogyReport
+import com.example.model.buildStrawBreedSummaries
 import com.example.model.buildStrawRegistry
 import com.example.model.filterStrawRegistry
 import com.example.model.resolveDamBreed
@@ -115,6 +116,103 @@ class StrawAndGenealogyTest {
 
         StrawCatalogStore.remove(context, "BR-09")
         assertTrue(StrawCatalogStore.readAll(context).isEmpty())
+    }
+
+    @Test
+    fun strawCatalogStoreTracksQuantityConsumeRestoreAndLegacyJson() {
+        StrawCatalogStore.addOrUpdate(
+            context,
+            StrawCatalogItem(
+                codigo = "PJ-301",
+                nombre = "Rey del Valle",
+                raza = "Brahman Gris",
+                cantidad = 5
+            ),
+            addToExistingQuantity = true
+        )
+        StrawCatalogStore.addOrUpdate(
+            context,
+            StrawCatalogItem(
+                codigo = "pj-301",
+                nombre = "",
+                raza = "",
+                cantidad = 3
+            ),
+            addToExistingQuantity = true
+        )
+        val afterSum = StrawCatalogStore.readAll(context).single()
+        assertEquals("Rey del Valle", afterSum.nombre)
+        assertEquals("Brahman Gris", afterSum.raza)
+        assertEquals(8, afterSum.cantidad)
+
+        val afterConsume = StrawCatalogStore.consumeBatch(context, mapOf("PJ-301" to 3)).single()
+        assertEquals(5, afterConsume.cantidad)
+
+        val afterOverConsume = StrawCatalogStore.consumeBatch(context, mapOf("PJ-301" to 20)).single()
+        assertEquals(0, afterOverConsume.cantidad)
+
+        val afterRestore = StrawCatalogStore.restore(context, "pj-301", 2).single()
+        assertEquals(2, afterRestore.cantidad)
+
+        val afterEdit = StrawCatalogStore.addOrUpdate(
+            context,
+            StrawCatalogItem(
+                codigo = "PJ-301",
+                nombre = "Rey del Valle II",
+                raza = "Brahman Rojo",
+                cantidad = 10
+            ),
+            addToExistingQuantity = false
+        ).single()
+        assertEquals("Rey del Valle II", afterEdit.nombre)
+        assertEquals("Brahman Rojo", afterEdit.raza)
+        assertEquals(10, afterEdit.cantidad)
+
+        // Legacy entry without nombre, raza or cantidad
+        context.getSharedPreferences("ganadopro_straw_catalog", Context.MODE_PRIVATE)
+            .edit()
+            .putString(
+                "items_json",
+                """[{"codigo":"OLD-1","toroRaza":"Angus Legacy","toroPureza":"PURO_REGISTRO"}]"""
+            )
+            .commit()
+        val legacy = StrawCatalogStore.readAll(context).single()
+        assertEquals("OLD-1", legacy.codigo)
+        assertEquals("", legacy.nombre)
+        assertEquals("", legacy.raza)
+        assertEquals("Angus Legacy", legacy.toroRaza)
+        assertEquals(0, legacy.cantidad)
+    }
+
+    @Test
+    fun buildStrawBreedSummariesGroupsCaseInsensitivelyAndTotalsStockAndUsage() {
+        val catalog = listOf(
+            StrawCatalogItem(codigo = "B1", nombre = "Toro 1", raza = "Brahman Gris", cantidad = 4),
+            StrawCatalogItem(codigo = "B2", nombre = "Toro 2", raza = "brahman gris", cantidad = 6),
+            StrawCatalogItem(codigo = "A1", nombre = "Toro 3", raza = "Angus", cantidad = 3)
+        )
+        val inseminations = listOf(
+            InseminationRecord(id = "i1", codigoPajilla = "B1", toroRaza = "Toro 1 - Brahman Gris"),
+            InseminationRecord(id = "i2", codigoPajilla = "A1", toroRaza = "Toro 3 - Angus"),
+            InseminationRecord(id = "i3", codigoPajilla = "A1", toroRaza = "Toro 3 - Angus"),
+            InseminationRecord(id = "i4", codigoPajilla = "H9", toroRaza = "Holstein")
+        )
+        val registry = buildStrawRegistry(inseminations, catalog)
+        val summaries = buildStrawBreedSummaries(registry)
+
+        assertEquals(3, summaries.size)
+        assertEquals("Brahman Gris", summaries[0].raza)
+        assertEquals(10, summaries[0].totalAvailable)
+        assertEquals(1, summaries[0].totalUsed)
+        assertEquals(2, summaries[0].codeCount)
+
+        assertEquals("Angus", summaries[1].raza)
+        assertEquals(3, summaries[1].totalAvailable)
+        assertEquals(2, summaries[1].totalUsed)
+
+        assertEquals("Holstein", summaries[2].raza)
+        assertEquals(0, summaries[2].totalAvailable)
+        assertEquals(1, summaries[2].totalUsed)
     }
 
     @Test
