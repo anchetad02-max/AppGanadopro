@@ -153,6 +153,12 @@ object StrawCatalogStore {
         return updated
     }
 
+    fun clearAll(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { clear() }
+    }
+
     private fun persist(context: Context, items: List<StrawCatalogItem>) {
         val arr = JSONArray()
         items.forEach { item ->

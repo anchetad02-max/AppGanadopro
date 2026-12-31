@@ -40,6 +40,11 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
+import com.example.data.FarmProfilePrefs
+import com.example.data.LivestockRepository
+import com.example.data.LocalLivestockDatabase
+import com.example.data.StrawCatalogStore
+import com.example.drive.DriveBackupStore
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -50,6 +55,7 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -281,6 +287,88 @@ fun signOut(
                 runCatching { Firebase.auth.signOut() }
                 onSignOutComplete()
             }
+        }
+    }
+}
+
+suspend fun clearAllDeviceData(context: Context) {
+    val appCtx = context.applicationContext
+    withContext(Dispatchers.IO) {
+        runCatching { LocalLivestockDatabase.clearAllLocalData(appCtx) }
+        runCatching { StrawCatalogStore.clearAll(appCtx) }
+        runCatching { DriveBackupStore.clearAll(appCtx) }
+        runCatching { FarmProfilePrefs.clearAll(appCtx) }
+    }
+}
+
+fun deleteCloudAccountAndData(
+    context: Context,
+    credentialManager: CredentialManager,
+    scope: CoroutineScope,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+    onCancelled: () -> Unit = {}
+) {
+    if (!isFirebaseConfigured(context)) {
+        onError("No hay una cuenta en la nube activa en esta compilación.")
+        return
+    }
+    val user = Firebase.auth.currentUser
+    if (user == null) {
+        onError("Debes iniciar sesión con Google para eliminar tu cuenta en la nube.")
+        return
+    }
+    val clientId = resolveWebClientId(context)
+    if (clientId == null) {
+        onError("No se pudo verificar tu cuenta de Google en esta compilación.")
+        return
+    }
+    val activityContext = context as? Activity
+    if (activityContext == null) {
+        onError("No se pudo abrir la confirmación de seguridad de Google.")
+        return
+    }
+
+    val targetUid = user.uid
+    val expectedEmail = user.email?.trim().orEmpty()
+
+    scope.launch {
+        try {
+            // Re-authenticate first so the user can safely cancel without losing data
+            val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(signInOption)
+                .build()
+            val cred = credentialManager.getCredential(activityContext, request).credential
+            if (cred !is CustomCredential || cred.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                onError("No se pudo confirmar tu identidad con Google.")
+                return@launch
+            }
+            val googleCred = GoogleIdTokenCredential.createFrom(cred.data)
+            if (expectedEmail.isNotBlank() && !googleCred.id.equals(expectedEmail, ignoreCase = true)) {
+                onError("Selecciona la misma cuenta de Google ($expectedEmail) para confirmar la eliminación.")
+                return@launch
+            }
+            val firebaseCred = GoogleAuthProvider.getCredential(googleCred.idToken, null)
+            user.reauthenticate(firebaseCred).await()
+
+            withContext(NonCancellable) {
+                val repo = LivestockRepository(context.applicationContext, targetUid)
+                val wipeResult = repo.deleteAllUserData()
+                if (wipeResult.isFailure) {
+                    onError("No se pudieron borrar todos los registros de la nube. Verifica tu conexión e intenta de nuevo.")
+                    return@withContext
+                }
+                user.delete().await()
+                clearAllDeviceData(context.applicationContext)
+                runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+                runCatching { Firebase.auth.signOut() }
+                onSuccess()
+            }
+        } catch (_: GetCredentialCancellationException) {
+            onCancelled()
+        } catch (_: Exception) {
+            onError("No se pudo completar la eliminación de la cuenta. Verifica tu conexión e intenta nuevamente.")
         }
     }
 }

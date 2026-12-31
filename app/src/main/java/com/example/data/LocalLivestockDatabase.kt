@@ -620,6 +620,10 @@ abstract class LocalLivestockDatabase : RoomDatabase() {
                 ).build().also { INSTANCE = it }
             }
         }
+
+        fun clearAllLocalData(context: Context) {
+            getInstance(context).clearAllTables()
+        }
     }
 }
 

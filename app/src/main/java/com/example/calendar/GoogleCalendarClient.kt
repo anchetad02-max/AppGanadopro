@@ -6,6 +6,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
+import com.example.BuildConfig
 import com.example.model.CalvingRecord
 import com.example.model.CalvingStatus
 import com.example.model.InseminationRecord
@@ -475,7 +476,11 @@ class GoogleCalendarRepository(
                 .addLast(KotlinJsonAdapterFactory())
                 .build()
             val logging = HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
+                level = if (BuildConfig.DEBUG) {
+                    HttpLoggingInterceptor.Level.BASIC
+                } else {
+                    HttpLoggingInterceptor.Level.NONE
+                }
             }
             val client = OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)

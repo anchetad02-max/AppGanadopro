@@ -93,4 +93,8 @@ object FarmProfilePrefs {
             .apply()
         return read(context)
     }
+
+    fun clearAll(context: Context) {
+        prefs(context).edit().clear().apply()
+    }
 }

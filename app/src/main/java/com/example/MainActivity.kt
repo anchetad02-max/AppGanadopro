@@ -47,11 +47,13 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Vaccines
 import androidx.compose.material.icons.filled.WaterDrop
@@ -62,6 +64,7 @@ import androidx.compose.material.icons.outlined.Science
 import androidx.compose.material.icons.outlined.Vaccines
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -118,6 +121,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.AuthScreen
+import com.example.auth.clearAllDeviceData
+import com.example.auth.deleteCloudAccountAndData
 import com.example.auth.isFirebaseConfigured
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
@@ -146,6 +151,7 @@ import com.example.ui.components.AppUpdateDialogPhase
 import com.example.ui.components.ChangeActionType
 import com.example.ui.components.ChangeValidationDialog
 import com.example.ui.components.PendingChangeRequest
+import com.example.ui.components.PrivacyPolicySheet
 import com.example.ui.components.formatChangeCountLabel
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.todayIsoDate
@@ -505,6 +511,11 @@ private fun MainGanadoShell(
     var activeModal by remember { mutableStateOf<ActiveFormModal?>(null) }
     var pendingChange by remember { mutableStateOf<PendingChangeRequest?>(null) }
     var showAccountDialog by rememberSaveable { mutableStateOf(false) }
+    var showPrivacyPolicy by rememberSaveable { mutableStateOf(false) }
+    var showDeleteAccountDialog by rememberSaveable { mutableStateOf(false) }
+    var deleteConfirmText by rememberSaveable { mutableStateOf("") }
+    var isDeletingAccount by remember { mutableStateOf(false) }
+    var deleteAccountError by remember { mutableStateOf<String?>(null) }
     var showFarmProfileDialog by rememberSaveable(sessionKey) {
         mutableStateOf(!farmProfile.profileConfigured && farmProfile.farmName.isBlank())
     }
@@ -2083,57 +2094,101 @@ private fun MainGanadoShell(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    OutlinedButton(
-                        onClick = {
-                            if (isCheckingUpdate) return@OutlinedButton
-                            scope.launch {
-                                isCheckingUpdate = true
-                                val result = AppUpdateChecker.checkForUpdate()
-                                isCheckingUpdate = false
-                                when (result) {
-                                    is AppUpdateCheckResult.UpdateAvailable -> {
-                                        showAccountDialog = false
-                                        updateDialogPhase = AppUpdateDialogPhase.Ready
-                                        availableUpdate = result.info
-                                    }
-                                    is AppUpdateCheckResult.UpToDate -> {
-                                        viewModel.showFeedback(
-                                            "Ya tienes la última versión (${result.currentVersionName})."
-                                        )
-                                    }
-                                    AppUpdateCheckResult.NotConfigured -> {
-                                        viewModel.showFeedback(
-                                            "La verificación automática se activa en las compilaciones publicadas en GitHub."
-                                        )
-                                    }
-                                    is AppUpdateCheckResult.Error -> {
-                                        viewModel.showFeedback(result.message)
+                    if (BuildConfig.UPDATE_MANIFEST_URL.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                if (isCheckingUpdate) return@OutlinedButton
+                                scope.launch {
+                                    isCheckingUpdate = true
+                                    val result = AppUpdateChecker.checkForUpdate()
+                                    isCheckingUpdate = false
+                                    when (result) {
+                                        is AppUpdateCheckResult.UpdateAvailable -> {
+                                            showAccountDialog = false
+                                            updateDialogPhase = AppUpdateDialogPhase.Ready
+                                            availableUpdate = result.info
+                                        }
+                                        is AppUpdateCheckResult.UpToDate -> {
+                                            viewModel.showFeedback(
+                                                "Ya tienes la última versión (${result.currentVersionName})."
+                                            )
+                                        }
+                                        AppUpdateCheckResult.NotConfigured -> Unit
+                                        is AppUpdateCheckResult.Error -> {
+                                            viewModel.showFeedback(result.message)
+                                        }
                                     }
                                 }
+                            },
+                            enabled = !isCheckingUpdate,
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("check_update_button")
+                        ) {
+                            if (isCheckingUpdate) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdate,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isCheckingUpdate) "Buscando..." else "Buscar actualizaciones",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showAccountDialog = false
+                            showPrivacyPolicy = true
                         },
-                        enabled = !isCheckingUpdate,
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .testTag("check_update_button")
+                            .testTag("account_privacy_policy_button")
                     ) {
-                        if (isCheckingUpdate) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Default.SystemUpdate,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
                         Spacer(modifier = Modifier.width(8.dp))
+                        Text("Política de privacidad", maxLines = 1)
+                    }
+                    TextButton(
+                        onClick = {
+                            showAccountDialog = false
+                            deleteConfirmText = ""
+                            deleteAccountError = null
+                            showDeleteAccountDialog = true
+                        },
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("delete_account_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.DeleteForever,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isCheckingUpdate) "Buscando..." else "Buscar actualizaciones",
+                            text = if (isCloudSession) "Eliminar cuenta y datos" else "Eliminar todos los datos locales",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2183,6 +2238,124 @@ private fun MainGanadoShell(
             dismissButton = {
                 TextButton(onClick = { showAccountDialog = false }) {
                     Text("Cerrar")
+                }
+            }
+        )
+    }
+
+    if (showPrivacyPolicy) {
+        PrivacyPolicySheet(onDismiss = { showPrivacyPolicy = false })
+    }
+
+    if (showDeleteAccountDialog) {
+        val isConfirmed = deleteConfirmText.trim().equals("ELIMINAR", ignoreCase = true)
+        AlertDialog(
+            onDismissRequest = {
+                if (!isDeletingAccount) {
+                    showDeleteAccountDialog = false
+                    deleteAccountError = null
+                }
+            },
+            title = {
+                Text(
+                    text = if (isCloudSession) "Eliminar cuenta y datos" else "Eliminar datos locales"
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = if (isCloudSession) {
+                            "Esta acción eliminará permanentemente tu cuenta de GanadoPro y todos tus registros (animales, lotes, vacunas, baños, pesajes, servicios, preñeces, partos y Banco de Semen) tanto en la nube como en este teléfono. No se puede deshacer.\n\nEscribe ELIMINAR para confirmar. Al continuar, Google te pedirá verificar tu cuenta."
+                        } else {
+                            "Esta acción eliminará permanentemente todos los registros guardados en este dispositivo (animales, lotes, vacunas, baños, pesajes, servicios, preñeces, partos, Banco de Semen y perfil de finca). No se puede deshacer.\n\nEscribe ELIMINAR para confirmar."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = deleteConfirmText,
+                        onValueChange = {
+                            deleteConfirmText = it
+                            deleteAccountError = null
+                        },
+                        label = { Text("Escribe ELIMINAR") },
+                        singleLine = true,
+                        enabled = !isDeletingAccount,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("delete_account_confirm_input")
+                    )
+                    if (!deleteAccountError.isNullOrBlank()) {
+                        Text(
+                            text = deleteAccountError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (!isConfirmed || isDeletingAccount) return@Button
+                        isDeletingAccount = true
+                        deleteAccountError = null
+                        if (isCloudSession) {
+                            deleteCloudAccountAndData(
+                                context = context,
+                                credentialManager = credentialManager,
+                                scope = scope,
+                                onSuccess = {
+                                    isDeletingAccount = false
+                                    showDeleteAccountDialog = false
+                                    deleteConfirmText = ""
+                                },
+                                onError = { msg ->
+                                    isDeletingAccount = false
+                                    deleteAccountError = msg
+                                },
+                                onCancelled = {
+                                    isDeletingAccount = false
+                                }
+                            )
+                        } else {
+                            scope.launch {
+                                clearAllDeviceData(context)
+                                isDeletingAccount = false
+                                showDeleteAccountDialog = false
+                                deleteConfirmText = ""
+                                onExitOfflineMode()
+                            }
+                        }
+                    },
+                    enabled = isConfirmed && !isDeletingAccount,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("confirm_delete_account_button")
+                ) {
+                    if (isDeletingAccount) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onError
+                        )
+                    } else {
+                        Text("Eliminar definitivamente", maxLines = 1)
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteAccountDialog = false
+                        deleteAccountError = null
+                    },
+                    enabled = !isDeletingAccount
+                ) {
+                    Text("Cancelar")
                 }
             }
         )

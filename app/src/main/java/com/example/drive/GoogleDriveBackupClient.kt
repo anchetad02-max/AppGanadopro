@@ -3,6 +3,7 @@ package com.example.drive
 import android.accounts.Account
 import android.app.PendingIntent
 import android.content.Context
+import com.example.BuildConfig
 import com.example.model.Animal
 import com.example.model.CalvingRecord
 import com.example.model.InseminationRecord
@@ -983,7 +984,11 @@ class GoogleDriveBackupRepository(
     companion object {
         private fun defaultDriveApi(): GoogleDriveApi {
             val logging = HttpLoggingInterceptor().apply {
-                level = HttpLoggingInterceptor.Level.BASIC
+                level = if (BuildConfig.DEBUG) {
+                    HttpLoggingInterceptor.Level.BASIC
+                } else {
+                    HttpLoggingInterceptor.Level.NONE
+                }
             }
             val client = OkHttpClient.Builder()
                 .connectTimeout(15, TimeUnit.SECONDS)

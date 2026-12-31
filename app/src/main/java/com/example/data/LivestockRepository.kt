@@ -1302,6 +1302,42 @@ class LivestockRepository(
         "updatedAt" to FieldValue.serverTimestamp()
     ).filterValues { it != null }
 
+    suspend fun deleteAllUserData(): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val userDoc = db.collection("users").document(uid)
+            val subcollections = listOf(
+                "vaccinations",
+                "spray_baths",
+                "weights",
+                "inseminations",
+                "pregnancies",
+                "calvings",
+                "lots",
+                "animals"
+            )
+            for (name in subcollections) {
+                docPath = "users/$uid/$name"
+                val snapshot = userDoc.collection(name).get(Source.SERVER).await()
+                val docs = snapshot.documents
+                for (chunk in docs.chunked(400)) {
+                    val batch = db.batch()
+                    for (doc in chunk) {
+                        batch.delete(doc.reference)
+                    }
+                    batch.commit().await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     private companion object {
         const val ONLINE_ACK_TIMEOUT_MS = 2500L
     }

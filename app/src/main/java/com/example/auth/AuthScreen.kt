@@ -41,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.FarmProfilePrefs
+import com.example.ui.components.PrivacyPolicySheet
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.RanchGold
 import com.example.ui.theme.SlateCyan
@@ -84,6 +86,7 @@ fun AuthScreen(
     var farmName by remember { mutableStateOf(initialProfile.farmName) }
     var ownerName by remember { mutableStateOf(initialProfile.ownerName) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showPrivacyPolicy by remember { mutableStateOf(false) }
 
     LaunchedEffect(firebaseConfigured) {
         if (firebaseConfigured && (initialProfile.profileConfigured || initialProfile.farmName.isNotBlank())) {
@@ -431,9 +434,27 @@ fun AuthScreen(
                     )
                 }
 
+                TextButton(
+                    onClick = { showPrivacyPolicy = true },
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .heightIn(min = 48.dp)
+                        .testTag("auth_privacy_policy_button")
+                ) {
+                    Text(
+                        text = "Política de privacidad",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(6.dp))
             }
         }
+    }
+
+    if (showPrivacyPolicy) {
+        PrivacyPolicySheet(onDismiss = { showPrivacyPolicy = false })
     }
 }
 

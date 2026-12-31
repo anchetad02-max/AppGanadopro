@@ -285,4 +285,12 @@ object DriveBackupStore {
             parseBackupPayload(file.readText(Charsets.UTF_8))
         }.getOrNull()
     }
+
+    fun clearAll(context: Context) {
+        prefs(context).edit().clear().apply()
+        runCatching {
+            val file = File(context.applicationContext.filesDir, SNAPSHOT_FILE_NAME)
+            if (file.exists()) file.delete()
+        }
+    }
 }

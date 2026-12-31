@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Política de Privacidad — GanadoPro</title>
+  <style>
+    :root {
+      --bg: #0b1017;
+      --surface: #121923;
+      --border: #223041;
+      --text: #e6edf3;
+      --muted: #98a6b8;
+      --accent: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      padding: 24px 16px 48px;
+    }
+    main {
+      max-width: 760px;
+      margin: 0 auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 24px;
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 1.75rem;
+      line-height: 1.25;
+      color: #ffffff;
+    }
+    h2 {
+      margin-top: 1.75rem;
+      font-size: 1.15rem;
+      color: var(--accent);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin-bottom: 1.25rem;
+    }
+    ul, ol {
+      padding-left: 1.25rem;
+    }
+    li {
+      margin-bottom: 0.45rem;
+    }
+    a {
+      color: var(--accent);
+    }
+    .notice {
+      background: rgba(52, 211, 153, 0.08);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-top: 1rem;
+    }
+    footer {
+      margin-top: 2rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Política de Privacidad de GanadoPro</h1>
+    <p class="meta">
+      <strong>Última actualización:</strong> 31 de diciembre de 2026 ·
+      <strong>Paquete:</strong> com.aistudio.ganaderia.vrmkqp ·
+      <strong>Contacto:</strong> <a href="mailto:Anchetad02@gmail.com">Anchetad02@gmail.com</a>
+    </p>
+
+    <p>
+      En <strong>GanadoPro</strong> respetamos tu privacidad y la confidencialidad de la información de tu finca.
+      Esta política explica qué datos se utilizan, cómo se protegen y cómo puedes eliminarlos en cualquier momento.
+    </p>
+
+    <h2>1. Datos que recopilamos y procesamos</h2>
+    <ul>
+      <li><strong>Cuenta de Google (opcional):</strong> Si inicias sesión con Google, usamos tu identificador de usuario, nombre y correo electrónico únicamente para autenticar tu sesión y mantener tu hato privado separado en la nube.</li>
+      <li><strong>Perfil de la finca:</strong> Nombre de la finca y nombre del propietario que ingresas para personalizar encabezados y archivos exportados.</li>
+      <li><strong>Registros ganaderos:</strong> Animales, lotes, vacunaciones, baños de aspersión, pesajes, servicios/inseminaciones, preñeces, partos y catálogo del Banco de Semen.</li>
+      <li><strong>Calendario (opcional):</strong> Solo si activas la sincronización de agenda, se solicitan permisos de calendario del dispositivo o el permiso específico de Google Calendar (<code>calendar.events</code>) para crear y actualizar recordatorios.</li>
+      <li><strong>Google Drive (opcional):</strong> Solo si activas el respaldo en Drive, se solicita el permiso mínimo <code>drive.file</code>, que accede únicamente a los archivos creados por GanadoPro.</li>
+    </ul>
+
+    <h2>2. Uso y almacenamiento</h2>
+    <ul>
+      <li>Los datos se almacenan localmente en tu dispositivo y, si inicias sesión con Google, se sincronizan en <strong>Firebase Cloud Firestore</strong> bajo una ruta privada vinculada exclusivamente a tu cuenta.</li>
+      <li><strong>No vendemos, alquilamos ni compartimos</strong> tus datos con terceros y la aplicación no incluye publicidad.</li>
+      <li>GanadoPro no solicita ubicación, cámara, micrófono ni acceso amplio a fotos o almacenamiento del dispositivo.</li>
+    </ul>
+
+    <h2>3. Seguridad</h2>
+    <ul>
+      <li>Toda la comunicación con Firebase, Google Drive y Google Calendar se realiza cifrada mediante <strong>HTTPS/TLS</strong>.</li>
+      <li>Las reglas de seguridad de Firestore bloquean por defecto el acceso no autenticado y garantizan que solo el propietario pueda leer o modificar su hato.</li>
+      <li>Las compilaciones de producción omiten correos electrónicos, identificadores de cuenta y detalles HTTP en los registros de error.</li>
+    </ul>
+
+    <h2 id="eliminar-datos">4. Eliminación de cuenta y datos</h2>
+    <p>Puedes eliminar tu cuenta y todos tus datos de dos maneras:</p>
+    <ol>
+      <li><strong>Desde la aplicación:</strong> Abre el menú de <em>Cuenta</em> → <em>Eliminar cuenta y datos</em> (o <em>Eliminar todos los datos locales</em> en modo dispositivo). Esta acción borra de forma permanente tus registros en la nube, tus datos locales y tu cuenta de acceso en Firebase.</li>
+      <li><strong>Por correo electrónico:</strong> Envía una solicitud a <a href="mailto:Anchetad02@gmail.com?subject=Eliminar%20datos%20GanadoPro">Anchetad02@gmail.com</a> con el asunto <em>"Eliminar datos GanadoPro"</em> indicando el correo asociado a tu cuenta. Atendemos la solicitud en un plazo máximo de 7 días hábiles.</li>
+    </ol>
+    <div class="notice">
+      Los archivos guardados en tu propia cuenta de Google Drive y los eventos añadidos a tu calendario personal permanecen bajo tu control y puedes borrarlos directamente desde esas aplicaciones de Google.
+    </div>
+
+    <h2>5. Privacidad de menores</h2>
+    <p>GanadoPro está diseñada para gestión ganadera profesional y no está dirigida a menores de 13 años.</p>
+
+    <h2>6. Cambios a esta política</h2>
+    <p>Podemos actualizar esta política para reflejar mejoras o cambios normativos. La versión vigente estará disponible tanto dentro de la aplicación como en esta página.</p>
+
+    <footer>
+      © 2026 GanadoPro · Gestión integral de hato, sanidad y reproducción.
+    </footer>
+  </main>
+</body>
+</html>

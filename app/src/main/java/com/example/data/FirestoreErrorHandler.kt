@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.util.Log
+import com.example.BuildConfig
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -25,6 +26,16 @@ fun handleFirestoreError(
     val rootError = causes.firstOrNull { it is FirebaseFirestoreException }
         ?: causes.firstOrNull { it !is CancellationException }
         ?: exception
+
+    if (!BuildConfig.DEBUG) {
+        val code = (rootError as? FirebaseFirestoreException)?.code?.name ?: rootError.javaClass.simpleName
+        val summary = JSONObject().apply {
+            put("operationType", operationType.value)
+            put("errorCode", code)
+        }.toString()
+        Log.e("FirestoreError", "Firestore Error: $summary")
+        return summary
+    }
 
     val auth = FirebaseAuth.getInstance()
     val currentUser = auth.currentUser
