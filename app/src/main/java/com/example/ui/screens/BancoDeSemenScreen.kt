@@ -33,35 +33,48 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.SubcomposeAsyncImage
+import com.example.data.BullImageSearchClient
+import kotlinx.coroutines.launch
 import com.example.model.BullPurityLevel
 import com.example.model.StrawBreedSummary
 import com.example.model.StrawCatalogItem
@@ -116,8 +129,32 @@ fun BancoDeSemenScreen(
     onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onUseStraw: (StrawRegistryEntry) -> Unit,
     onSaveStraw: (StrawCatalogItem, Boolean) -> Unit,
-    onRemoveUnusedStraw: (String) -> Unit
+    onRemoveUnusedStraw: (String) -> Unit,
+    onCacheStrawImage: (String, String) -> Unit = { _, _ -> }
 ) {
+    val searchingImages = remember { mutableStateMapOf<String, Boolean>() }
+    val attemptedImageKeys = remember { mutableSetOf<String>() }
+    val imageScope = rememberCoroutineScope()
+
+    val fetchNextBullPhoto: (StrawRegistryEntry, Set<String>) -> Unit = { target, excluded ->
+        val normKey = normalizeStrawCode(target.codigo)
+        if (searchingImages[normKey] != true) {
+            searchingImages[normKey] = true
+            imageScope.launch {
+                val found = BullImageSearchClient.findBullImageUrl(
+                    codigo = target.codigo,
+                    nombre = target.displayName,
+                    raza = target.displayBreed,
+                    legacyBullLabel = target.toroRaza,
+                    excludeUrls = excluded
+                )
+                if (!found.isNullOrBlank()) {
+                    onCacheStrawImage(target.codigo, found)
+                }
+                searchingImages[normKey] = false
+            }
+        }
+    }
     var search by rememberSaveable { mutableStateOf("") }
     var statusFilterName by rememberSaveable { mutableStateOf(StrawStatusFilter.TODAS.name) }
     var selectedBreedKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -324,8 +361,17 @@ fun BancoDeSemenScreen(
                 }
             } else if (displayMode == RecordDisplayMode.TARJETAS) {
                 items(filtered, key = { normalizeStrawCode(it.codigo) }) { entry ->
+                    val normKey = normalizeStrawCode(entry.codigo)
+                    val isSearchingImage = searchingImages[normKey] == true
+                    LaunchedEffect(normKey, entry.imageUrl, entry.displayName, entry.displayBreed) {
+                        val attemptKey = "$normKey|${entry.displayName}|${entry.displayBreed}"
+                        if (entry.imageUrl.isBlank() && attemptedImageKeys.add(attemptKey)) {
+                            fetchNextBullPhoto(entry, emptySet())
+                        }
+                    }
                     SemenStrawCard(
                         entry = entry,
+                        isSearchingImage = isSearchingImage,
                         onOpenDetail = { detailCode = entry.codigo },
                         onUse = { onUseStraw(entry) },
                         onEdit = {
@@ -383,6 +429,13 @@ fun BancoDeSemenScreen(
                         RoundedCornerShape(0.dp)
                     }
                     val normalizedTag = normalizeStrawCode(entry.codigo)
+                    val isSearchingImage = searchingImages[normalizedTag] == true
+                    LaunchedEffect(normalizedTag, entry.imageUrl, entry.displayName, entry.displayBreed) {
+                        val attemptKey = "$normalizedTag|${entry.displayName}|${entry.displayBreed}"
+                        if (entry.imageUrl.isBlank() && attemptedImageKeys.add(attemptKey)) {
+                            fetchNextBullPhoto(entry, emptySet())
+                        }
+                    }
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
                         shape = shape,
@@ -399,34 +452,48 @@ fun BancoDeSemenScreen(
                                 .heightIn(min = 58.dp)
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(modifier = Modifier.weight(0.46f)) {
-                                Text(
-                                    text = entry.codigo,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            Row(
+                                modifier = Modifier.weight(0.46f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                BullPhotoView(
+                                    imageUrl = entry.imageUrl,
+                                    contentDescription = "Foto del toro ${entry.displayName.ifBlank { entry.codigo }}",
+                                    isLoading = isSearchingImage,
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                 )
-                                if (entry.displayName.isNotBlank()) {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = entry.displayName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        text = entry.codigo,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                }
-                                if (entry.fechaRegistro.isNotBlank()) {
-                                    Text(
-                                        text = "Reg: ${formatDisplayDate(entry.fechaRegistro)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    if (entry.displayName.isNotBlank()) {
+                                        Text(
+                                            text = entry.displayName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (entry.fechaRegistro.isNotBlank()) {
+                                        Text(
+                                            text = "Reg: ${formatDisplayDate(entry.fechaRegistro)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                             Text(
@@ -489,8 +556,15 @@ fun BancoDeSemenScreen(
     }
 
     detailEntry?.let { entry ->
+        val normKey = normalizeStrawCode(entry.codigo)
+        val seenUrls = remember(normKey) { mutableSetOf<String>() }
         SemenStrawDetailDialog(
             entry = entry,
+            isSearchingImage = searchingImages[normKey] == true,
+            onRefreshImage = {
+                if (entry.imageUrl.isNotBlank()) seenUrls.add(entry.imageUrl.trim())
+                fetchNextBullPhoto(entry, seenUrls.toSet())
+            },
             onDismiss = { detailCode = null },
             onUse = {
                 detailCode = null
@@ -716,8 +790,69 @@ private fun SemenBreedSummaryCard(
 }
 
 @Composable
+private fun BullPhotoView(
+    imageUrl: String,
+    contentDescription: String,
+    isLoading: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            imageUrl.isNotBlank() && BullImageSearchClient.isSafeHttpsImageUrl(imageUrl) -> {
+                val request = remember(context, imageUrl) {
+                    BullImageSearchClient.buildCoilImageRequest(context, imageUrl)
+                }
+                SubcomposeAsyncImage(
+                    model = request,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    loading = {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        }
+                    },
+                    error = {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.ImageSearch,
+                                contentDescription = contentDescription,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                )
+            }
+            isLoading -> {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+            }
+            else -> {
+                Icon(
+                    imageVector = Icons.Default.ImageSearch,
+                    contentDescription = contentDescription,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun SemenStrawCard(
     entry: StrawRegistryEntry,
+    isSearchingImage: Boolean,
     onOpenDetail: () -> Unit,
     onUse: () -> Unit,
     onEdit: () -> Unit,
@@ -735,6 +870,7 @@ private fun SemenStrawCard(
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val normalizedTag = normalizeStrawCode(entry.codigo)
+    val bullTitle = entry.displayName.ifBlank { entry.codigo }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
@@ -748,91 +884,132 @@ private fun SemenStrawCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(5.dp)
+                .padding(start = 14.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(end = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = entry.codigo,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                StatusBadge(
-                    label = "$qty disp.",
-                    textColor = badgeTextColor,
-                    backgroundColor = badgeBgColor
-                )
-            }
-
-            if (entry.displayName.isNotBlank()) {
-                Text(
-                    text = entry.displayName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(end = 8.dp)
-                )
-            }
-
-            val metaLine = buildList {
-                add("Raza: ${entry.displayBreed.ifBlank { "Sin raza" }}")
-                val purity = resolveBullPurityDisplay(entry.toroPureza)
-                if (purity.isNotBlank()) add(purity)
-            }.joinToString(" • ")
-            Text(
-                text = metaLine,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(end = 8.dp)
-            )
-
-            if (entry.fechaRegistro.isNotBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .testTag("bull_photo_$normalizedTag")
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.CalendarMonth,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(14.dp)
+                    BullPhotoView(
+                        imageUrl = entry.imageUrl,
+                        contentDescription = "Imagen del toro $bullTitle",
+                        isLoading = isSearchingImage,
+                        modifier = Modifier.fillMaxSize()
                     )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.68f))
+                                )
+                            )
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "$qty paj.",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = entry.codigo,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatusBadge(
+                            label = "$qty disp.",
+                            textColor = badgeTextColor,
+                            backgroundColor = badgeBgColor
+                        )
+                    }
+
+                    if (entry.displayName.isNotBlank()) {
+                        Text(
+                            text = entry.displayName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    val metaLine = buildList {
+                        add("Raza: ${entry.displayBreed.ifBlank { "Sin raza" }}")
+                        val purity = resolveBullPurityDisplay(entry.toroPureza)
+                        if (purity.isNotBlank()) add(purity)
+                    }.joinToString(" • ")
                     Text(
-                        text = "Registro: ${formatDisplayDate(entry.fechaRegistro)}",
+                        text = metaLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    if (entry.fechaRegistro.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = "Registro: ${formatDisplayDate(entry.fechaRegistro)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    val usageLine = if (entry.isUsed) {
+                        buildList {
+                            add(if (entry.usageCount == 1) "Usada 1 vez" else "Usada ${entry.usageCount} veces")
+                            if (entry.lastUsedDate.isNotBlank()) add("Último: ${formatDisplayDate(entry.lastUsedDate)}")
+                        }.joinToString(" • ")
+                    } else {
+                        "Sin usar todavía"
+                    }
+                    Text(
+                        text = usageLine,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (entry.isUsed) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-
-            val usageLine = if (entry.isUsed) {
-                buildList {
-                    add(if (entry.usageCount == 1) "Usada 1 vez" else "Usada ${entry.usageCount} veces")
-                    if (entry.lastUsedDate.isNotBlank()) add("Último: ${formatDisplayDate(entry.lastUsedDate)}")
-                }.joinToString(" • ")
-            } else {
-                "Sin usar todavía"
-            }
-            Text(
-                text = usageLine,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (entry.isUsed) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(end = 8.dp)
-            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -882,11 +1059,14 @@ private fun SemenStrawCard(
 @Composable
 private fun SemenStrawDetailDialog(
     entry: StrawRegistryEntry,
+    isSearchingImage: Boolean,
+    onRefreshImage: () -> Unit,
     onDismiss: () -> Unit,
     onUse: () -> Unit,
     onEdit: () -> Unit,
     onRemove: (() -> Unit)?
 ) {
+    val bullTitle = entry.displayName.ifBlank { entry.codigo }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -896,6 +1076,58 @@ private fun SemenStrawDetailDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(176.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                ) {
+                    BullPhotoView(
+                        imageUrl = entry.imageUrl,
+                        contentDescription = "Foto del toro $bullTitle",
+                        isLoading = isSearchingImage,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f))
+                                )
+                            )
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            text = "${entry.cantidadDisponible} pajuela(s) disponible(s)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onRefreshImage,
+                    enabled = !isSearchingImage,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("refresh_bull_photo_button")
+                ) {
+                    Icon(
+                        imageVector = if (entry.imageUrl.isBlank()) Icons.Default.ImageSearch else Icons.Default.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        when {
+                            isSearchingImage -> "Buscando foto en internet..."
+                            entry.imageUrl.isBlank() -> "Buscar foto del toro"
+                            else -> "Buscar otra foto"
+                        }
+                    )
+                }
                 StatusBadge(
                     label = "${entry.cantidadDisponible} disp.",
                     textColor = when {
@@ -1020,6 +1252,11 @@ fun StrawFormDialog(
         mutableStateOf(initialEntry?.fechaRegistro.orEmpty().ifBlank { defaultDate })
     }
     var toroPureza by rememberSaveable(initialCode) { mutableStateOf(initialEntry?.toroPureza.orEmpty()) }
+    var imageUrl by rememberSaveable(initialCode) { mutableStateOf(initialEntry?.imageUrl.orEmpty()) }
+    var isSearchingPhoto by remember { mutableStateOf(false) }
+    var photoStatus by remember { mutableStateOf<String?>(null) }
+    val triedUrls = remember(initialCode) { mutableSetOf<String>() }
+    val photoScope = rememberCoroutineScope()
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val matchingExisting = remember(existingStraws, codigo, isEditing) {
@@ -1036,7 +1273,8 @@ fun StrawFormDialog(
         raza != initialEntry?.raza.orEmpty() ||
         cantidadText != (initialEntry?.cantidadDisponible?.toString() ?: "1") ||
         fechaRegistro != (initialEntry?.fechaRegistro.orEmpty().ifBlank { defaultDate }) ||
-        toroPureza != initialEntry?.toroPureza.orEmpty()
+        toroPureza != initialEntry?.toroPureza.orEmpty() ||
+        imageUrl != initialEntry?.imageUrl.orEmpty()
 
     GuardedFormSheet(
         title = if (isEditing) "Editar pajuela ${initialEntry?.codigo}" else "Añadir pajuela",
@@ -1051,6 +1289,7 @@ fun StrawFormDialog(
             val cleanName = nombre.trim()
             val cleanBreed = raza.trim()
             val cleanDate = fechaRegistro.trim()
+            val cleanImage = imageUrl.trim()
             val qty = cantidadText.trim().toIntOrNull()
             when {
                 cleanCode.isEmpty() -> errorMsg = "Ingresa el código de la pajuela."
@@ -1059,6 +1298,9 @@ fun StrawFormDialog(
                 qty == null || qty < 0 -> errorMsg = "Ingresa una cantidad válida."
                 !isEditing && qty == 0 -> errorMsg = "Ingresa al menos 1 unidad para añadir."
                 cleanDate.isEmpty() -> errorMsg = "Selecciona la fecha de registro."
+                cleanImage.isNotEmpty() && !BullImageSearchClient.isSafeHttpsImageUrl(cleanImage) -> {
+                    errorMsg = "La URL de la foto debe iniciar con https://."
+                }
                 else -> {
                     val legacyLabel = listOf(cleanName, cleanBreed)
                         .filter { it.isNotEmpty() }
@@ -1073,7 +1315,8 @@ fun StrawFormDialog(
                             toroRaza = legacyLabel,
                             toroPureza = toroPureza.trim().take(50),
                             cantidad = qty,
-                            fechaRegistro = cleanDate.take(20)
+                            fechaRegistro = cleanDate.take(20),
+                            imageUrl = cleanImage.take(500)
                         ),
                         !isEditing
                     )
@@ -1178,6 +1421,100 @@ fun StrawFormDialog(
                 )
             }
         }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "Foto del toro (búsqueda automática)",
+            style = MaterialTheme.typography.labelLarge
+        )
+        BullPhotoView(
+            imageUrl = imageUrl,
+            contentDescription = "Vista previa de la foto del toro",
+            isLoading = isSearchingPhoto,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(148.dp)
+                .clip(RoundedCornerShape(14.dp))
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedButton(
+                onClick = {
+                    val cleanCode = codigo.trim()
+                    val cleanName = nombre.trim()
+                    val cleanBreed = raza.trim()
+                    if (cleanName.isEmpty() && cleanBreed.isEmpty() && cleanCode.isEmpty()) {
+                        photoStatus = "Escribe el código, nombre o raza primero."
+                    } else {
+                        if (imageUrl.isNotBlank()) triedUrls.add(imageUrl.trim())
+                        isSearchingPhoto = true
+                        photoStatus = "Buscando foto en internet..."
+                        photoScope.launch {
+                            val found = BullImageSearchClient.findBullImageUrl(
+                                codigo = cleanCode,
+                                nombre = cleanName,
+                                raza = cleanBreed,
+                                excludeUrls = triedUrls.toSet()
+                            )
+                            isSearchingPhoto = false
+                            if (!found.isNullOrBlank()) {
+                                imageUrl = found
+                                triedUrls.add(found)
+                                photoStatus = "Foto encontrada automáticamente."
+                                errorMsg = null
+                            } else {
+                                photoStatus = "No se encontró otra foto ahora. Revisa tu conexión."
+                            }
+                        }
+                    }
+                },
+                enabled = !isSearchingPhoto,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("search_bull_photo_button")
+            ) {
+                Icon(
+                    imageVector = if (imageUrl.isBlank()) Icons.Default.ImageSearch else Icons.Default.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (imageUrl.isBlank()) "Buscar foto" else "Otra foto")
+            }
+            if (imageUrl.isNotBlank()) {
+                TextButton(
+                    onClick = {
+                        imageUrl = ""
+                        photoStatus = null
+                        errorMsg = null
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Quitar")
+                }
+            }
+        }
+        photoStatus?.let { status ->
+            Text(
+                text = status,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        OutlinedTextFieldWithTag(
+            value = imageUrl,
+            onValueChange = {
+                if (it.length <= 500) {
+                    imageUrl = it
+                    errorMsg = null
+                }
+            },
+            label = "URL de foto HTTPS (opcional)",
+            placeholder = "Se completa al buscar automáticamente",
+            testTag = "new_straw_image_url_input"
+        )
     }
 }
 

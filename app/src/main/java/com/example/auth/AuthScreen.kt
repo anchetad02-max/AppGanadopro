@@ -27,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Agriculture
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
@@ -36,6 +38,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -67,6 +70,7 @@ import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.data.FarmProfilePrefs
 import com.example.ui.components.PrivacyPolicySheet
+import com.example.ui.theme.LocalThemeController
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.RanchGold
 import com.example.ui.theme.SlateCyan
@@ -141,15 +145,24 @@ fun AuthScreen(
                             alpha = 0.28f,
                             modifier = Modifier.matchParentSize()
                         )
+                        val themeController = LocalThemeController.current
+                        val isDarkTheme = themeController.isDarkTheme
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color(0xD60A0E14),
-                                            Color(0xF00B121B)
-                                        )
+                                        colors = if (isDarkTheme) {
+                                            listOf(
+                                                Color(0xD60A0E14),
+                                                Color(0xF00B121B)
+                                            )
+                                        } else {
+                                            listOf(
+                                                Color(0xE8FFFFFF),
+                                                Color(0xF2EFF6F4)
+                                            )
+                                        }
                                     )
                                 )
                         )
@@ -161,7 +174,8 @@ fun AuthScreen(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
@@ -178,7 +192,7 @@ fun AuthScreen(
                                         )
                                     }
                                 }
-                                Column {
+                                Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "SISTEMA GANADERO",
                                         style = MonoCodeStyle,
@@ -188,6 +202,16 @@ fun AuthScreen(
                                         text = farmName.trim().ifBlank { stringResource(R.string.app_name) },
                                         style = MaterialTheme.typography.displayMedium,
                                         color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                }
+                                IconButton(
+                                    onClick = themeController.onToggleTheme,
+                                    modifier = Modifier.testTag("auth_theme_toggle_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                        contentDescription = if (isDarkTheme) "Cambiar a modo claro" else "Cambiar a modo oscuro",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }

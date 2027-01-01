@@ -83,6 +83,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StatusUrgent
 import com.example.ui.theme.StatusUrgentBg
 import com.example.ui.theme.StatusWarning
@@ -161,6 +162,7 @@ fun GuardedFormSheet(
     }
 
     val hostView = LocalView.current
+    val isDarkTheme = LocalIsDarkTheme.current
     val hostImeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
     val hostSysPaddingTick = WindowInsets.systemBars
         .union(WindowInsets.displayCutout)
@@ -197,8 +199,8 @@ fun GuardedFormSheet(
                     win.isStatusBarContrastEnforced = false
                 }
                 val controller = WindowCompat.getInsetsController(win, dialogView)
-                controller.isAppearanceLightStatusBars = false
-                controller.isAppearanceLightNavigationBars = false
+                controller.isAppearanceLightStatusBars = !isDarkTheme
+                controller.isAppearanceLightNavigationBars = !isDarkTheme
             }
         }
 

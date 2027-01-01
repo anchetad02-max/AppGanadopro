@@ -9,7 +9,8 @@ data class StrawCatalogItem(
     val toroRaza: String = "",
     val toroPureza: String = "",
     val cantidad: Int = 0,
-    val fechaRegistro: String = ""
+    val fechaRegistro: String = "",
+    val imageUrl: String = ""
 )
 
 data class StrawRegistryEntry(
@@ -20,6 +21,7 @@ data class StrawRegistryEntry(
     val toroPureza: String = "",
     val cantidadDisponible: Int = 0,
     val fechaRegistro: String = "",
+    val imageUrl: String = "",
     val usageCount: Int = 0,
     val lastUsedDate: String = "",
     val servedCowLabels: List<String> = emptyList(),
@@ -59,8 +61,12 @@ fun normalizeStrawCode(raw: String): String =
 
 fun buildStrawRegistry(
     inseminations: List<InseminationRecord>,
-    catalogItems: List<StrawCatalogItem> = emptyList()
+    catalogItems: List<StrawCatalogItem> = emptyList(),
+    cachedImageUrls: Map<String, String> = emptyMap()
 ): List<StrawRegistryEntry> {
+    val normalizedImageCache = cachedImageUrls.entries.associate { (k, v) ->
+        normalizeStrawCode(k) to v.trim()
+    }
     val catalogByKey = LinkedHashMap<String, StrawCatalogItem>()
     catalogItems.forEach { item ->
         val cleanCode = item.codigo.trim().take(40)
@@ -71,6 +77,8 @@ fun buildStrawRegistry(
             val cleanLegacy = item.toroRaza.trim().take(80).ifBlank {
                 listOf(cleanName, cleanBreed).filter { it.isNotEmpty() }.joinToString(" - ").take(80)
             }
+            val cleanImage = item.imageUrl.trim().take(500)
+                .ifBlank { normalizedImageCache[key].orEmpty().take(500) }
             catalogByKey[key] = StrawCatalogItem(
                 codigo = cleanCode,
                 nombre = cleanName,
@@ -78,7 +86,8 @@ fun buildStrawRegistry(
                 toroRaza = cleanLegacy,
                 toroPureza = item.toroPureza.trim().take(50),
                 cantidad = item.cantidad.coerceAtLeast(0),
-                fechaRegistro = item.fechaRegistro.trim().take(20)
+                fechaRegistro = item.fechaRegistro.trim().take(20),
+                imageUrl = cleanImage
             )
         }
     }
@@ -97,6 +106,8 @@ fun buildStrawRegistry(
             ?: catalogItem?.toroRaza.orEmpty()
         val resolvedPurity = sortedByDate.firstNotNullOfOrNull { it.toroPureza.trim().takeIf(String::isNotEmpty) }
             ?: catalogItem?.toroPureza.orEmpty()
+        val resolvedImage = catalogItem?.imageUrl.orEmpty().trim()
+            .ifBlank { normalizedImageCache[key].orEmpty().trim() }
         val cows = sortedByDate
             .map { formatAnimalLabel(it.vacaArete, it.vacaNombre) }
             .filter { it.isNotBlank() }
@@ -109,6 +120,7 @@ fun buildStrawRegistry(
             toroPureza = resolvedPurity,
             cantidadDisponible = catalogItem?.cantidad?.coerceAtLeast(0) ?: 0,
             fechaRegistro = catalogItem?.fechaRegistro.orEmpty().trim().ifBlank { sortedByDate.last().fechaInseminacion.trim() },
+            imageUrl = resolvedImage,
             usageCount = records.size,
             lastUsedDate = latest.fechaInseminacion.trim(),
             servedCowLabels = cows,
@@ -121,6 +133,7 @@ fun buildStrawRegistry(
         .filterKeys { it !in usedKeys }
         .values
         .map { item ->
+            val key = normalizeStrawCode(item.codigo)
             StrawRegistryEntry(
                 codigo = item.codigo,
                 nombre = item.nombre,
@@ -129,6 +142,7 @@ fun buildStrawRegistry(
                 toroPureza = item.toroPureza,
                 cantidadDisponible = item.cantidad.coerceAtLeast(0),
                 fechaRegistro = item.fechaRegistro.trim(),
+                imageUrl = item.imageUrl.trim().ifBlank { normalizedImageCache[key].orEmpty().trim() },
                 usageCount = 0,
                 lastUsedDate = "",
                 servedCowLabels = emptyList(),

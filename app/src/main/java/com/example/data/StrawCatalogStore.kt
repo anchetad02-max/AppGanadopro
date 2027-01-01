@@ -10,6 +10,7 @@ import org.json.JSONObject
 object StrawCatalogStore {
     private const val PREFS_NAME = "ganadopro_straw_catalog"
     private const val KEY_ITEMS = "items_json"
+    private const val KEY_IMAGE_URLS = "image_urls_json"
 
     fun readAll(context: Context): List<StrawCatalogItem> {
         val raw = context.applicationContext
@@ -29,6 +30,7 @@ object StrawCatalogStore {
                         val legacyBull = obj.optString("toroRaza", "").trim().take(80)
                         val cantidad = obj.optInt("cantidad", 0).coerceAtLeast(0)
                         val fechaRegistro = obj.optString("fechaRegistro", "").trim().take(20)
+                        val imageUrl = obj.optString("imageUrl", "").trim().take(500)
                         add(
                             StrawCatalogItem(
                                 codigo = code,
@@ -37,13 +39,55 @@ object StrawCatalogStore {
                                 toroRaza = legacyBull,
                                 toroPureza = obj.optString("toroPureza", "").trim().take(50),
                                 cantidad = cantidad,
-                                fechaRegistro = fechaRegistro
+                                fechaRegistro = fechaRegistro,
+                                imageUrl = imageUrl
                             )
                         )
                     }
                 }
             }
         }.getOrDefault(emptyList())
+    }
+
+    fun readImageCache(context: Context): Map<String, String> {
+        val raw = context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_IMAGE_URLS, null)
+            .orEmpty()
+        if (raw.isBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            buildMap {
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val rawKey = keys.next()
+                    val normalizedKey = normalizeStrawCode(rawKey)
+                    val url = obj.optString(rawKey, "").trim().take(500)
+                    if (normalizedKey.isNotEmpty() && url.startsWith("https://", ignoreCase = true)) {
+                        put(normalizedKey, url)
+                    }
+                }
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveImageUrl(context: Context, codigo: String, imageUrl: String): Pair<List<StrawCatalogItem>, Map<String, String>> {
+        val normalized = normalizeStrawCode(codigo)
+        val cleanUrl = imageUrl.trim().take(500)
+        if (normalized.isEmpty() || !cleanUrl.startsWith("https://", ignoreCase = true)) {
+            return readAll(context) to readImageCache(context)
+        }
+        val cache = readImageCache(context).toMutableMap()
+        cache[normalized] = cleanUrl
+        persistImageCache(context, cache)
+
+        val existing = readAll(context).toMutableList()
+        val index = existing.indexOfFirst { normalizeStrawCode(it.codigo) == normalized }
+        if (index >= 0) {
+            existing[index] = existing[index].copy(imageUrl = cleanUrl)
+            persist(context, existing)
+        }
+        return existing to cache
     }
 
     fun addOrUpdate(
@@ -64,6 +108,9 @@ object StrawCatalogStore {
         val cleanPurity = item.toroPureza.trim().take(50)
         val cleanQty = item.cantidad.coerceAtLeast(0)
         val cleanDate = item.fechaRegistro.trim().take(20)
+        val cleanImage = item.imageUrl.trim().take(500)
+            .takeIf { it.startsWith("https://", ignoreCase = true) }
+            .orEmpty()
 
         if (index >= 0) {
             val prev = existing[index]
@@ -78,6 +125,7 @@ object StrawCatalogStore {
                 cleanQty
             }
             val mergedDate = cleanDate.ifBlank { prev.fechaRegistro }
+            val mergedImage = cleanImage.ifBlank { prev.imageUrl }
             existing[index] = StrawCatalogItem(
                 codigo = cleanCode,
                 nombre = mergedName,
@@ -85,7 +133,8 @@ object StrawCatalogStore {
                 toroRaza = mergedLegacy,
                 toroPureza = cleanPurity.ifBlank { prev.toroPureza },
                 cantidad = mergedQty,
-                fechaRegistro = mergedDate
+                fechaRegistro = mergedDate,
+                imageUrl = mergedImage
             )
         } else {
             existing.add(
@@ -96,9 +145,15 @@ object StrawCatalogStore {
                     toroRaza = cleanLegacy,
                     toroPureza = cleanPurity,
                     cantidad = cleanQty,
-                    fechaRegistro = cleanDate
+                    fechaRegistro = cleanDate,
+                    imageUrl = cleanImage
                 )
             )
+        }
+        if (cleanImage.isNotEmpty()) {
+            val cache = readImageCache(context).toMutableMap()
+            cache[normalized] = cleanImage
+            persistImageCache(context, cache)
         }
         persist(context, existing)
         return existing
@@ -171,11 +226,24 @@ object StrawCatalogStore {
                     put("toroPureza", item.toroPureza)
                     put("cantidad", item.cantidad.coerceAtLeast(0))
                     put("fechaRegistro", item.fechaRegistro)
+                    put("imageUrl", item.imageUrl)
                 }
             )
         }
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit { putString(KEY_ITEMS, arr.toString()) }
+    }
+
+    private fun persistImageCache(context: Context, cache: Map<String, String>) {
+        val obj = JSONObject()
+        cache.forEach { (key, url) ->
+            if (key.isNotBlank() && url.startsWith("https://", ignoreCase = true)) {
+                obj.put(key, url)
+            }
+        }
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit { putString(KEY_IMAGE_URLS, obj.toString()) }
     }
 }

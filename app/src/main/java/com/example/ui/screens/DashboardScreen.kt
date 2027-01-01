@@ -78,6 +78,7 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.addDaysIso
 import com.example.ui.components.daysUntilIso
 import com.example.ui.components.formatDisplayDate
+import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.RanchGold
 import com.example.ui.theme.StatusCalving
@@ -169,16 +170,25 @@ fun DashboardScreen(
                         alpha = 0.14f,
                         modifier = Modifier.matchParentSize()
                     )
+                    val isDarkTheme = LocalIsDarkTheme.current
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .background(
                                 Brush.linearGradient(
-                                    colors = listOf(
-                                        Color(0xF50A0E14),
-                                        Color(0xDE0E1822),
-                                        Color(0xD20D231C)
-                                    )
+                                    colors = if (isDarkTheme) {
+                                        listOf(
+                                            Color(0xF50A0E14),
+                                            Color(0xDE0E1822),
+                                            Color(0xD20D231C)
+                                        )
+                                    } else {
+                                        listOf(
+                                            Color(0xF2FFFFFF),
+                                            Color(0xE8F1F8F5),
+                                            Color(0xE0E5F4EE)
+                                        )
+                                    }
                                 )
                             )
                     )

@@ -45,9 +45,11 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Person
@@ -178,6 +180,7 @@ import com.example.update.AppUpdateInfo
 import com.example.update.AppUpdatePrefs
 import com.example.update.shouldPromptUpdate
 import com.example.ui.theme.AzureBlue
+import com.example.ui.theme.LocalThemeController
 import com.example.ui.theme.MonoCodeStyle
 import com.example.ui.theme.PastureEmerald
 import com.example.ui.theme.RanchGold
@@ -188,6 +191,7 @@ import com.example.ui.theme.StatusHealthyBg
 import com.example.ui.theme.StatusPregnancy
 import com.example.ui.theme.StatusWarning
 import com.example.ui.theme.StatusWarningBg
+import com.example.ui.theme.ThemePrefs
 import com.example.viewmodel.CalendarViewModel
 import com.example.viewmodel.DriveBackupViewModel
 import com.example.viewmodel.GanadoViewModel
@@ -246,7 +250,29 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
         setContent {
-            GanadoProTheme {
+            var isDarkTheme by rememberSaveable {
+                mutableStateOf(ThemePrefs.isDarkTheme(applicationContext))
+            }
+            DisposableEffect(isDarkTheme) {
+                val barStyle = if (isDarkTheme) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.TRANSPARENT
+                    )
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+                onDispose { }
+            }
+            GanadoProTheme(
+                darkTheme = isDarkTheme,
+                onToggleTheme = {
+                    val next = !isDarkTheme
+                    isDarkTheme = next
+                    ThemePrefs.setDarkTheme(applicationContext, next)
+                }
+            ) {
                 AppContent()
             }
         }
@@ -414,8 +440,9 @@ private fun MainGanadoShell(
     val calvingsList = (calvingsState as? UiState.Success)?.data.orEmpty()
     val lotsList = (lotsState as? UiState.Success)?.data.orEmpty()
     var strawCatalog by remember(context) { mutableStateOf(StrawCatalogStore.readAll(context)) }
-    val strawRegistry = remember(inseminationsList, strawCatalog) {
-        buildStrawRegistry(inseminationsList, strawCatalog)
+    var strawImageCache by remember(context) { mutableStateOf(StrawCatalogStore.readImageCache(context)) }
+    val strawRegistry = remember(inseminationsList, strawCatalog, strawImageCache) {
+        buildStrawRegistry(inseminationsList, strawCatalog, strawImageCache)
     }
     val totalAvailableStraws = remember(strawRegistry) {
         strawRegistry.sumOf { it.cantidadDisponible.coerceAtLeast(0) }
@@ -957,6 +984,24 @@ private fun MainGanadoShell(
                         },
                         colors = drawerItemColors,
                         modifier = Modifier.testTag("drawer_account_item")
+                    )
+                    val themeController = LocalThemeController.current
+                    NavigationDrawerItem(
+                        label = {
+                            Text(if (themeController.isDarkTheme) "Cambiar a modo claro" else "Cambiar a modo oscuro")
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = if (themeController.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                contentDescription = null
+                            )
+                        },
+                        selected = false,
+                        onClick = {
+                            themeController.onToggleTheme()
+                        },
+                        colors = drawerItemColors,
+                        modifier = Modifier.testTag("drawer_theme_toggle_item")
                     )
                 }
             }
@@ -1581,6 +1626,15 @@ private fun MainGanadoShell(
                                 onUseStraw = { straw ->
                                     activeModal = ActiveFormModal.InseminationModal(prefillStraw = straw)
                                 },
+                                onCacheStrawImage = { code, imageUrl ->
+                                    val (updatedCatalog, updatedCache) = StrawCatalogStore.saveImageUrl(
+                                        context = context,
+                                        codigo = code,
+                                        imageUrl = imageUrl
+                                    )
+                                    strawCatalog = updatedCatalog
+                                    strawImageCache = updatedCache
+                                },
                                 onSaveStraw = { item, addToExisting ->
                                     val normalizedItem = item.copy(
                                         fechaRegistro = item.fechaRegistro.ifBlank { todayIsoDate() }
@@ -1612,6 +1666,7 @@ private fun MainGanadoShell(
                                                 item = normalizedItem,
                                                 addToExistingQuantity = addToExisting
                                             )
+                                            strawImageCache = StrawCatalogStore.readImageCache(context)
                                             val msg = if (addToExisting) {
                                                 "Pajuela ${normalizedItem.codigo} (+${normalizedItem.cantidad}) guardada en Banco de Semen"
                                             } else {
@@ -2146,6 +2201,26 @@ private fun MainGanadoShell(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                    }
+                    val accountThemeController = LocalThemeController.current
+                    OutlinedButton(
+                        onClick = accountThemeController.onToggleTheme,
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("account_theme_toggle_button")
+                    ) {
+                        Icon(
+                            imageVector = if (accountThemeController.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (accountThemeController.isDarkTheme) "Modo claro" else "Modo oscuro",
+                            maxLines = 1
+                        )
                     }
                     OutlinedButton(
                         onClick = {
