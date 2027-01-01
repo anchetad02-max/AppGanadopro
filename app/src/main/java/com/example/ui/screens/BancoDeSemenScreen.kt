@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ImageSearch
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.WifiOff
@@ -51,7 +50,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,7 +75,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import com.example.data.BullImageMatchLevel
 import com.example.data.BullImageSearchClient
+import com.example.data.BullImageSearchResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.model.BullPurityLevel
@@ -140,23 +140,40 @@ fun BancoDeSemenScreen(
     onCacheStrawImage: (String, String) -> Unit = { _, _ -> }
 ) {
     val searchingImages = remember { mutableStateMapOf<String, Boolean>() }
+    val imageMatchNotes = remember { mutableStateMapOf<String, String>() }
     val attemptedImageKeys = remember { mutableSetOf<String>() }
     val imageScope = rememberCoroutineScope()
+
+    val formatMatchNote: (BullImageSearchResult) -> String = { res ->
+        val reason = when (res.matchLevel) {
+            BullImageMatchLevel.EXACT_CODE -> "Coincidencia exacta por código"
+            BullImageMatchLevel.NAME_AND_BREED -> "Coincidencia por nombre y raza"
+            BullImageMatchLevel.NAME_ONLY -> "Coincidencia por nombre en catálogo"
+        }
+        if (res.sourceDomain.isNotBlank()) "$reason • ${res.sourceDomain}" else reason
+    }
 
     val fetchNextBullPhoto: (StrawRegistryEntry, Set<String>) -> Unit = { target, excluded ->
         val normKey = normalizeStrawCode(target.codigo)
         if (searchingImages[normKey] != true) {
             searchingImages[normKey] = true
             imageScope.launch {
-                val found = BullImageSearchClient.findBullImageUrl(
+                val found = BullImageSearchClient.findBullImage(
                     codigo = target.codigo,
                     nombre = target.displayName,
                     raza = target.displayBreed,
                     legacyBullLabel = target.toroRaza,
                     excludeUrls = excluded
                 )
-                if (!found.isNullOrBlank()) {
-                    onCacheStrawImage(target.codigo, found)
+                if (found != null) {
+                    imageMatchNotes[normKey] = formatMatchNote(found)
+                    onCacheStrawImage(target.codigo, found.imageUrl)
+                } else {
+                    imageMatchNotes[normKey] = if (isOnline) {
+                        "No se encontró una foto verificada para este código, nombre y raza."
+                    } else {
+                        "Sin conexión. Se buscará al conectarte a internet."
+                    }
                 }
                 searchingImages[normKey] = false
             }
@@ -733,14 +750,10 @@ fun BancoDeSemenScreen(
 
     detailEntry?.let { entry ->
         val normKey = normalizeStrawCode(entry.codigo)
-        val seenUrls = remember(normKey) { mutableSetOf<String>() }
         SemenStrawDetailDialog(
             entry = entry,
             isSearchingImage = searchingImages[normKey] == true,
-            onRefreshImage = {
-                if (entry.imageUrl.isNotBlank()) seenUrls.add(entry.imageUrl.trim())
-                fetchNextBullPhoto(entry, seenUrls.toSet())
-            },
+            imageMatchNote = imageMatchNotes[normKey],
             onDismiss = { detailCode = null },
             onUse = {
                 detailCode = null
@@ -1308,7 +1321,7 @@ private fun SemenStrawCard(
 private fun SemenStrawDetailDialog(
     entry: StrawRegistryEntry,
     isSearchingImage: Boolean,
-    onRefreshImage: () -> Unit,
+    imageMatchNote: String?,
     onDismiss: () -> Unit,
     onUse: () -> Unit,
     onAddToBank: (() -> Unit)?,
@@ -1356,25 +1369,16 @@ private fun SemenStrawDetailDialog(
                         )
                     }
                 }
-                TextButton(
-                    onClick = onRefreshImage,
-                    enabled = !isSearchingImage,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("refresh_bull_photo_button")
-                ) {
-                    Icon(
-                        imageVector = if (entry.imageUrl.isBlank()) Icons.Default.ImageSearch else Icons.Default.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
+                val matchNote = imageMatchNote ?: when {
+                    isSearchingImage -> "Buscando foto verificada automáticamente..."
+                    entry.imageUrl.isBlank() -> "Sin foto verificada aún para ${entry.codigo} (${entry.displayBreed.ifBlank { "sin raza" }})."
+                    else -> null
+                }
+                if (!matchNote.isNullOrBlank()) {
                     Text(
-                        when {
-                            isSearchingImage -> "Buscando foto en internet..."
-                            entry.imageUrl.isBlank() -> "Buscar foto del toro"
-                            else -> "Buscar otra foto"
-                        }
+                        text = matchNote,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 StatusBadge(
@@ -1547,7 +1551,6 @@ fun StrawFormDialog(
     var isSearchingPhoto by remember { mutableStateOf(false) }
     var photoStatus by remember { mutableStateOf<String?>(null) }
     val triedUrls = remember(initialCode) { mutableSetOf<String>() }
-    val photoScope = rememberCoroutineScope()
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(isOnline, codigo, nombre, raza) {
@@ -1563,20 +1566,25 @@ fun StrawFormDialog(
         delay(650)
         if (imageUrl.isNotBlank() || isSearchingPhoto) return@LaunchedEffect
         isSearchingPhoto = true
-        photoStatus = "Buscando foto automáticamente..."
-        val found = BullImageSearchClient.findBullImageUrl(
+        photoStatus = "Buscando foto verificada por código, nombre y raza..."
+        val found = BullImageSearchClient.findBullImage(
             codigo = cleanCode,
             nombre = cleanName,
             raza = cleanBreed,
             excludeUrls = triedUrls.toSet()
         )
         isSearchingPhoto = false
-        if (!found.isNullOrBlank()) {
-            imageUrl = found
-            triedUrls.add(found)
-            photoStatus = "Foto encontrada automáticamente."
+        if (found != null) {
+            imageUrl = found.imageUrl
+            triedUrls.add(found.imageUrl)
+            val reason = when (found.matchLevel) {
+                BullImageMatchLevel.EXACT_CODE -> "Coincidencia exacta por código"
+                BullImageMatchLevel.NAME_AND_BREED -> "Coincidencia por nombre y raza"
+                BullImageMatchLevel.NAME_ONLY -> "Coincidencia por nombre"
+            }
+            photoStatus = if (found.sourceDomain.isNotBlank()) "$reason (${found.sourceDomain})." else "$reason."
         } else {
-            photoStatus = "No se encontró una foto aún. Se reintentará al conectarte a internet."
+            photoStatus = "No se encontró una foto verificada para este código, nombre y raza."
         }
     }
 
@@ -1768,71 +1776,6 @@ fun StrawFormDialog(
                 .height(148.dp)
                 .clip(RoundedCornerShape(14.dp))
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedButton(
-                onClick = {
-                    val cleanCode = codigo.trim()
-                    val cleanName = nombre.trim()
-                    val cleanBreed = raza.trim()
-                    if (cleanName.isEmpty() && cleanBreed.isEmpty() && cleanCode.isEmpty()) {
-                        photoStatus = "Escribe el código, nombre o raza primero."
-                    } else {
-                        if (imageUrl.isNotBlank()) triedUrls.add(imageUrl.trim())
-                        isSearchingPhoto = true
-                        photoStatus = "Buscando foto en internet..."
-                        photoScope.launch {
-                            val found = BullImageSearchClient.findBullImageUrl(
-                                codigo = cleanCode,
-                                nombre = cleanName,
-                                raza = cleanBreed,
-                                excludeUrls = triedUrls.toSet()
-                            )
-                            isSearchingPhoto = false
-                            if (!found.isNullOrBlank()) {
-                                imageUrl = found
-                                triedUrls.add(found)
-                                photoStatus = "Foto encontrada automáticamente."
-                                errorMsg = null
-                            } else {
-                                photoStatus = if (isOnline) {
-                                    "No se encontró otra foto ahora."
-                                } else {
-                                    "Sin conexión. La foto se buscará automáticamente al conectarte a internet."
-                                }
-                            }
-                        }
-                    }
-                },
-                enabled = !isSearchingPhoto,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("search_bull_photo_button")
-            ) {
-                Icon(
-                    imageVector = if (imageUrl.isBlank()) Icons.Default.ImageSearch else Icons.Default.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(if (imageUrl.isBlank()) "Buscar foto" else "Otra foto")
-            }
-            if (imageUrl.isNotBlank()) {
-                TextButton(
-                    onClick = {
-                        imageUrl = ""
-                        photoStatus = null
-                        errorMsg = null
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text("Quitar")
-                }
-            }
-        }
         Text(
             text = photoStatus ?: if (isOnline) {
                 "La app busca automáticamente la foto del toro al conectarse a internet."

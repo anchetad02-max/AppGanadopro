@@ -11,8 +11,37 @@ object StrawCatalogStore {
     private const val PREFS_NAME = "ganadopro_straw_catalog"
     private const val KEY_ITEMS = "items_json"
     private const val KEY_IMAGE_URLS = "image_urls_json"
+    private const val KEY_IMAGE_CACHE_VERSION = "image_cache_version"
+    private const val CURRENT_IMAGE_CACHE_VERSION = 2
+
+    private fun ensureCurrentImageCacheVersion(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val savedVersion = prefs.getInt(KEY_IMAGE_CACHE_VERSION, 1)
+        if (savedVersion < CURRENT_IMAGE_CACHE_VERSION) {
+            val rawItems = prefs.getString(KEY_ITEMS, null).orEmpty()
+            val cleanedItemsJson = if (rawItems.isNotBlank()) {
+                runCatching {
+                    val arr = JSONArray(rawItems)
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        obj.put("imageUrl", "")
+                    }
+                    arr.toString()
+                }.getOrDefault(rawItems)
+            } else null
+
+            prefs.edit {
+                remove(KEY_IMAGE_URLS)
+                if (cleanedItemsJson != null) {
+                    putString(KEY_ITEMS, cleanedItemsJson)
+                }
+                putInt(KEY_IMAGE_CACHE_VERSION, CURRENT_IMAGE_CACHE_VERSION)
+            }
+        }
+    }
 
     fun readAll(context: Context): List<StrawCatalogItem> {
+        ensureCurrentImageCacheVersion(context)
         val raw = context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_ITEMS, null)
@@ -50,6 +79,7 @@ object StrawCatalogStore {
     }
 
     fun readImageCache(context: Context): Map<String, String> {
+        ensureCurrentImageCacheVersion(context)
         val raw = context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_IMAGE_URLS, null)
