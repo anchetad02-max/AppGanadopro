@@ -30,18 +30,22 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ImageSearch
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import com.example.data.BullImageSearchClient
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.example.model.BullPurityLevel
 import com.example.model.StrawBreedSummary
@@ -108,6 +113,7 @@ import java.util.Locale
 
 private enum class StrawStatusFilter(val label: String) {
     TODAS("Todas"),
+    POR_ANADIR("Por añadir"),
     DISPONIBLES("Disponibles"),
     AGOTADAS("Agotadas / usadas")
 }
@@ -130,6 +136,7 @@ fun BancoDeSemenScreen(
     onUseStraw: (StrawRegistryEntry) -> Unit,
     onSaveStraw: (StrawCatalogItem, Boolean) -> Unit,
     onRemoveUnusedStraw: (String) -> Unit,
+    isOnline: Boolean = true,
     onCacheStrawImage: (String, String) -> Unit = { _, _ -> }
 ) {
     val searchingImages = remember { mutableStateMapOf<String, Boolean>() }
@@ -155,11 +162,33 @@ fun BancoDeSemenScreen(
             }
         }
     }
+
+    LaunchedEffect(isOnline) {
+        if (isOnline) {
+            attemptedImageKeys.clear()
+        }
+    }
+
+    LaunchedEffect(isOnline, entries) {
+        if (!isOnline) return@LaunchedEffect
+        entries.forEach { entry ->
+            if (entry.imageUrl.isBlank()) {
+                val normKey = normalizeStrawCode(entry.codigo)
+                val attemptKey = "$normKey|${entry.displayName}|${entry.displayBreed}"
+                if (attemptedImageKeys.add(attemptKey)) {
+                    fetchNextBullPhoto(entry, emptySet())
+                }
+            }
+        }
+    }
+
+    val missingPhotoCount = remember(entries) { entries.count { it.imageUrl.isBlank() } }
     var search by rememberSaveable { mutableStateOf("") }
     var statusFilterName by rememberSaveable { mutableStateOf(StrawStatusFilter.TODAS.name) }
     var selectedBreedKey by rememberSaveable { mutableStateOf<String?>(null) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
     var editingCode by rememberSaveable { mutableStateOf<String?>(null) }
+    var addingToBankCode by rememberSaveable { mutableStateOf<String?>(null) }
     var detailCode by rememberSaveable { mutableStateOf<String?>(null) }
 
     val statusFilter = remember(statusFilterName) {
@@ -167,6 +196,10 @@ fun BancoDeSemenScreen(
     }
     val editingEntry = remember(editingCode, entries) {
         val code = editingCode ?: return@remember null
+        entries.firstOrNull { normalizeStrawCode(it.codigo) == normalizeStrawCode(code) }
+    }
+    val addingToBankEntry = remember(addingToBankCode, entries) {
+        val code = addingToBankCode ?: return@remember null
         entries.firstOrNull { normalizeStrawCode(it.codigo) == normalizeStrawCode(code) }
     }
     val detailEntry = remember(detailCode, entries) {
@@ -180,11 +213,19 @@ fun BancoDeSemenScreen(
 
     val availableCount = remember(entries) { entries.count { it.isAvailable } }
     val depletedCount = remember(entries) { entries.count { !it.isAvailable } }
+    val usedNotInBankCount = remember(entries) { entries.count { it.isUsed && !it.inCatalog } }
+
+    LaunchedEffect(usedNotInBankCount, statusFilter) {
+        if (usedNotInBankCount == 0 && statusFilter == StrawStatusFilter.POR_ANADIR) {
+            statusFilterName = StrawStatusFilter.TODAS.name
+        }
+    }
 
     val filtered = remember(entries, search, statusFilter, selectedBreedKey) {
         val bySearch = filterStrawRegistry(entries, search)
         val byStatus = when (statusFilter) {
             StrawStatusFilter.TODAS -> bySearch
+            StrawStatusFilter.POR_ANADIR -> bySearch.filter { it.isUsed && !it.inCatalog }
             StrawStatusFilter.DISPONIBLES -> bySearch.filter { it.isAvailable }
             StrawStatusFilter.AGOTADAS -> bySearch.filterNot { it.isAvailable }
         }
@@ -237,6 +278,75 @@ fun BancoDeSemenScreen(
                 }
             }
 
+            if (usedNotInBankCount > 0) {
+                item {
+                    Surface(
+                        color = StatusWarningBg,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.55f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("semen_used_not_in_bank_banner")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WarningAmber,
+                                    contentDescription = null,
+                                    tint = StatusWarning,
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .size(20.dp)
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = if (usedNotInBankCount == 1) {
+                                            "1 pajuela usada en servicio no está en el banco"
+                                        } else {
+                                            "$usedNotInBankCount pajuelas usadas en servicio no están en el banco"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Toca \"Añadir al banco\" junto a la pajuela para registrarla con sus existencias.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (statusFilter != StrawStatusFilter.POR_ANADIR) {
+                                TextButton(
+                                    onClick = { statusFilterName = StrawStatusFilter.POR_ANADIR.name },
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("semen_view_missing_bank_button")
+                                ) {
+                                    Text(
+                                        text = "Ver por añadir ($usedNotInBankCount)",
+                                        color = StatusWarning,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Breed Classification Summary Card
             if (breedSummaries.isNotEmpty()) {
                 item {
@@ -249,6 +359,39 @@ fun BancoDeSemenScreen(
                             selectedBreedKey = if (selectedBreedKey == key) null else key
                         }
                     )
+                }
+            }
+
+            if (!isOnline && missingPhotoCount > 0) {
+                item {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("semen_offline_photo_notice")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.WifiOff,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Sin conexión: $missingPhotoCount foto(s) se buscarán automáticamente al conectarte a internet.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
 
@@ -276,6 +419,14 @@ fun BancoDeSemenScreen(
                             label = "Todas (${entries.size})",
                             modifier = Modifier.testTag("semen_filter_all")
                         )
+                        if (usedNotInBankCount > 0) {
+                            CompactFilterPill(
+                                selected = statusFilter == StrawStatusFilter.POR_ANADIR,
+                                onClick = { statusFilterName = StrawStatusFilter.POR_ANADIR.name },
+                                label = "Por añadir ($usedNotInBankCount)",
+                                modifier = Modifier.testTag("semen_filter_pending_bank")
+                            )
+                        }
                         CompactFilterPill(
                             selected = statusFilter == StrawStatusFilter.DISPONIBLES,
                             onClick = { statusFilterName = StrawStatusFilter.DISPONIBLES.name },
@@ -363,18 +514,20 @@ fun BancoDeSemenScreen(
                 items(filtered, key = { normalizeStrawCode(it.codigo) }) { entry ->
                     val normKey = normalizeStrawCode(entry.codigo)
                     val isSearchingImage = searchingImages[normKey] == true
-                    LaunchedEffect(normKey, entry.imageUrl, entry.displayName, entry.displayBreed) {
-                        val attemptKey = "$normKey|${entry.displayName}|${entry.displayBreed}"
-                        if (entry.imageUrl.isBlank() && attemptedImageKeys.add(attemptKey)) {
-                            fetchNextBullPhoto(entry, emptySet())
-                        }
-                    }
                     SemenStrawCard(
                         entry = entry,
                         isSearchingImage = isSearchingImage,
                         onOpenDetail = { detailCode = entry.codigo },
                         onUse = { onUseStraw(entry) },
+                        onAddToBank = if (entry.isUsed && !entry.inCatalog) {
+                            {
+                                editingCode = null
+                                showAddDialog = false
+                                addingToBankCode = entry.codigo
+                            }
+                        } else null,
                         onEdit = {
+                            addingToBankCode = null
                             editingCode = entry.codigo
                             showAddDialog = false
                         },
@@ -430,12 +583,6 @@ fun BancoDeSemenScreen(
                     }
                     val normalizedTag = normalizeStrawCode(entry.codigo)
                     val isSearchingImage = searchingImages[normalizedTag] == true
-                    LaunchedEffect(normalizedTag, entry.imageUrl, entry.displayName, entry.displayBreed) {
-                        val attemptKey = "$normalizedTag|${entry.displayName}|${entry.displayBreed}"
-                        if (entry.imageUrl.isBlank() && attemptedImageKeys.add(attemptKey)) {
-                            fetchNextBullPhoto(entry, emptySet())
-                        }
-                    }
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerLowest,
                         shape = shape,
@@ -485,7 +632,16 @@ fun BancoDeSemenScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    if (entry.fechaRegistro.isNotBlank()) {
+                                    if (entry.isUsed && !entry.inCatalog) {
+                                        Text(
+                                            text = "Usada en servicio • No en banco",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = StatusWarning,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    } else if (entry.fechaRegistro.isNotBlank()) {
                                         Text(
                                             text = "Reg: ${formatDisplayDate(entry.fechaRegistro)}",
                                             style = MaterialTheme.typography.labelSmall,
@@ -518,19 +674,38 @@ fun BancoDeSemenScreen(
                                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                                     }
                                 )
-                                IconButton(
-                                    onClick = {
-                                        editingCode = entry.codigo
-                                        showAddDialog = false
-                                    },
-                                    modifier = Modifier.testTag("edit_straw_row_$normalizedTag")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Edit,
-                                        contentDescription = "Editar pajuela ${entry.codigo}",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
+                                if (entry.isUsed && !entry.inCatalog) {
+                                    IconButton(
+                                        onClick = {
+                                            editingCode = null
+                                            showAddDialog = false
+                                            addingToBankCode = entry.codigo
+                                        },
+                                        modifier = Modifier.testTag("add_to_bank_row_$normalizedTag")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.AddCircle,
+                                            contentDescription = "Añadir pajuela ${entry.codigo} al banco",
+                                            tint = StatusWarning,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                } else {
+                                    IconButton(
+                                        onClick = {
+                                            addingToBankCode = null
+                                            editingCode = entry.codigo
+                                            showAddDialog = false
+                                        },
+                                        modifier = Modifier.testTag("edit_straw_row_$normalizedTag")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Editar pajuela ${entry.codigo}",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -542,6 +717,7 @@ fun BancoDeSemenScreen(
         ExtendedFloatingActionButton(
             onClick = {
                 editingCode = null
+                addingToBankCode = null
                 showAddDialog = true
             },
             icon = { Icon(Icons.Default.Add, contentDescription = null) },
@@ -570,8 +746,17 @@ fun BancoDeSemenScreen(
                 detailCode = null
                 onUseStraw(entry)
             },
+            onAddToBank = if (entry.isUsed && !entry.inCatalog) {
+                {
+                    detailCode = null
+                    editingCode = null
+                    showAddDialog = false
+                    addingToBankCode = entry.codigo
+                }
+            } else null,
             onEdit = {
                 detailCode = null
+                addingToBankCode = null
                 editingCode = entry.codigo
                 showAddDialog = false
             },
@@ -585,18 +770,23 @@ fun BancoDeSemenScreen(
         )
     }
 
-    if (showAddDialog || editingEntry != null) {
+    if (showAddDialog || editingEntry != null || addingToBankEntry != null) {
+        val isAddingToBank = addingToBankEntry != null
         StrawFormDialog(
             existingStraws = entries,
-            initialEntry = editingEntry,
+            initialEntry = addingToBankEntry ?: editingEntry,
+            isAddingToBank = isAddingToBank,
+            isOnline = isOnline,
             onDismiss = {
                 showAddDialog = false
                 editingCode = null
+                addingToBankCode = null
             },
             onSave = { item, addToExisting ->
                 onSaveStraw(item, addToExisting)
                 showAddDialog = false
                 editingCode = null
+                addingToBankCode = null
             }
         )
     }
@@ -855,16 +1045,21 @@ private fun SemenStrawCard(
     isSearchingImage: Boolean,
     onOpenDetail: () -> Unit,
     onUse: () -> Unit,
+    onAddToBank: (() -> Unit)?,
     onEdit: () -> Unit,
     onRemove: (() -> Unit)?
 ) {
     val qty = entry.cantidadDisponible.coerceAtLeast(0)
+    val isPendingBank = entry.isUsed && !entry.inCatalog
+    val badgeLabel = if (isPendingBank) "No en banco" else "$qty disp."
     val badgeTextColor = when {
+        isPendingBank -> StatusWarning
         qty >= 3 -> StatusHealthy
         qty >= 1 -> StatusWarning
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val badgeBgColor = when {
+        isPendingBank -> StatusWarningBg
         qty >= 3 -> StatusHealthyBg
         qty >= 1 -> StatusWarningBg
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -946,7 +1141,7 @@ private fun SemenStrawCard(
                             modifier = Modifier.weight(1f)
                         )
                         StatusBadge(
-                            label = "$qty disp.",
+                            label = badgeLabel,
                             textColor = badgeTextColor,
                             backgroundColor = badgeBgColor
                         )
@@ -997,7 +1192,14 @@ private fun SemenStrawCard(
 
                     val usageLine = if (entry.isUsed) {
                         buildList {
-                            add(if (entry.usageCount == 1) "Usada 1 vez" else "Usada ${entry.usageCount} veces")
+                            add(
+                                if (isPendingBank) {
+                                    if (entry.usageCount == 1) "Usada en 1 servicio • No registrada en banco"
+                                    else "Usada en ${entry.usageCount} servicios • No registrada en banco"
+                                } else {
+                                    if (entry.usageCount == 1) "Usada 1 vez" else "Usada ${entry.usageCount} veces"
+                                }
+                            )
                             if (entry.lastUsedDate.isNotBlank()) add("Último: ${formatDisplayDate(entry.lastUsedDate)}")
                         }.joinToString(" • ")
                     } else {
@@ -1006,48 +1208,94 @@ private fun SemenStrawCard(
                     Text(
                         text = usageLine,
                         style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isPendingBank) FontWeight.SemiBold else FontWeight.Normal,
                         color = if (entry.isUsed) StatusWarning else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (isPendingBank && entry.servedCowLabels.isNotEmpty()) {
+                        Text(
+                            text = "Servicio: ${entry.servedCowLabels.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(
-                    onClick = onUse,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+            if (onAddToBank != null) {
+                Row(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("use_straw_$normalizedTag")
+                        .fillMaxWidth()
+                        .padding(end = 8.dp, top = 2.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Usar en servicio", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.testTag("edit_straw_$normalizedTag")
+                    FilledTonalButton(
+                        onClick = onAddToBank,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("add_to_bank_button_$normalizedTag")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Editar pajuela ${entry.codigo}",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
+                            imageVector = Icons.Default.AddCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Añadir al banco", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    if (onRemove != null) {
+                    TextButton(
+                        onClick = onUse,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("use_straw_$normalizedTag")
+                    ) {
+                        Text("Usar", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onUse,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("use_straw_$normalizedTag")
+                    ) {
+                        Text("Usar en servicio", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = onRemove,
-                            modifier = Modifier.testTag("delete_straw_$normalizedTag")
+                            onClick = onEdit,
+                            modifier = Modifier.testTag("edit_straw_$normalizedTag")
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Eliminar pajuela ${entry.codigo}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Editar pajuela ${entry.codigo}",
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
                             )
+                        }
+                        if (onRemove != null) {
+                            IconButton(
+                                onClick = onRemove,
+                                modifier = Modifier.testTag("delete_straw_$normalizedTag")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Eliminar pajuela ${entry.codigo}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1063,6 +1311,7 @@ private fun SemenStrawDetailDialog(
     onRefreshImage: () -> Unit,
     onDismiss: () -> Unit,
     onUse: () -> Unit,
+    onAddToBank: (() -> Unit)?,
     onEdit: () -> Unit,
     onRemove: (() -> Unit)?
 ) {
@@ -1156,6 +1405,43 @@ private fun SemenStrawDetailDialog(
                     )
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                if (entry.isUsed && !entry.inCatalog) {
+                    Surface(
+                        color = StatusWarningBg,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, StatusWarning.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Esta pajuela se usó en un servicio y aún no está registrada en el Banco de Semen.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = StatusWarning
+                            )
+                            if (onAddToBank != null) {
+                                FilledTonalButton(
+                                    onClick = onAddToBank,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("detail_add_to_bank_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AddCircle,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Añadir al banco")
+                                }
+                            }
+                        }
+                    }
+                }
                 Text(
                     text = if (entry.isUsed) {
                         "Usos registrados: ${entry.usageCount}"
@@ -1233,34 +1519,69 @@ private fun SemenStrawDetailDialog(
 fun StrawFormDialog(
     existingStraws: List<StrawRegistryEntry>,
     initialEntry: StrawRegistryEntry? = null,
+    isAddingToBank: Boolean = false,
+    isOnline: Boolean = true,
     onDismiss: () -> Unit,
     onSave: (StrawCatalogItem, Boolean) -> Unit
 ) {
-    val isEditing = initialEntry != null
+    val isEditing = initialEntry != null && !isAddingToBank
     val initialCode = initialEntry?.codigo.orEmpty()
     val defaultDate = remember { todayIsoDate() }
 
-    var codigo by rememberSaveable(initialCode) { mutableStateOf(initialEntry?.codigo.orEmpty()) }
-    var nombre by rememberSaveable(initialCode) {
+    var codigo by rememberSaveable(initialCode, isAddingToBank) { mutableStateOf(initialEntry?.codigo.orEmpty()) }
+    var nombre by rememberSaveable(initialCode, isAddingToBank) {
         mutableStateOf(initialEntry?.nombre.orEmpty().ifBlank { initialEntry?.toroRaza.orEmpty() })
     }
-    var raza by rememberSaveable(initialCode) { mutableStateOf(initialEntry?.raza.orEmpty()) }
-    var cantidadText by rememberSaveable(initialCode) {
-        mutableStateOf(initialEntry?.cantidadDisponible?.toString() ?: "1")
+    var raza by rememberSaveable(initialCode, isAddingToBank) { mutableStateOf(initialEntry?.raza.orEmpty()) }
+    var cantidadText by rememberSaveable(initialCode, isAddingToBank) {
+        mutableStateOf(
+            if (isAddingToBank) "1"
+            else initialEntry?.cantidadDisponible?.toString() ?: "1"
+        )
     }
-    var fechaRegistro by rememberSaveable(initialCode) {
+    var fechaRegistro by rememberSaveable(initialCode, isAddingToBank) {
         mutableStateOf(initialEntry?.fechaRegistro.orEmpty().ifBlank { defaultDate })
     }
-    var toroPureza by rememberSaveable(initialCode) { mutableStateOf(initialEntry?.toroPureza.orEmpty()) }
-    var imageUrl by rememberSaveable(initialCode) { mutableStateOf(initialEntry?.imageUrl.orEmpty()) }
+    var toroPureza by rememberSaveable(initialCode, isAddingToBank) { mutableStateOf(initialEntry?.toroPureza.orEmpty()) }
+    var imageUrl by rememberSaveable(initialCode, isAddingToBank) { mutableStateOf(initialEntry?.imageUrl.orEmpty()) }
     var isSearchingPhoto by remember { mutableStateOf(false) }
     var photoStatus by remember { mutableStateOf<String?>(null) }
     val triedUrls = remember(initialCode) { mutableSetOf<String>() }
     val photoScope = rememberCoroutineScope()
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val matchingExisting = remember(existingStraws, codigo, isEditing) {
-        if (isEditing) null
+    LaunchedEffect(isOnline, codigo, nombre, raza) {
+        val cleanCode = codigo.trim()
+        val cleanName = nombre.trim()
+        val cleanBreed = raza.trim()
+        if (imageUrl.isNotBlank()) return@LaunchedEffect
+        if (cleanName.isEmpty() && cleanBreed.isEmpty()) return@LaunchedEffect
+        if (!isOnline) {
+            photoStatus = "Sin conexión. La foto se buscará automáticamente al conectarte a internet."
+            return@LaunchedEffect
+        }
+        delay(650)
+        if (imageUrl.isNotBlank() || isSearchingPhoto) return@LaunchedEffect
+        isSearchingPhoto = true
+        photoStatus = "Buscando foto automáticamente..."
+        val found = BullImageSearchClient.findBullImageUrl(
+            codigo = cleanCode,
+            nombre = cleanName,
+            raza = cleanBreed,
+            excludeUrls = triedUrls.toSet()
+        )
+        isSearchingPhoto = false
+        if (!found.isNullOrBlank()) {
+            imageUrl = found
+            triedUrls.add(found)
+            photoStatus = "Foto encontrada automáticamente."
+        } else {
+            photoStatus = "No se encontró una foto aún. Se reintentará al conectarte a internet."
+        }
+    }
+
+    val matchingExisting = remember(existingStraws, codigo, isEditing, isAddingToBank) {
+        if (isEditing || isAddingToBank) null
         else {
             val norm = normalizeStrawCode(codigo)
             if (norm.isEmpty()) null
@@ -1268,20 +1589,29 @@ fun StrawFormDialog(
         }
     }
     val parsedQty = cantidadText.trim().toIntOrNull()
+    val initialQtyText = if (isAddingToBank) "1" else (initialEntry?.cantidadDisponible?.toString() ?: "1")
     val hasUnsavedChanges = codigo != initialCode ||
         nombre != (initialEntry?.nombre.orEmpty().ifBlank { initialEntry?.toroRaza.orEmpty() }) ||
         raza != initialEntry?.raza.orEmpty() ||
-        cantidadText != (initialEntry?.cantidadDisponible?.toString() ?: "1") ||
+        cantidadText != initialQtyText ||
         fechaRegistro != (initialEntry?.fechaRegistro.orEmpty().ifBlank { defaultDate }) ||
         toroPureza != initialEntry?.toroPureza.orEmpty() ||
         imageUrl != initialEntry?.imageUrl.orEmpty()
 
     GuardedFormSheet(
-        title = if (isEditing) "Editar pajuela ${initialEntry?.codigo}" else "Añadir pajuela",
+        title = when {
+            isAddingToBank -> "Añadir ${initialEntry?.codigo} al banco"
+            isEditing -> "Editar pajuela ${initialEntry?.codigo}"
+            else -> "Añadir pajuela"
+        },
         subtitle = "Banco de Semen",
         hasUnsavedChanges = hasUnsavedChanges,
         onDismiss = onDismiss,
-        primaryActionLabel = if (isEditing) "Actualizar" else "Guardar",
+        primaryActionLabel = when {
+            isAddingToBank -> "Añadir al banco"
+            isEditing -> "Actualizar"
+            else -> "Guardar"
+        },
         primaryActionTestTag = "save_new_straw_button",
         errorMessage = errorMsg,
         onPrimaryAction = {
@@ -1298,9 +1628,6 @@ fun StrawFormDialog(
                 qty == null || qty < 0 -> errorMsg = "Ingresa una cantidad válida."
                 !isEditing && qty == 0 -> errorMsg = "Ingresa al menos 1 unidad para añadir."
                 cleanDate.isEmpty() -> errorMsg = "Selecciona la fecha de registro."
-                cleanImage.isNotEmpty() && !BullImageSearchClient.isSafeHttpsImageUrl(cleanImage) -> {
-                    errorMsg = "La URL de la foto debe iniciar con https://."
-                }
                 else -> {
                     val legacyLabel = listOf(cleanName, cleanBreed)
                         .filter { it.isNotEmpty() }
@@ -1332,12 +1659,18 @@ fun StrawFormDialog(
                     errorMsg = null
                 }
             },
-            enabled = !isEditing,
+            enabled = !isEditing && !isAddingToBank,
             label = "Código de pajuela *",
             placeholder = "Ej. PJ-205",
             testTag = "new_straw_code_input"
         )
-        if (matchingExisting != null) {
+        if (isAddingToBank && initialEntry != null) {
+            Text(
+                text = "Esta pajuela se usó ${initialEntry.usageCount} vez/veces en servicio. Ingresa la cantidad disponible para añadirla al Banco de Semen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = StatusWarning
+            )
+        } else if (matchingExisting != null) {
             Text(
                 text = if (matchingExisting.isUsed) {
                     "Ya existe (${matchingExisting.cantidadDisponible} disp., usada ${matchingExisting.usageCount}x). La cantidad ingresada se sumará al Banco de Semen."
@@ -1465,7 +1798,11 @@ fun StrawFormDialog(
                                 photoStatus = "Foto encontrada automáticamente."
                                 errorMsg = null
                             } else {
-                                photoStatus = "No se encontró otra foto ahora. Revisa tu conexión."
+                                photoStatus = if (isOnline) {
+                                    "No se encontró otra foto ahora."
+                                } else {
+                                    "Sin conexión. La foto se buscará automáticamente al conectarte a internet."
+                                }
                             }
                         }
                     }
@@ -1496,24 +1833,14 @@ fun StrawFormDialog(
                 }
             }
         }
-        photoStatus?.let { status ->
-            Text(
-                text = status,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        OutlinedTextFieldWithTag(
-            value = imageUrl,
-            onValueChange = {
-                if (it.length <= 500) {
-                    imageUrl = it
-                    errorMsg = null
-                }
+        Text(
+            text = photoStatus ?: if (isOnline) {
+                "La app busca automáticamente la foto del toro al conectarse a internet."
+            } else {
+                "Sin conexión. La foto se buscará automáticamente al conectarte a internet."
             },
-            label = "URL de foto HTTPS (opcional)",
-            placeholder = "Se completa al buscar automáticamente",
-            testTag = "new_straw_image_url_input"
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

@@ -129,6 +129,7 @@ import com.example.auth.isFirebaseConfigured
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
 import com.example.calendar.buildHerdAgendaEvents
+import com.example.data.BullImageSearchClient
 import com.example.data.FarmProfilePrefs
 import com.example.data.LivestockRepository
 import com.example.data.LocalLivestockRepository
@@ -443,6 +444,38 @@ private fun MainGanadoShell(
     var strawImageCache by remember(context) { mutableStateOf(StrawCatalogStore.readImageCache(context)) }
     val strawRegistry = remember(inseminationsList, strawCatalog, strawImageCache) {
         buildStrawRegistry(inseminationsList, strawCatalog, strawImageCache)
+    }
+    val attemptedStrawImageKeys = remember { mutableSetOf<String>() }
+    LaunchedEffect(isOnline) {
+        if (isOnline) {
+            attemptedStrawImageKeys.clear()
+        }
+    }
+    LaunchedEffect(isOnline, strawRegistry) {
+        if (!isOnline) return@LaunchedEffect
+        strawRegistry.forEach { entry ->
+            if (entry.imageUrl.isBlank()) {
+                val normKey = normalizeStrawCode(entry.codigo)
+                val attemptKey = "$normKey|${entry.displayName}|${entry.displayBreed}"
+                if (attemptedStrawImageKeys.add(attemptKey)) {
+                    val found = BullImageSearchClient.findBullImageUrl(
+                        codigo = entry.codigo,
+                        nombre = entry.displayName,
+                        raza = entry.displayBreed,
+                        legacyBullLabel = entry.toroRaza
+                    )
+                    if (!found.isNullOrBlank()) {
+                        val (updatedCatalog, updatedCache) = StrawCatalogStore.saveImageUrl(
+                            context = context,
+                            codigo = entry.codigo,
+                            imageUrl = found
+                        )
+                        strawCatalog = updatedCatalog
+                        strawImageCache = updatedCache
+                    }
+                }
+            }
+        }
     }
     val totalAvailableStraws = remember(strawRegistry) {
         strawRegistry.sumOf { it.cantidadDisponible.coerceAtLeast(0) }
@@ -1621,6 +1654,7 @@ private fun MainGanadoShell(
 
                             GanadoTab.BANCO_SEMEN -> BancoDeSemenScreen(
                                 entries = strawRegistry,
+                                isOnline = isOnline,
                                 displayMode = displayMode,
                                 onDisplayModeChange = handleDisplayModeChange,
                                 onUseStraw = { straw ->
