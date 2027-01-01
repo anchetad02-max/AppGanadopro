@@ -11,6 +11,11 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,6 +52,8 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.LightMode
@@ -54,6 +61,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Pets
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -153,6 +161,7 @@ import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.AppUpdateDialogPhase
 import com.example.ui.components.ChangeActionType
 import com.example.ui.components.ChangeValidationDialog
+import com.example.ui.components.OnboardingGuideSheet
 import com.example.ui.components.PendingChangeRequest
 import com.example.ui.components.PrivacyPolicySheet
 import com.example.ui.components.formatChangeCountLabel
@@ -241,6 +250,7 @@ private sealed interface ActiveFormModal {
 private const val PREFS_NAME = "ganado_prefs"
 private const val KEY_OFFLINE_LOCAL_MODE = "offline_local_mode"
 private const val KEY_RECORD_DISPLAY_MODE = "record_display_mode"
+private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -576,8 +586,15 @@ private fun MainGanadoShell(
     var deleteConfirmText by rememberSaveable { mutableStateOf("") }
     var isDeletingAccount by remember { mutableStateOf(false) }
     var deleteAccountError by remember { mutableStateOf<String?>(null) }
+    var showOnboardingGuide by rememberSaveable {
+        mutableStateOf(!prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false))
+    }
     var showFarmProfileDialog by rememberSaveable(sessionKey) {
-        mutableStateOf(!farmProfile.profileConfigured && farmProfile.farmName.isBlank())
+        mutableStateOf(
+            prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false) &&
+                !farmProfile.profileConfigured &&
+                farmProfile.farmName.isBlank()
+        )
     }
     var showCalendarSheet by rememberSaveable { mutableStateOf(false) }
     var showDriveSheet by rememberSaveable { mutableStateOf(false) }
@@ -978,64 +995,108 @@ private fun MainGanadoShell(
                         modifier = Modifier.padding(vertical = 8.dp)
                     )
 
-                    Text(
-                        text = "HERRAMIENTAS",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                    )
-                    NavigationDrawerItem(
-                        label = { Text(stringResource(R.string.calendar_title)) },
-                        icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
-                        selected = false,
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            showCalendarSheet = true
-                        },
-                        colors = drawerItemColors,
-                        modifier = Modifier.testTag("drawer_calendar_item")
-                    )
-                    NavigationDrawerItem(
-                        label = { Text(stringResource(R.string.drive_backup_title)) },
-                        icon = { Icon(Icons.Default.Backup, contentDescription = null) },
-                        selected = false,
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            showDriveSheet = true
-                        },
-                        colors = drawerItemColors,
-                        modifier = Modifier.testTag("drawer_drive_item")
-                    )
-                    NavigationDrawerItem(
-                        label = { Text("Finca y cuenta") },
-                        icon = { Icon(Icons.Default.Person, contentDescription = null) },
-                        selected = false,
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            showAccountDialog = true
-                        },
-                        colors = drawerItemColors,
-                        modifier = Modifier.testTag("drawer_account_item")
-                    )
-                    val themeController = LocalThemeController.current
-                    NavigationDrawerItem(
-                        label = {
-                            Text(if (themeController.isDarkTheme) "Cambiar a modo claro" else "Cambiar a modo oscuro")
-                        },
-                        icon = {
-                            Icon(
-                                imageVector = if (themeController.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                contentDescription = null
+                    var toolsExpanded by rememberSaveable { mutableStateOf(false) }
+                    Surface(
+                        color = Color.Transparent,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { toolsExpanded = !toolsExpanded }
+                            .heightIn(min = 48.dp)
+                            .testTag("drawer_tools_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "HERRAMIENTAS",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        },
-                        selected = false,
-                        onClick = {
-                            themeController.onToggleTheme()
-                        },
-                        colors = drawerItemColors,
-                        modifier = Modifier.testTag("drawer_theme_toggle_item")
-                    )
+                            Icon(
+                                imageVector = if (toolsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (toolsExpanded) "Ocultar herramientas" else "Mostrar herramientas",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = toolsExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            NavigationDrawerItem(
+                                label = { Text(stringResource(R.string.calendar_title)) },
+                                icon = { Icon(Icons.Default.CalendarMonth, contentDescription = null) },
+                                selected = false,
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    showCalendarSheet = true
+                                },
+                                colors = drawerItemColors,
+                                modifier = Modifier.testTag("drawer_calendar_item")
+                            )
+                            NavigationDrawerItem(
+                                label = { Text(stringResource(R.string.drive_backup_title)) },
+                                icon = { Icon(Icons.Default.Backup, contentDescription = null) },
+                                selected = false,
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    showDriveSheet = true
+                                },
+                                colors = drawerItemColors,
+                                modifier = Modifier.testTag("drawer_drive_item")
+                            )
+                            NavigationDrawerItem(
+                                label = { Text("Finca y cuenta") },
+                                icon = { Icon(Icons.Default.Person, contentDescription = null) },
+                                selected = false,
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    showAccountDialog = true
+                                },
+                                colors = drawerItemColors,
+                                modifier = Modifier.testTag("drawer_account_item")
+                            )
+                            NavigationDrawerItem(
+                                label = { Text("Guía de uso") },
+                                icon = { Icon(Icons.Default.School, contentDescription = null) },
+                                selected = false,
+                                onClick = {
+                                    scope.launch { drawerState.close() }
+                                    showOnboardingGuide = true
+                                },
+                                colors = drawerItemColors,
+                                modifier = Modifier.testTag("drawer_onboarding_guide_item")
+                            )
+                            val themeController = LocalThemeController.current
+                            NavigationDrawerItem(
+                                label = {
+                                    Text(if (themeController.isDarkTheme) "Cambiar a modo claro" else "Cambiar a modo oscuro")
+                                },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (themeController.isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                        contentDescription = null
+                                    )
+                                },
+                                selected = false,
+                                onClick = {
+                                    themeController.onToggleTheme()
+                                },
+                                colors = drawerItemColors,
+                                modifier = Modifier.testTag("drawer_theme_toggle_item")
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -2259,6 +2320,25 @@ private fun MainGanadoShell(
                     OutlinedButton(
                         onClick = {
                             showAccountDialog = false
+                            showOnboardingGuide = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("account_onboarding_guide_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.School,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Ver guía rápida", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showAccountDialog = false
                             showPrivacyPolicy = true
                         },
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
@@ -2347,6 +2427,19 @@ private fun MainGanadoShell(
             dismissButton = {
                 TextButton(onClick = { showAccountDialog = false }) {
                     Text("Cerrar")
+                }
+            }
+        )
+    }
+
+    if (showOnboardingGuide) {
+        OnboardingGuideSheet(
+            onFinish = {
+                val wasCompleted = prefs.getBoolean(KEY_ONBOARDING_COMPLETED, false)
+                prefs.edit().putBoolean(KEY_ONBOARDING_COMPLETED, true).apply()
+                showOnboardingGuide = false
+                if (!wasCompleted && !farmProfile.profileConfigured && farmProfile.farmName.isBlank()) {
+                    showFarmProfileDialog = true
                 }
             }
         )
