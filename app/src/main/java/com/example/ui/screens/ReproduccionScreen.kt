@@ -152,9 +152,10 @@ fun ReproduccionScreen(
     onOpenAddInsemination: (Animal?) -> Unit,
     onOpenAddPregnancy: () -> Unit,
     onOpenAddCalving: (Animal?, PregnancyRecord?) -> Unit,
+    onEditInsemination: (InseminationRecord) -> Unit,
     onConfirmInseminationOutcome: (InseminationRecord, InseminationResult, String, String, Long) -> Unit,
-    onUpdatePregnancy: (PregnancyRecord, Long, PregnancyStatus, String, String, String, String) -> Unit,
-    onCompleteCalving: (CalvingRecord, CalvingStatus, CalvingType, Long, CalfSex, Double, String) -> Unit,
+    onUpdatePregnancy: (PregnancyRecord, Long, PregnancyStatus, String, String, String, String, String, String, String) -> Unit,
+    onCompleteCalving: (CalvingRecord, String, CalvingStatus, CalvingType, Long, CalfSex, Double, String) -> Unit,
     onDeleteInsemination: (String) -> Unit,
     onDeletePregnancy: (String) -> Unit,
     onDeleteCalving: (String) -> Unit
@@ -196,6 +197,7 @@ fun ReproduccionScreen(
                     isSaving = isSaving,
                     onDisplayModeChange = onDisplayModeChange,
                     onAdd = { onOpenAddInsemination(null) },
+                    onEdit = onEditInsemination,
                     onReinseminate = { cow -> onOpenAddInsemination(cow) },
                     onConfirmOutcome = onConfirmInseminationOutcome,
                     onDelete = onDeleteInsemination
@@ -238,6 +240,7 @@ private fun InseminationsTab(
     isSaving: Boolean,
     onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onAdd: () -> Unit,
+    onEdit: (InseminationRecord) -> Unit,
     onReinseminate: (Animal) -> Unit,
     onConfirmOutcome: (InseminationRecord, InseminationResult, String, String, Long) -> Unit,
     onDelete: (String) -> Unit
@@ -335,12 +338,27 @@ private fun InseminationsTab(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        IconButton(onClick = { onDelete(item.id) }) {
-                                            Icon(
-                                                Icons.Default.Delete,
-                                                contentDescription = "Eliminar inseminación",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { onEdit(item) },
+                                                modifier = Modifier.testTag("edit_insemination_${item.id}")
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Edit,
+                                                    contentDescription = "Editar servicio de ${formatAnimalLabel(item.vacaArete, item.vacaNombre)}",
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onDelete(item.id) },
+                                                modifier = Modifier.testTag("delete_insemination_${item.id}")
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Delete,
+                                                    contentDescription = "Eliminar inseminación",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
 
@@ -578,6 +596,17 @@ private fun InseminationsTab(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(0.36f)
                                     )
+                                    IconButton(
+                                        onClick = { onEdit(item) },
+                                        modifier = Modifier.testTag("edit_insemination_${item.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Editar servicio",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
 
                                 if (resultEnum == InseminationResult.PENDIENTE) {
@@ -827,8 +856,19 @@ private fun InseminationsTab(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { detailTarget = null }) {
-                    Text("Cerrar")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = {
+                            detailTarget = null
+                            onEdit(item)
+                        },
+                        modifier = Modifier.testTag("detail_edit_insemination_${item.id}")
+                    ) {
+                        Text("Editar")
+                    }
+                    TextButton(onClick = { detailTarget = null }) {
+                        Text("Cerrar")
+                    }
                 }
             },
             dismissButton = {
@@ -965,7 +1005,7 @@ private fun PregnanciesTab(
     isSaving: Boolean,
     onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onAdd: () -> Unit,
-    onUpdatePregnancy: (PregnancyRecord, Long, PregnancyStatus, String, String, String, String) -> Unit,
+    onUpdatePregnancy: (PregnancyRecord, Long, PregnancyStatus, String, String, String, String, String, String, String) -> Unit,
     onStartCalving: (PregnancyRecord) -> Unit,
     onDelete: (String) -> Unit
 ) {
@@ -1107,8 +1147,23 @@ private fun PregnanciesTab(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    IconButton(onClick = { onDelete(preg.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Eliminar preñez")
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { editingPregnancy = preg },
+                                            modifier = Modifier.testTag("edit_pregnancy_${preg.id}")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Editar preñez",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onDelete(preg.id) },
+                                            modifier = Modifier.testTag("delete_pregnancy_${preg.id}")
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Eliminar preñez")
+                                        }
                                     }
                                 }
 
@@ -1155,23 +1210,24 @@ private fun PregnanciesTab(
                                     )
                                 }
 
-                                if (isActive) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(
-                                            onClick = { editingPregnancy = preg },
-                                            enabled = !isSaving,
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                        ) {
-                                            Text(
-                                                text = "Editar avance",
-                                                textAlign = TextAlign.Center,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = { editingPregnancy = preg },
+                                        enabled = !isSaving,
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("edit_pregnancy_button_${preg.id}")
+                                    ) {
+                                        Text(
+                                            text = if (isActive) "Editar avance" else "Editar registro",
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (isActive) {
                                         Button(
                                             onClick = { onStartCalving(preg) },
                                             enabled = !isSaving,
@@ -1212,7 +1268,7 @@ private fun PregnanciesTab(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(shape)
-                                        .clickable(enabled = isActive) { editingPregnancy = preg }
+                                        .clickable { editingPregnancy = preg }
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -1248,10 +1304,15 @@ private fun PregnanciesTab(
                                             )
                                         }
                                         PregnancyStatusBadge(preg.estado)
-                                        if (isActive) {
-                                            IconButton(onClick = { editingPregnancy = preg }) {
-                                                Icon(Icons.Default.Edit, contentDescription = "Editar avance")
-                                            }
+                                        IconButton(
+                                            onClick = { editingPregnancy = preg },
+                                            modifier = Modifier.testTag("edit_pregnancy_${preg.id}")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Editar preñez",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
                                         }
                                         IconButton(onClick = { onDelete(preg.id) }) {
                                             Icon(
@@ -1274,13 +1335,26 @@ private fun PregnanciesTab(
     }
 
     editingPregnancy?.let { preg ->
-        var serviceDate by remember(preg.id) { mutableStateOf(resolvePregnancyServiceDate(preg, inseminations)) }
+        val herdBulls = remember(allAnimals) {
+            allAnimals.filter { it.sexo == AnimalSex.MACHO.name }
+        }
+        val initialServiceType = remember(preg.id) {
+            resolvePregnancyServiceType(preg, inseminations) ?: ServiceType.ARTIFICIAL
+        }
+        val initialServiceDate = remember(preg.id) { resolvePregnancyServiceDate(preg, inseminations) }
+        val initialStatus = remember(preg.id) { PregnancyStatus.fromRaw(preg.estado) }
+        val initialBull = remember(preg.id) { preg.toroPadre }
+        val initialBullPurity = remember(preg.id) { preg.toroPureza }
+
+        var serviceType by remember(preg.id) { mutableStateOf(initialServiceType) }
+        var serviceDate by remember(preg.id) { mutableStateOf(initialServiceDate) }
         var confirmationDate by remember(preg.id) { mutableStateOf(preg.fechaConfirmacion) }
-        var status by remember(preg.id) { mutableStateOf(PregnancyStatus.fromRaw(preg.estado)) }
+        var bullName by remember(preg.id) { mutableStateOf(initialBull) }
+        var bullPurity by remember(preg.id) { mutableStateOf(initialBullPurity) }
+        var status by remember(preg.id) { mutableStateOf(initialStatus) }
         var expectedDate by remember(preg.id) { mutableStateOf(preg.fechaProbableParto) }
         var notes by remember(preg.id) { mutableStateOf(preg.notas) }
 
-        val editServiceType = resolvePregnancyServiceType(preg, inseminations)
         val todayIso = remember(preg.id) { todayIsoDate() }
         val autoCalc = remember(serviceDate, todayIso) {
             calculateGestationFromDates(serviceDate, todayIso)
@@ -1291,22 +1365,21 @@ private fun PregnanciesTab(
             (daysBetweenIsoUtc(serviceDate, confirmationDate) ?: 0L) < 0L
         val hasFutureService = serviceDate.isNotBlank() && autoCalc == null
         val hasInvalidOrder = confBeforeService || hasFutureService
-        val serviceDateLabel = when (editServiceType) {
+        val serviceDateLabel = when (serviceType) {
             ServiceType.ARTIFICIAL -> "Fecha de inseminación"
             ServiceType.MONTA_NATURAL -> "Fecha de monta natural"
-            null -> "Fecha de inseminación o monta"
         }
-        val originPhrase = when (editServiceType) {
+        val originPhrase = when (serviceType) {
             ServiceType.ARTIFICIAL -> "la inseminación"
             ServiceType.MONTA_NATURAL -> "la monta natural"
-            null -> "la inseminación o monta"
         }
 
-        val initialServiceDate = remember(preg.id) { resolvePregnancyServiceDate(preg, inseminations) }
-        val initialStatus = remember(preg.id) { PregnancyStatus.fromRaw(preg.estado) }
         val hasUnsavedChanges =
-            serviceDate != initialServiceDate ||
+            serviceType != initialServiceType ||
+                serviceDate != initialServiceDate ||
                 confirmationDate != preg.fechaConfirmacion ||
+                bullName != initialBull ||
+                bullPurity != initialBullPurity ||
                 status != initialStatus ||
                 expectedDate != preg.fechaProbableParto ||
                 notes != preg.notas
@@ -1319,7 +1392,7 @@ private fun PregnanciesTab(
         }
 
         GuardedFormSheet(
-            title = "Avance de gestación",
+            title = "Editar preñez",
             subtitle = formatAnimalLabel(preg.vacaArete, preg.vacaNombre),
             hasUnsavedChanges = hasUnsavedChanges,
             isSaving = isSaving,
@@ -1337,12 +1410,72 @@ private fun PregnanciesTab(
                         expectedDate,
                         notes,
                         serviceDate.trim(),
-                        confirmationDate.trim()
+                        confirmationDate.trim(),
+                        bullName.trim(),
+                        bullPurity.trim(),
+                        serviceType.name
                     )
                     editingPregnancy = null
                 }
             }
         ) {
+            Text("Tipo de servicio", style = MaterialTheme.typography.labelLarge)
+            EnumChipsRow(
+                items = ServiceType.entries,
+                selected = serviceType,
+                labelOf = { it.label },
+                onSelect = { serviceType = it }
+            )
+            if (herdBulls.isNotEmpty()) {
+                Text(
+                    text = "Toro padre del hato (opcional)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    herdBulls.forEach { bull ->
+                        val bullLabel = formatAnimalLabel(bull.arete, bull.nombre)
+                        val isSelected = bullName.equals(bullLabel, ignoreCase = true)
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                bullName = bullLabel
+                                if (bull.nivelPureza.isNotBlank()) bullPurity = bull.nivelPureza
+                            },
+                            label = { Text(resolveBullDisplayWithPurity(bullLabel, bull.nivelPureza)) }
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = bullName,
+                onValueChange = { if (it.length <= 80) bullName = it },
+                label = { Text("Toro padre / raza (opcional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text("Pureza del toro (opcional)", style = MaterialTheme.typography.labelLarge)
+            val selectedBullPurity = BullPurityLevel.fromRaw(bullPurity)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BullPurityLevel.entries.forEach { level ->
+                    val isSelected = selectedBullPurity == level
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { bullPurity = if (isSelected) "" else level.name },
+                        label = { Text(level.shortLabel) }
+                    )
+                }
+            }
             DateFieldWithPicker(
                 label = serviceDateLabel,
                 value = serviceDate,
@@ -1379,7 +1512,7 @@ private fun PregnanciesTab(
                             hasFutureService ->
                                 "La fecha de $originPhrase no puede ser futura."
                             else ->
-                                "Gestación calculada: ${formatGestationSummaryText(resolvedMonths, autoCalc?.daysSinceService, editServiceType)}"
+                                "Gestación calculada: ${formatGestationSummaryText(resolvedMonths, autoCalc?.daysSinceService, serviceType)}"
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
@@ -1421,7 +1554,7 @@ private fun CalvingsTab(
     isSaving: Boolean,
     onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onAdd: () -> Unit,
-    onCompleteCalving: (CalvingRecord, CalvingStatus, CalvingType, Long, CalfSex, Double, String) -> Unit,
+    onCompleteCalving: (CalvingRecord, String, CalvingStatus, CalvingType, Long, CalfSex, Double, String) -> Unit,
     onDelete: (String) -> Unit
 ) {
     var completingCalving by remember { mutableStateOf<CalvingRecord?>(null) }
@@ -1498,8 +1631,23 @@ private fun CalvingsTab(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    IconButton(onClick = { onDelete(calving.id) }) {
-                                        Icon(Icons.Default.Delete, contentDescription = "Eliminar parto")
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { completingCalving = calving },
+                                            modifier = Modifier.testTag("edit_calving_${calving.id}")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Editar parto",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onDelete(calving.id) },
+                                            modifier = Modifier.testTag("delete_calving_${calving.id}")
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Eliminar parto")
+                                        }
                                     }
                                 }
 
@@ -1558,7 +1706,7 @@ private fun CalvingsTab(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(shape)
-                                        .clickable(enabled = inLabor) { completingCalving = calving }
+                                        .clickable { completingCalving = calving }
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -1596,14 +1744,27 @@ private fun CalvingsTab(
                                                 onClick = { completingCalving = calving },
                                                 enabled = !isSaving,
                                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                                modifier = Modifier.heightIn(min = 40.dp)
+                                                modifier = Modifier.heightIn(min = 48.dp)
                                             ) {
                                                 Text("Finalizar", maxLines = 1, softWrap = false)
                                             }
                                         } else {
                                             CalvingStatusBadge(calving.estadoParto)
                                         }
-                                        IconButton(onClick = { onDelete(calving.id) }) {
+                                        IconButton(
+                                            onClick = { completingCalving = calving },
+                                            modifier = Modifier.testTag("edit_calving_${calving.id}")
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Edit,
+                                                contentDescription = "Editar parto",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onDelete(calving.id) },
+                                            modifier = Modifier.testTag("delete_calving_${calving.id}")
+                                        ) {
                                             Icon(
                                                 Icons.Default.Delete,
                                                 contentDescription = "Eliminar parto",
@@ -1624,21 +1785,50 @@ private fun CalvingsTab(
     }
 
     completingCalving?.let { target ->
-        var newStatus by remember { mutableStateOf(CalvingStatus.COMPLETADO) }
-        var tipo by remember { mutableStateOf(CalvingType.fromRaw(target.tipoParto)) }
-        var crias by remember { mutableLongStateOf(1L) }
-        var sexoCria by remember { mutableStateOf(CalfSex.HEMBRA) }
-        var pesoCriaText by remember { mutableStateOf("34.0") }
-        var obs by remember { mutableStateOf(target.observaciones) }
+        val wasInProcess = target.estadoParto == CalvingStatus.EN_PROCESO.name
+        var fechaParto by remember(target.id) { mutableStateOf(target.fechaParto.ifBlank { todayIsoDate() }) }
+        var newStatus by remember(target.id) {
+            mutableStateOf(
+                if (wasInProcess) CalvingStatus.COMPLETADO else CalvingStatus.fromRaw(target.estadoParto)
+            )
+        }
+        var tipo by remember(target.id) { mutableStateOf(CalvingType.fromRaw(target.tipoParto)) }
+        var crias by remember(target.id) {
+            mutableLongStateOf(if (wasInProcess && target.criasVivas == 0L) 1L else target.criasVivas)
+        }
+        var sexoCria by remember(target.id) {
+            mutableStateOf(
+                if (wasInProcess && target.sexoCria == CalfSex.NO_APLICA.name) CalfSex.HEMBRA
+                else CalfSex.fromRaw(target.sexoCria)
+            )
+        }
+        var pesoCriaText by remember(target.id) {
+            mutableStateOf(
+                if (target.pesoCriaKg > 0.0) target.pesoCriaKg.toString()
+                else if (wasInProcess) "34.0"
+                else ""
+            )
+        }
+        var obs by remember(target.id) { mutableStateOf(target.observaciones) }
 
         AlertDialog(
             onDismissRequest = { completingCalving = null },
-            title = { Text("Finalizar parto • ${formatAnimalLabel(target.vacaArete, target.vacaNombre)}") },
+            title = {
+                Text(
+                    if (wasInProcess) "Finalizar parto • ${formatAnimalLabel(target.vacaArete, target.vacaNombre)}"
+                    else "Editar parto • ${formatAnimalLabel(target.vacaArete, target.vacaNombre)}"
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text("Estado final", style = MaterialTheme.typography.labelLarge)
+                    DateFieldWithPicker(
+                        label = "Fecha de parto",
+                        value = fechaParto,
+                        onValueChange = { fechaParto = it }
+                    )
+                    Text("Estado del parto", style = MaterialTheme.typography.labelLarge)
                     EnumChipsRow(
-                        items = listOf(CalvingStatus.COMPLETADO, CalvingStatus.ASISTIDO),
+                        items = CalvingStatus.entries,
                         selected = newStatus,
                         labelOf = { it.label },
                         onSelect = { newStatus = it }
@@ -1652,7 +1842,7 @@ private fun CalvingsTab(
                     )
                     Text("Crías vivas", style = MaterialTheme.typography.labelLarge)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0L, 1L, 2L).forEach { c ->
+                        listOf(0L, 1L, 2L, 3L).forEach { c ->
                             FilterChip(selected = crias == c, onClick = { crias = c }, label = { Text("$c") })
                         }
                     }
@@ -1680,11 +1870,16 @@ private fun CalvingsTab(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val w = pesoCriaText.replace(",", ".").toDoubleOrNull() ?: 0.0
-                    onCompleteCalving(target, newStatus, tipo, crias, sexoCria, w, obs)
-                    completingCalving = null
-                }) { Text("Completar parto") }
+                Button(
+                    onClick = {
+                        val w = pesoCriaText.replace(",", ".").toDoubleOrNull()?.coerceIn(0.0, 120.0) ?: 0.0
+                        onCompleteCalving(target, fechaParto.trim(), newStatus, tipo, crias, sexoCria, w, obs)
+                        completingCalving = null
+                    },
+                    enabled = fechaParto.isNotBlank() && !isSaving
+                ) {
+                    Text(if (wasInProcess) "Completar parto" else "Actualizar")
+                }
             },
             dismissButton = {
                 TextButton(onClick = { completingCalving = null }) { Text("Cancelar") }
@@ -1698,6 +1893,7 @@ fun InseminationFormSheet(
     females: List<Animal>,
     bulls: List<Animal> = emptyList(),
     preselectedCows: List<Animal> = emptyList(),
+    initialRecord: InseminationRecord? = null,
     existingStraws: List<StrawRegistryEntry> = emptyList(),
     initialStraw: StrawRegistryEntry? = null,
     onAddStrawCatalogItem: (StrawCatalogItem) -> Unit = {},
@@ -1705,54 +1901,114 @@ fun InseminationFormSheet(
     onDismiss: () -> Unit,
     onSaveBatch: (List<InseminationRecord>) -> Unit
 ) {
-    val initialCows = remember(preselectedCows, females) {
-        if (preselectedCows.isNotEmpty()) {
-            val preIds = preselectedCows.map { it.id }.toSet()
-            females.filter { it.id in preIds }.ifEmpty { preselectedCows }
-        } else {
-            females.firstOrNull()?.let { listOf(it) } ?: emptyList()
+    val isEditing = initialRecord != null
+    val initialCows = remember(initialRecord, preselectedCows, females) {
+        when {
+            initialRecord != null -> {
+                val match = females.firstOrNull { it.id == initialRecord.vacaId }
+                listOf(
+                    match ?: Animal(
+                        id = initialRecord.vacaId,
+                        arete = initialRecord.vacaArete,
+                        nombre = initialRecord.vacaNombre,
+                        sexo = AnimalSex.HEMBRA.name
+                    )
+                )
+            }
+            preselectedCows.isNotEmpty() -> {
+                val preIds = preselectedCows.map { it.id }.toSet()
+                females.filter { it.id in preIds }.ifEmpty { preselectedCows }
+            }
+            else -> females.firstOrNull()?.let { listOf(it) } ?: emptyList()
         }
     }
     val initialIds = remember(initialCows) { initialCows.map { it.id }.toSet() }
-    val initialDate = remember { todayIsoDate() }
-    val initialStrawCode = initialStraw?.codigo.orEmpty()
-    val initialBull = initialStraw?.displayBullLabel().orEmpty()
-    val initialPurity = initialStraw?.toroPureza.orEmpty()
+    val initialDate = remember(initialRecord) { initialRecord?.fechaInseminacion?.ifBlank { todayIsoDate() } ?: todayIsoDate() }
+    val initialServiceType = remember(initialRecord) {
+        if (initialRecord != null) ServiceType.fromRaw(initialRecord.tipoServicio) else ServiceType.ARTIFICIAL
+    }
+    val initialStrawCode = remember(initialRecord, initialStraw) {
+        initialRecord?.codigoPajilla ?: initialStraw?.codigo.orEmpty()
+    }
+    val initialBull = remember(initialRecord, initialStraw) {
+        initialRecord?.toroRaza ?: initialStraw?.displayBullLabel().orEmpty()
+    }
+    val initialPurity = remember(initialRecord, initialStraw) {
+        initialRecord?.toroPureza ?: initialStraw?.toroPureza.orEmpty()
+    }
+    val initialInseminador = remember(initialRecord) { initialRecord?.inseminador.orEmpty() }
+    val initialNextHeat = remember(initialRecord, initialDate) {
+        initialRecord?.fechaChequeoPrenez ?: addDaysIso(initialDate, 26)
+    }
+    val initialResult = remember(initialRecord) {
+        if (initialRecord != null) InseminationResult.fromRaw(initialRecord.resultado) else InseminationResult.PENDIENTE
+    }
+    val initialNotas = remember(initialRecord) { initialRecord?.notas.orEmpty() }
 
     var selectedCows by remember(initialCows) { mutableStateOf(initialCows) }
-    var fecha by remember { mutableStateOf(initialDate) }
-    var tipoServicio by remember { mutableStateOf(ServiceType.ARTIFICIAL) }
-    var toroRaza by remember(initialStraw) { mutableStateOf(initialBull) }
-    var toroPureza by remember(initialStraw) { mutableStateOf(initialPurity) }
-    var codigoPajilla by remember(initialStraw) { mutableStateOf(initialStrawCode) }
-    var inseminador by remember { mutableStateOf("") }
-    var fechaProximoCelo by remember { mutableStateOf(addDaysIso(initialDate, 26)) }
-    var notas by remember { mutableStateOf("") }
+    var fecha by remember(initialDate) { mutableStateOf(initialDate) }
+    var tipoServicio by remember(initialServiceType) { mutableStateOf(initialServiceType) }
+    var toroRaza by remember(initialBull) { mutableStateOf(initialBull) }
+    var toroPureza by remember(initialPurity) { mutableStateOf(initialPurity) }
+    var codigoPajilla by remember(initialStrawCode) { mutableStateOf(initialStrawCode) }
+    var inseminador by remember(initialInseminador) { mutableStateOf(initialInseminador) }
+    var fechaProximoCelo by remember(initialNextHeat) { mutableStateOf(initialNextHeat) }
+    var resultado by remember(initialResult) { mutableStateOf(initialResult) }
+    var notas by remember(initialNotas) { mutableStateOf(initialNotas) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     val hasUnsavedChanges = toroRaza != initialBull ||
         toroPureza != initialPurity ||
         codigoPajilla != initialStrawCode ||
-        inseminador.isNotBlank() ||
-        notas.isNotBlank() ||
-        tipoServicio != ServiceType.ARTIFICIAL ||
+        inseminador != initialInseminador ||
+        notas != initialNotas ||
+        tipoServicio != initialServiceType ||
         fecha != initialDate ||
-        selectedCows.map { it.id }.toSet() != initialIds
+        fechaProximoCelo != initialNextHeat ||
+        (isEditing && resultado != initialResult) ||
+        (!isEditing && selectedCows.map { it.id }.toSet() != initialIds)
 
     GuardedFormSheet(
-        title = if (preselectedCows.size == 1) "Volver a registrar servicio" else "Registrar servicio",
+        title = when {
+            isEditing -> "Editar servicio"
+            preselectedCows.size == 1 -> "Volver a registrar servicio"
+            else -> "Registrar servicio"
+        },
+        subtitle = initialRecord?.let { formatAnimalLabel(it.vacaArete, it.vacaNombre) },
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
         onDismiss = onDismiss,
-        primaryActionLabel = if (selectedCows.size > 1) "Guardar (${selectedCows.size})" else "Guardar",
-        primaryActionEnabled = !isSaving && females.isNotEmpty(),
+        primaryActionLabel = when {
+            isEditing -> "Actualizar"
+            selectedCows.size > 1 -> "Guardar (${selectedCows.size})"
+            else -> "Guardar"
+        },
+        primaryActionEnabled = !isSaving && (isEditing || females.isNotEmpty()),
         primaryActionTestTag = "save_insemination_button",
         errorMessage = errorMsg,
         onPrimaryAction = {
             when {
-                selectedCows.isEmpty() -> errorMsg = "Selecciona al menos una vaca o novilla."
+                !isEditing && selectedCows.isEmpty() -> errorMsg = "Selecciona al menos una vaca o novilla."
                 toroRaza.isBlank() -> errorMsg = "Indica el toro o raza."
                 fecha.isBlank() -> errorMsg = "Indica la fecha de inseminación o monta."
+                isEditing && initialRecord != null -> {
+                    errorMsg = null
+                    onSaveBatch(
+                        listOf(
+                            initialRecord.copy(
+                                fechaInseminacion = fecha.trim(),
+                                tipoServicio = tipoServicio.name,
+                                toroRaza = toroRaza.trim(),
+                                toroPureza = toroPureza.trim(),
+                                codigoPajilla = codigoPajilla.trim(),
+                                inseminador = inseminador.trim(),
+                                fechaChequeoPrenez = fechaProximoCelo.trim(),
+                                resultado = resultado.name,
+                                notas = notas.trim()
+                            )
+                        )
+                    )
+                }
                 else -> {
                     errorMsg = null
                     onSaveBatch(
@@ -1778,7 +2034,20 @@ fun InseminationFormSheet(
         }
     ) {
 
-            if (preselectedCows.size == 1) {
+            if (isEditing && initialRecord != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Hembra: ${formatAnimalLabel(initialRecord.vacaArete, initialRecord.vacaNombre)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            } else if (preselectedCows.size == 1) {
                 val singleCow = preselectedCows.first()
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1807,15 +2076,25 @@ fun InseminationFormSheet(
                 }
             }
 
-            AnimalSelectionField(
-                animals = females,
-                selectedAnimals = selectedCows,
-                onSelectionChange = { selectedCows = it },
-                singleLabel = "Seleccionar vaca o novilla *",
-                groupLabel = "Hembras para servicio",
-                emptyHint = "Registra primero una vaca o novilla (sexo Hembra) en el Inventario.",
-                showReproGroupPresets = true
-            )
+            if (!isEditing) {
+                AnimalSelectionField(
+                    animals = females,
+                    selectedAnimals = selectedCows,
+                    onSelectionChange = { selectedCows = it },
+                    singleLabel = "Seleccionar vaca o novilla *",
+                    groupLabel = "Hembras para servicio",
+                    emptyHint = "Registra primero una vaca o novilla (sexo Hembra) en el Inventario.",
+                    showReproGroupPresets = true
+                )
+            } else {
+                Text("Resultado", style = MaterialTheme.typography.labelLarge)
+                EnumChipsRow(
+                    items = InseminationResult.entries,
+                    selected = resultado,
+                    labelOf = { it.label },
+                    onSelect = { resultado = it }
+                )
+            }
 
             Text("Tipo de servicio", style = MaterialTheme.typography.labelLarge)
             EnumChipsRow(

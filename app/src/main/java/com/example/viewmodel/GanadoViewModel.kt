@@ -319,6 +319,20 @@ class GanadoViewModel(
         }
     }
 
+    fun updateVaccination(record: VaccinationRecord, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.updateVaccination(record)
+            _isSaving.value = false
+            res.onSuccess {
+                _feedbackMessage.value = "Vacunación actualizada"
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al actualizar vacunación"
+            }
+        }
+    }
+
     fun deleteVaccination(id: String) {
         viewModelScope.launch {
             dataSource.deleteVaccination(id)
@@ -356,6 +370,20 @@ class GanadoViewModel(
                 onDone()
             }.onFailure { err ->
                 _feedbackMessage.value = err.localizedMessage ?: "Error al registrar baños de aspersión"
+            }
+        }
+    }
+
+    fun updateSprayBath(record: SprayBathRecord, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.updateSprayBath(record)
+            _isSaving.value = false
+            res.onSuccess {
+                _feedbackMessage.value = "Baño de aspersión actualizado"
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al actualizar baño de aspersión"
             }
         }
     }
@@ -456,6 +484,20 @@ class GanadoViewModel(
         }
     }
 
+    fun updateWeightRecord(record: WeightRecord, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.updateWeightRecord(record)
+            _isSaving.value = false
+            res.onSuccess {
+                _feedbackMessage.value = "Pesaje actualizado (${record.pesoKg} kg)"
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al actualizar pesaje"
+            }
+        }
+    }
+
     fun deleteWeightRecord(id: String) {
         viewModelScope.launch {
             dataSource.deleteWeightRecord(id)
@@ -493,6 +535,20 @@ class GanadoViewModel(
                 onDone()
             }.onFailure { err ->
                 _feedbackMessage.value = err.localizedMessage ?: "Error al registrar servicios"
+            }
+        }
+    }
+
+    fun updateInsemination(record: InseminationRecord, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _isSaving.value = true
+            val res = dataSource.updateInsemination(record)
+            _isSaving.value = false
+            res.onSuccess {
+                _feedbackMessage.value = "Servicio actualizado"
+                onDone()
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: "Error al actualizar servicio"
             }
         }
     }
@@ -561,6 +617,9 @@ class GanadoViewModel(
         newNotes: String,
         newServiceDate: String = pregnancy.fechaInseminacion,
         newConfirmationDate: String = pregnancy.fechaConfirmacion,
+        newBull: String = pregnancy.toroPadre,
+        newBullPurity: String = pregnancy.toroPureza,
+        newServiceType: String = pregnancy.tipoServicio,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -572,7 +631,10 @@ class GanadoViewModel(
                 newExpectedDate = newExpectedDate,
                 newNotes = newNotes,
                 newServiceDate = newServiceDate,
-                newConfirmationDate = newConfirmationDate
+                newConfirmationDate = newConfirmationDate,
+                newBull = newBull,
+                newBullPurity = newBullPurity,
+                newServiceType = newServiceType
             )
             _isSaving.value = false
             res.onSuccess {
@@ -618,6 +680,7 @@ class GanadoViewModel(
         sexoCria: CalfSex,
         pesoCriaKg: Double,
         observaciones: String,
+        newDate: String = calving.fechaParto,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -629,7 +692,8 @@ class GanadoViewModel(
                 criasVivas = criasVivas,
                 sexoCria = sexoCria,
                 pesoCriaKg = pesoCriaKg,
-                observaciones = observaciones
+                observaciones = observaciones,
+                newDate = newDate
             )
             _isSaving.value = false
             res.onSuccess {

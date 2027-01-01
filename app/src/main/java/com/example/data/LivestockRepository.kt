@@ -360,6 +360,40 @@ class LivestockRepository(
         }
     }
 
+    override suspend fun updateVaccination(record: VaccinationRecord): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/vaccinations/${record.id}"
+        return try {
+            val uid = requireUserId()
+            require(record.id.isNotBlank()) { "Registro de vacunación inválido." }
+            val vacuna = record.vacuna.trim()
+            val dosis = record.dosis.trim()
+            val fecha = record.fechaAplicacion.trim()
+            require(vacuna.length in 1..80) { "Nombre de vacuna requerido (máx. 80 caracteres)." }
+            require(dosis.length in 1..40) { "Dosis requerida (máx. 40 caracteres)." }
+            require(fecha.length in 1..20) { "Fecha de aplicación requerida." }
+
+            val docRef = db.collection("users").document(uid).collection("vaccinations").document(record.id)
+            docPath = docRef.path
+            val updateMap = mapOf<String, Any>(
+                "vacuna" to vacuna,
+                "dosis" to dosis,
+                "loteVacuna" to record.loteVacuna.trim().take(40),
+                "fechaAplicacion" to fecha,
+                "proximaDosis" to record.proximaDosis.trim().take(20),
+                "veterinario" to record.veterinario.trim().take(60),
+                "observaciones" to record.observaciones.trim().take(300),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            awaitWriteOrQueueOffline(docRef.update(updateMap), OperationType.UPDATE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun deleteVaccination(vaccinationId: String): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/vaccinations/$vaccinationId"
         return try {
@@ -430,6 +464,37 @@ class LivestockRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateSprayBath(record: SprayBathRecord): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/spray_baths/${record.id}"
+        return try {
+            val uid = requireUserId()
+            require(record.id.isNotBlank()) { "Registro de baño inválido." }
+            val componente = record.componente.trim()
+            val dosis = record.dosis.trim()
+            val fecha = record.fechaAplicacion.trim()
+            require(componente.length in 1..80) { "Componente requerido (máx. 80 caracteres)." }
+            require(dosis.length in 1..40) { "Dosis requerida (máx. 40 caracteres)." }
+            require(fecha.length in 1..20) { "Fecha requerida." }
+
+            val docRef = db.collection("users").document(uid).collection("spray_baths").document(record.id)
+            docPath = docRef.path
+            val updateMap = mapOf<String, Any>(
+                "componente" to componente,
+                "dosis" to dosis,
+                "fechaAplicacion" to fecha,
+                "observaciones" to record.observaciones.trim().take(300),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            awaitWriteOrQueueOffline(docRef.update(updateMap), OperationType.UPDATE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -522,6 +587,65 @@ class LivestockRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateWeightRecord(record: WeightRecord): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/weights/${record.id}"
+        return try {
+            val uid = requireUserId()
+            require(record.id.isNotBlank()) { "Registro de pesaje inválido." }
+            val fecha = record.fechaPesaje.trim()
+            require(record.pesoKg in 1.0..2500.0) { "El peso debe estar entre 1 y 2500 kg." }
+            require(fecha.length in 1..20) { "Fecha de pesaje requerida." }
+
+            val weightsCol = db.collection("users").document(uid).collection("weights")
+            val weightRef = weightsCol.document(record.id)
+            val animalRef = db.collection("users").document(uid).collection("animals").document(record.animalId)
+            docPath = weightRef.path
+
+            val updateMap = mapOf<String, Any>(
+                "pesoKg" to record.pesoKg,
+                "fechaPesaje" to fecha.take(20),
+                "condicionCorporal" to record.condicionCorporal.coerceIn(1L, 5L),
+                "notas" to record.notas.trim().take(300),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+
+            val otherWeights = runCatching {
+                weightsCol.whereEqualTo("animalId", record.animalId)
+                    .get(Source.CACHE).await()
+                    .documents
+                    .filter { it.id != record.id }
+                    .mapNotNull { doc ->
+                        val f = doc.getString("fechaPesaje").orEmpty()
+                        val w = doc.getDouble("pesoKg") ?: return@mapNotNull null
+                        f to w
+                    }
+            }.getOrNull().orEmpty()
+
+            val best = (otherWeights + (fecha.take(20) to record.pesoKg))
+                .maxByOrNull { it.first }
+
+            val batch = db.batch()
+            batch.update(weightRef, updateMap)
+            if (best != null && record.animalId.isNotBlank()) {
+                batch.update(
+                    animalRef,
+                    mapOf(
+                        "pesoActualKg" to best.second,
+                        "fechaUltimoPeso" to best.first,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            awaitWriteOrQueueOffline(batch.commit(), OperationType.UPDATE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -626,6 +750,59 @@ class LivestockRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateInsemination(record: InseminationRecord): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/inseminations/${record.id}"
+        return try {
+            val uid = requireUserId()
+            require(record.id.isNotBlank()) { "Registro de servicio inválido." }
+            val toro = record.toroRaza.trim()
+            val fecha = record.fechaInseminacion.trim()
+            require(toro.length in 1..80) { "Indica el toro o raza del semen." }
+            require(fecha.length in 1..20) { "Fecha de inseminación requerida." }
+
+            val insemRef = db.collection("users").document(uid).collection("inseminations").document(record.id)
+            val animalRef = db.collection("users").document(uid).collection("animals").document(record.vacaId)
+            docPath = insemRef.path
+
+            val resultStatus = InseminationResult.fromRaw(record.resultado).name
+            val updateMap = mapOf<String, Any>(
+                "fechaInseminacion" to fecha.take(20),
+                "tipoServicio" to ServiceType.fromRaw(record.tipoServicio).name,
+                "toroRaza" to toro.take(80),
+                "toroPureza" to record.toroPureza.trim().take(50),
+                "codigoPajilla" to record.codigoPajilla.trim().take(40),
+                "inseminador" to record.inseminador.trim().take(60),
+                "fechaChequeoPrenez" to record.fechaChequeoPrenez.trim().take(20),
+                "resultado" to resultStatus,
+                "notas" to record.notas.trim().take(300),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val newReproStatus = when (resultStatus) {
+                InseminationResult.POSITIVA.name -> ReproductiveStatus.PRENADA.name
+                InseminationResult.NEGATIVA.name -> ReproductiveStatus.VACIA.name
+                else -> ReproductiveStatus.INSEMINADA.name
+            }
+            val batch = db.batch()
+            batch.update(insemRef, updateMap)
+            if (record.vacaId.isNotBlank()) {
+                batch.update(
+                    animalRef,
+                    mapOf(
+                        "estadoReproductivo" to newReproStatus,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            awaitWriteOrQueueOffline(batch.commit(), OperationType.UPDATE, docPath)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }
@@ -771,7 +948,10 @@ class LivestockRepository(
         newExpectedDate: String,
         newNotes: String,
         newServiceDate: String,
-        newConfirmationDate: String
+        newConfirmationDate: String,
+        newBull: String,
+        newBullPurity: String,
+        newServiceType: String
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/pregnancies/${pregnancy.id}"
         return try {
@@ -783,12 +963,18 @@ class LivestockRepository(
 
             val safeServiceDate = newServiceDate.trim().take(20)
             val safeConfDate = newConfirmationDate.trim().take(20)
+            val safeServiceType = newServiceType.trim().takeIf {
+                it == ServiceType.ARTIFICIAL.name || it == ServiceType.MONTA_NATURAL.name
+            }.orEmpty()
             val autoCalc = calculateGestationFromDates(safeServiceDate)
             val resolvedMonths = (autoCalc?.months ?: newMonths).coerceIn(1L, 10L)
 
             val updateMap = mutableMapOf<String, Any>(
                 "mesesGestacion" to resolvedMonths,
                 "estado" to newStatus.name,
+                "tipoServicio" to safeServiceType,
+                "toroPadre" to newBull.trim().take(80),
+                "toroPureza" to newBullPurity.trim().take(50),
                 "fechaInseminacion" to safeServiceDate,
                 "fechaProbableParto" to newExpectedDate.trim().take(20),
                 "notas" to newNotes.trim().take(300),
@@ -917,16 +1103,20 @@ class LivestockRepository(
         criasVivas: Long,
         sexoCria: CalfSex,
         pesoCriaKg: Double,
-        observaciones: String
+        observaciones: String,
+        newDate: String
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/calvings/${calving.id}"
         return try {
             val uid = requireUserId()
             require(calving.id.isNotBlank())
+            val safeDate = newDate.trim().ifBlank { calving.fechaParto.trim() }.take(20)
+            require(safeDate.isNotEmpty()) { "Fecha de parto requerida." }
             val calvingRef = db.collection("users").document(uid).collection("calvings").document(calving.id)
             val animalRef = db.collection("users").document(uid).collection("animals").document(calving.vacaId)
             docPath = calvingRef.path
 
+            val wasInProcess = calving.estadoParto == CalvingStatus.EN_PROCESO.name
             var finalizePregId: String? = null
             if (calving.pregnancyId.isNotBlank() && newStatus != CalvingStatus.EN_PROCESO) {
                 val pregSnap = runCatching {
@@ -944,25 +1134,35 @@ class LivestockRepository(
 
             val batch = db.batch()
             val updateMap = mutableMapOf<String, Any>(
+                "fechaParto" to safeDate,
                 "estadoParto" to newStatus.name,
                 "tipoParto" to tipoParto.name,
                 "criasVivas" to criasVivas.coerceIn(0L, 4L),
                 "sexoCria" to sexoCria.name,
+                "pesoCriaKg" to pesoCriaKg.coerceIn(0.0, 120.0),
                 "observaciones" to observaciones.trim().take(400),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (pesoCriaKg in 0.1..120.0) {
-                updateMap["pesoCriaKg"] = pesoCriaKg
-            }
             batch.update(calvingRef, updateMap)
-            batch.update(
-                animalRef,
-                mapOf(
-                    "estadoReproductivo" to if (newStatus == CalvingStatus.EN_PROCESO) ReproductiveStatus.EN_PARTO.name else ReproductiveStatus.VACIA.name,
-                    "fechaProbableParto" to "",
-                    "updatedAt" to FieldValue.serverTimestamp()
+            if (newStatus == CalvingStatus.EN_PROCESO) {
+                batch.update(
+                    animalRef,
+                    mapOf(
+                        "estadoReproductivo" to ReproductiveStatus.EN_PARTO.name,
+                        "fechaProbableParto" to safeDate,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            )
+            } else if (wasInProcess) {
+                batch.update(
+                    animalRef,
+                    mapOf(
+                        "estadoReproductivo" to ReproductiveStatus.VACIA.name,
+                        "fechaProbableParto" to "",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
             if (finalizePregId != null) {
                 val pregRef = db.collection("users").document(uid).collection("pregnancies").document(finalizePregId)
                 batch.update(

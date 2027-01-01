@@ -137,7 +137,7 @@ import com.example.auth.isFirebaseConfigured
 import com.example.auth.onGoogleSignInClicked
 import com.example.auth.signOut
 import com.example.calendar.buildHerdAgendaEvents
-import com.example.data.BullImageSearchClient
+import com.example.data.BullPhotoStorage
 import com.example.data.FarmProfilePrefs
 import com.example.data.LivestockRepository
 import com.example.data.LocalLivestockRepository
@@ -150,10 +150,14 @@ import com.example.model.Animal
 import com.example.model.AnimalCategory
 import com.example.model.AnimalSex
 import com.example.model.EngordeClassification
+import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
 import com.example.model.LotRecord
 import com.example.model.PregnancyRecord
+import com.example.model.SprayBathRecord
 import com.example.model.StrawRegistryEntry
+import com.example.model.VaccinationRecord
+import com.example.model.WeightRecord
 import com.example.model.buildStrawRegistry
 import com.example.model.formatAnimalLabel
 import com.example.model.normalizeStrawCode
@@ -232,15 +236,23 @@ private sealed interface ActiveFormModal {
         val initial: Animal? = null,
         val defaultCategory: AnimalCategory = AnimalCategory.VACA
     ) : ActiveFormModal
-    data class VaccinationModal(val preselected: List<Animal> = emptyList()) : ActiveFormModal
+    data class VaccinationModal(
+        val preselected: List<Animal> = emptyList(),
+        val initial: VaccinationRecord? = null
+    ) : ActiveFormModal
     data class WeightModal(
         val preselected: List<Animal> = emptyList(),
-        val engordeOnly: Boolean = false
+        val engordeOnly: Boolean = false,
+        val initial: WeightRecord? = null
     ) : ActiveFormModal
-    data class SprayBathModal(val preselected: List<Animal> = emptyList()) : ActiveFormModal
+    data class SprayBathModal(
+        val preselected: List<Animal> = emptyList(),
+        val initial: SprayBathRecord? = null
+    ) : ActiveFormModal
     data class InseminationModal(
         val preselectedCows: List<Animal> = emptyList(),
-        val prefillStraw: StrawRegistryEntry? = null
+        val prefillStraw: StrawRegistryEntry? = null,
+        val initial: InseminationRecord? = null
     ) : ActiveFormModal
     data object PregnancyModal : ActiveFormModal
     data class CalvingModal(val preselectedCow: Animal? = null, val linkedPregnancy: PregnancyRecord? = null) : ActiveFormModal
@@ -451,41 +463,8 @@ private fun MainGanadoShell(
     val calvingsList = (calvingsState as? UiState.Success)?.data.orEmpty()
     val lotsList = (lotsState as? UiState.Success)?.data.orEmpty()
     var strawCatalog by remember(context) { mutableStateOf(StrawCatalogStore.readAll(context)) }
-    var strawImageCache by remember(context) { mutableStateOf(StrawCatalogStore.readImageCache(context)) }
-    val strawRegistry = remember(inseminationsList, strawCatalog, strawImageCache) {
-        buildStrawRegistry(inseminationsList, strawCatalog, strawImageCache)
-    }
-    val attemptedStrawImageKeys = remember { mutableSetOf<String>() }
-    LaunchedEffect(isOnline) {
-        if (isOnline) {
-            attemptedStrawImageKeys.clear()
-        }
-    }
-    LaunchedEffect(isOnline, strawRegistry) {
-        if (!isOnline) return@LaunchedEffect
-        strawRegistry.forEach { entry ->
-            if (entry.imageUrl.isBlank()) {
-                val normKey = normalizeStrawCode(entry.codigo)
-                val attemptKey = "$normKey|${entry.displayName}|${entry.displayBreed}"
-                if (attemptedStrawImageKeys.add(attemptKey)) {
-                    val found = BullImageSearchClient.findBullImageUrl(
-                        codigo = entry.codigo,
-                        nombre = entry.displayName,
-                        raza = entry.displayBreed,
-                        legacyBullLabel = entry.toroRaza
-                    )
-                    if (!found.isNullOrBlank()) {
-                        val (updatedCatalog, updatedCache) = StrawCatalogStore.saveImageUrl(
-                            context = context,
-                            codigo = entry.codigo,
-                            imageUrl = found
-                        )
-                        strawCatalog = updatedCatalog
-                        strawImageCache = updatedCache
-                    }
-                }
-            }
-        }
+    val strawRegistry = remember(inseminationsList, strawCatalog) {
+        buildStrawRegistry(inseminationsList, strawCatalog)
     }
     val totalAvailableStraws = remember(strawRegistry) {
         strawRegistry.sumOf { it.cantidadDisponible.coerceAtLeast(0) }
@@ -1453,6 +1432,9 @@ private fun MainGanadoShell(
                                 onOpenAddVaccination = { activeModal = ActiveFormModal.VaccinationModal() },
                                 onOpenAddWeight = { activeModal = ActiveFormModal.WeightModal(engordeOnly = false) },
                                 onOpenAddSprayBath = { activeModal = ActiveFormModal.SprayBathModal() },
+                                onEditVaccination = { rec -> activeModal = ActiveFormModal.VaccinationModal(initial = rec) },
+                                onEditWeight = { rec -> activeModal = ActiveFormModal.WeightModal(initial = rec) },
+                                onEditSprayBath = { rec -> activeModal = ActiveFormModal.SprayBathModal(initial = rec) },
                                 onOpenAddEngordeAnimal = {
                                     activeModal = ActiveFormModal.AnimalModal(defaultCategory = AnimalCategory.ENGORDE)
                                 },
@@ -1559,6 +1541,9 @@ private fun MainGanadoShell(
                                 onOpenAddInsemination = { cow ->
                                     activeModal = ActiveFormModal.InseminationModal(cow?.let { listOf(it) } ?: emptyList())
                                 },
+                                onEditInsemination = { rec ->
+                                    activeModal = ActiveFormModal.InseminationModal(initial = rec)
+                                },
                                 onOpenAddPregnancy = { activeModal = ActiveFormModal.PregnancyModal },
                                 onOpenAddCalving = { cow, preg ->
                                     activeModal = ActiveFormModal.CalvingModal(cow, preg)
@@ -1585,7 +1570,7 @@ private fun MainGanadoShell(
                                         }
                                     )
                                 },
-                                onUpdatePregnancy = { preg, meses, status, fecha, notas, fInsem, fConf ->
+                                onUpdatePregnancy = { preg, meses, status, fecha, notas, fInsem, fConf, toro, pureza, tipoServ ->
                                     val cowLabel = formatAnimalLabel(preg.vacaArete, preg.vacaNombre)
                                     pendingChange = PendingChangeRequest(
                                         type = ChangeActionType.UPDATE,
@@ -1594,27 +1579,49 @@ private fun MainGanadoShell(
                                         details = buildList {
                                             add("Estado: ${status.label}")
                                             add("Gestación: $meses mes(es)")
+                                            if (toro.isNotBlank()) add("Toro / padre: $toro")
                                             if (fecha.isNotBlank()) add("Parto probable: ${formatDisplayDate(fecha)}")
                                         },
                                         onConfirm = {
-                                            viewModel.updatePregnancy(preg, meses, status, fecha, notas, fInsem, fConf)
+                                            viewModel.updatePregnancy(
+                                                pregnancy = preg,
+                                                newMonths = meses,
+                                                newStatus = status,
+                                                newExpectedDate = fecha,
+                                                newNotes = notas,
+                                                newServiceDate = fInsem,
+                                                newConfirmationDate = fConf,
+                                                newBull = toro,
+                                                newBullPurity = pureza,
+                                                newServiceType = tipoServ
+                                            )
                                         }
                                     )
                                 },
-                                onCompleteCalving = { calv, status, tipo, crias, sexo, peso, obs ->
+                                onCompleteCalving = { calv, fechaParto, status, tipo, crias, sexo, peso, obs ->
                                     val cowLabel = formatAnimalLabel(calv.vacaArete, calv.vacaNombre)
                                     pendingChange = PendingChangeRequest(
                                         type = ChangeActionType.UPDATE,
                                         title = "Modificar registro de parto",
                                         summary = "Se actualizará el parto de $cowLabel.",
                                         details = buildList {
+                                            if (fechaParto.isNotBlank()) add("Fecha: ${formatDisplayDate(fechaParto)}")
                                             add("Estado: ${status.label}")
                                             add("Tipo: ${tipo.label}")
                                             add("Crías vivas: $crias (${sexo.label})")
                                             if (peso > 0.0) add("Peso cría: $peso kg")
                                         },
                                         onConfirm = {
-                                            viewModel.completeCalving(calv, status, tipo, crias, sexo, peso, obs)
+                                            viewModel.completeCalving(
+                                                calving = calv,
+                                                newStatus = status,
+                                                tipoParto = tipo,
+                                                criasVivas = crias,
+                                                sexoCria = sexo,
+                                                pesoCriaKg = peso,
+                                                observaciones = obs,
+                                                newDate = fechaParto
+                                            )
                                         }
                                     )
                                 },
@@ -1715,25 +1722,21 @@ private fun MainGanadoShell(
 
                             GanadoTab.BANCO_SEMEN -> BancoDeSemenScreen(
                                 entries = strawRegistry,
-                                isOnline = isOnline,
                                 displayMode = displayMode,
                                 onDisplayModeChange = handleDisplayModeChange,
                                 onUseStraw = { straw ->
                                     activeModal = ActiveFormModal.InseminationModal(prefillStraw = straw)
                                 },
-                                onCacheStrawImage = { code, imageUrl ->
-                                    val (updatedCatalog, updatedCache) = StrawCatalogStore.saveImageUrl(
-                                        context = context,
-                                        codigo = code,
-                                        imageUrl = imageUrl
-                                    )
-                                    strawCatalog = updatedCatalog
-                                    strawImageCache = updatedCache
-                                },
-                                onSaveStraw = { item, addToExisting ->
+                                onSaveStraw = { item, addToExisting, clearImageIfBlank ->
                                     val normalizedItem = item.copy(
                                         fechaRegistro = item.fechaRegistro.ifBlank { todayIsoDate() }
                                     )
+                                    val existingEntry = strawCatalog.firstOrNull {
+                                        normalizeStrawCode(it.codigo) == normalizeStrawCode(normalizedItem.codigo)
+                                    }
+                                    val newPhotoPath = normalizedItem.imageUrl.trim()
+                                    val isNewTempPhoto = newPhotoPath.isNotEmpty() &&
+                                        newPhotoPath != existingEntry?.imageUrl.orEmpty()
                                     val details = buildList {
                                         add("Código: ${normalizedItem.codigo}")
                                         if (normalizedItem.nombre.isNotBlank()) add("Nombre: ${normalizedItem.nombre}")
@@ -1745,6 +1748,16 @@ private fun MainGanadoShell(
                                             if (addToExisting) "Cantidad a sumar: +${normalizedItem.cantidad}"
                                             else "Nueva cantidad disponible: ${normalizedItem.cantidad}"
                                         )
+                                        if (isNewTempPhoto) {
+                                            val sizeBytes = BullPhotoStorage.getPhotoFileSize(context, newPhotoPath)
+                                            if (sizeBytes > 0L) {
+                                                add("Foto optimizada: ${BullPhotoStorage.formatFileSize(sizeBytes)}")
+                                            } else {
+                                                add("Foto: adjunta")
+                                            }
+                                        } else if (clearImageIfBlank && !existingEntry?.imageUrl.isNullOrBlank()) {
+                                            add("Foto: se quitará")
+                                        }
                                     }
                                     pendingChange = PendingChangeRequest(
                                         type = if (addToExisting) ChangeActionType.ADD else ChangeActionType.UPDATE,
@@ -1759,16 +1772,19 @@ private fun MainGanadoShell(
                                             strawCatalog = StrawCatalogStore.addOrUpdate(
                                                 context = context,
                                                 item = normalizedItem,
-                                                addToExistingQuantity = addToExisting
+                                                addToExistingQuantity = addToExisting,
+                                                clearImageIfBlank = clearImageIfBlank
                                             )
-                                            strawImageCache = StrawCatalogStore.readImageCache(context)
                                             val msg = if (addToExisting) {
                                                 "Pajuela ${normalizedItem.codigo} (+${normalizedItem.cantidad}) guardada en Banco de Semen"
                                             } else {
                                                 "Pajuela ${normalizedItem.codigo} actualizada (${normalizedItem.cantidad} disp.)"
                                             }
                                             viewModel.showFeedback(msg)
-                                        }
+                                        },
+                                        onReject = if (isNewTempPhoto) {
+                                            { BullPhotoStorage.deletePhoto(context, newPhotoPath) }
+                                        } else null
                                     )
                                 },
                                 onRemoveUnusedStraw = { code ->
@@ -1836,25 +1852,44 @@ private fun MainGanadoShell(
         is ActiveFormModal.VaccinationModal -> VaccinationFormSheet(
             animals = animalsList,
             preselectedAnimals = modal.preselected,
+            initialRecord = modal.initial,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
             onSaveBatch = { records ->
                 val first = records.firstOrNull()
-                pendingChange = PendingChangeRequest(
-                    type = ChangeActionType.ADD,
-                    title = "Añadir vacunación",
-                    summary = "Se registrará vacunación para ${formatChangeCountLabel(records.size, "animal", "animales")}.",
-                    details = buildList {
-                        first?.vacuna?.takeIf { it.isNotBlank() }?.let { add("Vacuna: $it") }
-                        first?.fechaAplicacion?.takeIf { it.isNotBlank() }?.let {
-                            add("Fecha: ${formatDisplayDate(it)}")
-                        }
-                        if (records.size == 1 && first != null) {
-                            add("Animal: ${formatAnimalLabel(first.animalArete, first.animalNombre)}")
-                        }
-                    },
-                    onConfirm = { viewModel.addVaccinations(records) { activeModal = null } }
-                )
+                val editing = modal.initial
+                if (editing != null && first != null) {
+                    val updated = first.copy(id = editing.id)
+                    pendingChange = PendingChangeRequest(
+                        type = ChangeActionType.UPDATE,
+                        title = "Modificar vacunación",
+                        summary = "Se actualizará la vacunación de ${formatAnimalLabel(updated.animalArete, updated.animalNombre)}.",
+                        details = buildList {
+                            updated.vacuna.takeIf { it.isNotBlank() }?.let { add("Vacuna: $it") }
+                            updated.fechaAplicacion.takeIf { it.isNotBlank() }?.let {
+                                add("Fecha: ${formatDisplayDate(it)}")
+                            }
+                            updated.dosis.takeIf { it.isNotBlank() }?.let { add("Dosis: $it") }
+                        },
+                        onConfirm = { viewModel.updateVaccination(updated) { activeModal = null } }
+                    )
+                } else {
+                    pendingChange = PendingChangeRequest(
+                        type = ChangeActionType.ADD,
+                        title = "Añadir vacunación",
+                        summary = "Se registrará vacunación para ${formatChangeCountLabel(records.size, "animal", "animales")}.",
+                        details = buildList {
+                            first?.vacuna?.takeIf { it.isNotBlank() }?.let { add("Vacuna: $it") }
+                            first?.fechaAplicacion?.takeIf { it.isNotBlank() }?.let {
+                                add("Fecha: ${formatDisplayDate(it)}")
+                            }
+                            if (records.size == 1 && first != null) {
+                                add("Animal: ${formatAnimalLabel(first.animalArete, first.animalNombre)}")
+                            }
+                        },
+                        onConfirm = { viewModel.addVaccinations(records) { activeModal = null } }
+                    )
+                }
             }
         )
         is ActiveFormModal.WeightModal -> WeightFormSheet(
@@ -1864,49 +1899,85 @@ private fun MainGanadoShell(
                 animalsList
             },
             preselectedAnimals = modal.preselected,
+            initialRecord = modal.initial,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
             onSaveBatch = { records ->
                 val first = records.firstOrNull()
-                pendingChange = PendingChangeRequest(
-                    type = ChangeActionType.ADD,
-                    title = "Añadir pesaje",
-                    summary = "Se registrará pesaje para ${formatChangeCountLabel(records.size, "animal", "animales")}.",
-                    details = buildList {
-                        if (records.size == 1 && first != null) {
-                            add("Animal: ${formatAnimalLabel(first.animalArete, first.animalNombre)}")
-                            add("Peso: ${first.pesoKg} kg")
-                        }
-                        first?.fechaPesaje?.takeIf { it.isNotBlank() }?.let {
-                            add("Fecha: ${formatDisplayDate(it)}")
-                        }
-                    },
-                    onConfirm = { viewModel.addWeightRecords(records) { activeModal = null } }
-                )
+                val editing = modal.initial
+                if (editing != null && first != null) {
+                    val updated = first.copy(id = editing.id)
+                    pendingChange = PendingChangeRequest(
+                        type = ChangeActionType.UPDATE,
+                        title = "Modificar pesaje",
+                        summary = "Se actualizará el pesaje de ${formatAnimalLabel(updated.animalArete, updated.animalNombre)}.",
+                        details = buildList {
+                            add("Peso: ${updated.pesoKg} kg")
+                            updated.fechaPesaje.takeIf { it.isNotBlank() }?.let {
+                                add("Fecha: ${formatDisplayDate(it)}")
+                            }
+                        },
+                        onConfirm = { viewModel.updateWeightRecord(updated) { activeModal = null } }
+                    )
+                } else {
+                    pendingChange = PendingChangeRequest(
+                        type = ChangeActionType.ADD,
+                        title = "Añadir pesaje",
+                        summary = "Se registrará pesaje para ${formatChangeCountLabel(records.size, "animal", "animales")}.",
+                        details = buildList {
+                            if (records.size == 1 && first != null) {
+                                add("Animal: ${formatAnimalLabel(first.animalArete, first.animalNombre)}")
+                                add("Peso: ${first.pesoKg} kg")
+                            }
+                            first?.fechaPesaje?.takeIf { it.isNotBlank() }?.let {
+                                add("Fecha: ${formatDisplayDate(it)}")
+                            }
+                        },
+                        onConfirm = { viewModel.addWeightRecords(records) { activeModal = null } }
+                    )
+                }
             }
         )
         is ActiveFormModal.SprayBathModal -> SprayBathFormSheet(
             animals = animalsList,
             preselectedAnimals = modal.preselected,
+            initialRecord = modal.initial,
             isSaving = isSaving,
             onDismiss = { activeModal = null },
             onSaveBatch = { records ->
                 val first = records.firstOrNull()
-                pendingChange = PendingChangeRequest(
-                    type = ChangeActionType.ADD,
-                    title = "Añadir baño de aspersión",
-                    summary = "Se registrará baño de aspersión para ${formatChangeCountLabel(records.size, "animal", "animales")}.",
-                    details = buildList {
-                        first?.componente?.takeIf { it.isNotBlank() }?.let { add("Componente: $it") }
-                        first?.fechaAplicacion?.takeIf { it.isNotBlank() }?.let {
-                            add("Fecha: ${formatDisplayDate(it)}")
-                        }
-                        if (records.size == 1 && first != null) {
-                            add("Animal: ${formatAnimalLabel(first.animalArete, first.animalNombre)}")
-                        }
-                    },
-                    onConfirm = { viewModel.addSprayBaths(records) { activeModal = null } }
-                )
+                val editing = modal.initial
+                if (editing != null && first != null) {
+                    val updated = first.copy(id = editing.id)
+                    pendingChange = PendingChangeRequest(
+                        type = ChangeActionType.UPDATE,
+                        title = "Modificar baño de aspersión",
+                        summary = "Se actualizará el baño de ${formatAnimalLabel(updated.animalArete, updated.animalNombre)}.",
+                        details = buildList {
+                            updated.componente.takeIf { it.isNotBlank() }?.let { add("Componente: $it") }
+                            updated.fechaAplicacion.takeIf { it.isNotBlank() }?.let {
+                                add("Fecha: ${formatDisplayDate(it)}")
+                            }
+                        },
+                        onConfirm = { viewModel.updateSprayBath(updated) { activeModal = null } }
+                    )
+                } else {
+                    pendingChange = PendingChangeRequest(
+                        type = ChangeActionType.ADD,
+                        title = "Añadir baño de aspersión",
+                        summary = "Se registrará baño de aspersión para ${formatChangeCountLabel(records.size, "animal", "animales")}.",
+                        details = buildList {
+                            first?.componente?.takeIf { it.isNotBlank() }?.let { add("Componente: $it") }
+                            first?.fechaAplicacion?.takeIf { it.isNotBlank() }?.let {
+                                add("Fecha: ${formatDisplayDate(it)}")
+                            }
+                            if (records.size == 1 && first != null) {
+                                add("Animal: ${formatAnimalLabel(first.animalArete, first.animalNombre)}")
+                            }
+                        },
+                        onConfirm = { viewModel.addSprayBaths(records) { activeModal = null } }
+                    )
+                }
             }
         )
         is ActiveFormModal.InseminationModal -> InseminationFormSheet(
@@ -1915,6 +1986,7 @@ private fun MainGanadoShell(
             preselectedCows = modal.preselectedCows,
             existingStraws = strawRegistry,
             initialStraw = modal.prefillStraw,
+            initialRecord = modal.initial,
             onAddStrawCatalogItem = { item ->
                 val normalizedItem = item.copy(
                     fechaRegistro = item.fechaRegistro.ifBlank { todayIsoDate() }
@@ -1943,32 +2015,69 @@ private fun MainGanadoShell(
             onDismiss = { activeModal = null },
             onSaveBatch = { records ->
                 val first = records.firstOrNull()
-                val consumedByCode = records
-                    .filter { it.codigoPajilla.isNotBlank() }
-                    .groupingBy { normalizeStrawCode(it.codigoPajilla) }
-                    .eachCount()
-                pendingChange = PendingChangeRequest(
-                    type = ChangeActionType.ADD,
-                    title = "Añadir servicio",
-                    summary = "Se registrará servicio para ${formatChangeCountLabel(records.size, "hembra", "hembras")}.",
-                    details = buildList {
-                        first?.toroRaza?.takeIf { it.isNotBlank() }?.let { add("Toro / raza: $it") }
-                        first?.fechaInseminacion?.takeIf { it.isNotBlank() }?.let {
-                            add("Fecha: ${formatDisplayDate(it)}")
-                        }
-                        consumedByCode.forEach { (code, count) ->
-                            add("Pajuela $code: se descontará ${formatChangeCountLabel(count, "unidad", "unidades")}")
-                        }
-                    },
-                    onConfirm = {
-                        viewModel.addInseminations(records) {
-                            if (consumedByCode.isNotEmpty()) {
-                                strawCatalog = StrawCatalogStore.consumeBatch(context, consumedByCode)
+                val editing = modal.initial
+                if (editing != null && first != null) {
+                    val updated = first.copy(id = editing.id)
+                    val oldCode = editing.codigoPajilla.trim().takeIf { it.isNotBlank() }?.let(::normalizeStrawCode)
+                    val newCode = updated.codigoPajilla.trim().takeIf { it.isNotBlank() }?.let(::normalizeStrawCode)
+                    val strawChanged = oldCode != newCode
+                    pendingChange = PendingChangeRequest(
+                        type = ChangeActionType.UPDATE,
+                        title = "Modificar servicio",
+                        summary = "Se actualizará el servicio de ${formatAnimalLabel(updated.vacaArete, updated.vacaNombre)}.",
+                        details = buildList {
+                            updated.toroRaza.takeIf { it.isNotBlank() }?.let { add("Toro / raza: $it") }
+                            updated.fechaInseminacion.takeIf { it.isNotBlank() }?.let {
+                                add("Fecha: ${formatDisplayDate(it)}")
                             }
-                            activeModal = null
+                            add("Resultado: ${InseminationResult.fromRaw(updated.resultado).label}")
+                            if (strawChanged) {
+                                if (oldCode != null) add("Pajuela anterior $oldCode: se devolverá 1 unidad")
+                                if (newCode != null) add("Pajuela nueva $newCode: se descontará 1 unidad")
+                            }
+                        },
+                        onConfirm = {
+                            viewModel.updateInsemination(updated) {
+                                if (strawChanged) {
+                                    if (oldCode != null) {
+                                        strawCatalog = StrawCatalogStore.restore(context, oldCode, 1)
+                                    }
+                                    if (newCode != null) {
+                                        strawCatalog = StrawCatalogStore.consumeBatch(context, mapOf(newCode to 1))
+                                    }
+                                }
+                                activeModal = null
+                            }
                         }
-                    }
-                )
+                    )
+                } else {
+                    val consumedByCode = records
+                        .filter { it.codigoPajilla.isNotBlank() }
+                        .groupingBy { normalizeStrawCode(it.codigoPajilla) }
+                        .eachCount()
+                    pendingChange = PendingChangeRequest(
+                        type = ChangeActionType.ADD,
+                        title = "Añadir servicio",
+                        summary = "Se registrará servicio para ${formatChangeCountLabel(records.size, "hembra", "hembras")}.",
+                        details = buildList {
+                            first?.toroRaza?.takeIf { it.isNotBlank() }?.let { add("Toro / raza: $it") }
+                            first?.fechaInseminacion?.takeIf { it.isNotBlank() }?.let {
+                                add("Fecha: ${formatDisplayDate(it)}")
+                            }
+                            consumedByCode.forEach { (code, count) ->
+                                add("Pajuela $code: se descontará ${formatChangeCountLabel(count, "unidad", "unidades")}")
+                            }
+                        },
+                        onConfirm = {
+                            viewModel.addInseminations(records) {
+                                if (consumedByCode.isNotEmpty()) {
+                                    strawCatalog = StrawCatalogStore.consumeBatch(context, consumedByCode)
+                                }
+                                activeModal = null
+                            }
+                        }
+                    )
+                }
             }
         )
         is ActiveFormModal.PregnancyModal -> PregnancyFormSheet(
@@ -2748,7 +2857,9 @@ private fun MainGanadoShell(
                 action()
             },
             onReject = {
+                val rejectAction = request.onReject
                 pendingChange = null
+                rejectAction?.invoke()
                 viewModel.showFeedback("Cambio rechazado")
             }
         )

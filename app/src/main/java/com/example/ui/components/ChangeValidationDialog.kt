@@ -63,7 +63,8 @@ data class PendingChangeRequest(
     val details: List<String> = emptyList(),
     val confirmLabel: String = "Validar",
     val rejectLabel: String = "Rechazar",
-    val onConfirm: () -> Unit
+    val onConfirm: () -> Unit,
+    val onReject: (() -> Unit)? = null
 )
 
 fun formatChangeCountLabel(count: Int, singular: String, plural: String): String =

@@ -36,7 +36,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.ImageSearch
+import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MonitorWeight
@@ -180,9 +180,9 @@ private val guidePages = listOf(
                 description = "Registra inseminaciones, gestaciones y partos vinculados a cada hembra."
             ),
             GuideTip(
-                icon = Icons.Default.ImageSearch,
-                title = "Fotos automáticas de toros",
-                description = "Al conectarte a internet, el Banco de Semen busca la foto según código, nombre y raza."
+                icon = Icons.Default.AddAPhoto,
+                title = "Fotos manuales optimizadas",
+                description = "Sube la foto del toro al registrar la pajuela; se comprime automáticamente sin perder calidad."
             ),
             GuideTip(
                 icon = Icons.Default.AddCircle,

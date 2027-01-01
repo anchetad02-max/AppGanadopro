@@ -236,6 +236,18 @@ interface LocalGanadoDao {
     @Query("DELETE FROM local_vaccinations WHERE id = :id")
     suspend fun deleteVaccination(id: String)
 
+    @Query("UPDATE local_vaccinations SET vacuna = :vacuna, dosis = :dosis, loteVacuna = :lote, fechaAplicacion = :fecha, proximaDosis = :proxima, veterinario = :vet, observaciones = :obs WHERE id = :id")
+    suspend fun updateVaccination(
+        id: String,
+        vacuna: String,
+        dosis: String,
+        lote: String,
+        fecha: String,
+        proxima: String,
+        vet: String,
+        obs: String
+    )
+
     // Spray Baths
     @Query("SELECT * FROM local_spray_baths ORDER BY fechaAplicacion DESC, createdAtMillis DESC")
     fun observeSprayBaths(): Flow<List<LocalSprayBathEntity>>
@@ -249,6 +261,9 @@ interface LocalGanadoDao {
     @Query("DELETE FROM local_spray_baths WHERE id = :id")
     suspend fun deleteSprayBath(id: String)
 
+    @Query("UPDATE local_spray_baths SET componente = :componente, dosis = :dosis, fechaAplicacion = :fecha, observaciones = :obs WHERE id = :id")
+    suspend fun updateSprayBath(id: String, componente: String, dosis: String, fecha: String, obs: String)
+
     // Weights
     @Query("SELECT * FROM local_weights ORDER BY fechaPesaje DESC, createdAtMillis DESC")
     fun observeWeights(): Flow<List<LocalWeightEntity>>
@@ -261,6 +276,29 @@ interface LocalGanadoDao {
 
     @Query("DELETE FROM local_weights WHERE id = :id")
     suspend fun deleteWeight(id: String)
+
+    @Query("UPDATE local_weights SET pesoKg = :pesoKg, fechaPesaje = :fechaPesaje, condicionCorporal = :condicionCorporal, notas = :notas WHERE id = :id")
+    suspend fun updateWeight(id: String, pesoKg: Double, fechaPesaje: String, condicionCorporal: Long, notas: String)
+
+    @Query("SELECT * FROM local_weights WHERE animalId = :animalId ORDER BY fechaPesaje DESC, createdAtMillis DESC LIMIT 1")
+    suspend fun getLatestWeightForAnimal(animalId: String): LocalWeightEntity?
+
+    @Transaction
+    suspend fun updateWeightAndSyncAnimal(
+        id: String,
+        animalId: String,
+        pesoKg: Double,
+        fechaPesaje: String,
+        condicionCorporal: Long,
+        notas: String
+    ) {
+        updateWeight(id, pesoKg, fechaPesaje, condicionCorporal, notas)
+        if (animalId.isNotBlank()) {
+            getLatestWeightForAnimal(animalId)?.let { latest ->
+                updateAnimalWeight(animalId, latest.pesoKg, latest.fechaPesaje, System.currentTimeMillis())
+            }
+        }
+    }
 
     @Transaction
     suspend fun insertVaccinationsBatch(entities: List<LocalVaccinationEntity>) {
@@ -300,6 +338,41 @@ interface LocalGanadoDao {
     @Query("UPDATE local_inseminations SET resultado = :resultado WHERE id = :id")
     suspend fun updateInseminationResult(id: String, resultado: String)
 
+    @Query("UPDATE local_inseminations SET fechaInseminacion = :fecha, tipoServicio = :tipo, toroRaza = :toro, toroPureza = :pureza, codigoPajilla = :codigo, inseminador = :inseminador, fechaChequeoPrenez = :chequeo, resultado = :resultado, notas = :notas WHERE id = :id")
+    suspend fun updateInsemination(
+        id: String,
+        fecha: String,
+        tipo: String,
+        toro: String,
+        pureza: String,
+        codigo: String,
+        inseminador: String,
+        chequeo: String,
+        resultado: String,
+        notas: String
+    )
+
+    @Transaction
+    suspend fun updateInseminationAndSyncCow(
+        id: String,
+        vacaId: String,
+        fecha: String,
+        tipo: String,
+        toro: String,
+        pureza: String,
+        codigo: String,
+        inseminador: String,
+        chequeo: String,
+        resultado: String,
+        notas: String,
+        newRepro: String
+    ) {
+        updateInsemination(id, fecha, tipo, toro, pureza, codigo, inseminador, chequeo, resultado, notas)
+        if (vacaId.isNotBlank()) {
+            updateAnimalReproStatusOnly(vacaId, newRepro, System.currentTimeMillis())
+        }
+    }
+
     @Query("DELETE FROM local_inseminations WHERE id = :id")
     suspend fun deleteInsemination(id: String)
 
@@ -328,7 +401,7 @@ interface LocalGanadoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPregnancy(entity: LocalPregnancyEntity)
 
-    @Query("UPDATE local_pregnancies SET mesesGestacion = :meses, estado = :estado, fechaProbableParto = :fechaParto, notas = :notas, fechaInseminacion = :fechaInsem, fechaConfirmacion = :fechaConf WHERE id = :id")
+    @Query("UPDATE local_pregnancies SET mesesGestacion = :meses, estado = :estado, fechaProbableParto = :fechaParto, notas = :notas, fechaInseminacion = :fechaInsem, fechaConfirmacion = :fechaConf, toroPadre = :toroPadre, toroPureza = :toroPureza, tipoServicio = :tipoServicio WHERE id = :id")
     suspend fun updatePregnancy(
         id: String,
         meses: Long,
@@ -336,7 +409,10 @@ interface LocalGanadoDao {
         fechaParto: String,
         notas: String,
         fechaInsem: String,
-        fechaConf: String
+        fechaConf: String,
+        toroPadre: String,
+        toroPureza: String,
+        tipoServicio: String
     )
 
     @Query("UPDATE local_pregnancies SET estado = :estado WHERE id = :id")
@@ -381,8 +457,8 @@ interface LocalGanadoDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCalving(entity: LocalCalvingEntity)
 
-    @Query("UPDATE local_calvings SET estadoParto = :estado, tipoParto = :tipo, criasVivas = :crias, sexoCria = :sexo, pesoCriaKg = :peso, observaciones = :obs WHERE id = :id")
-    suspend fun updateCalving(id: String, estado: String, tipo: String, crias: Long, sexo: String, peso: Double, obs: String)
+    @Query("UPDATE local_calvings SET fechaParto = :fechaParto, estadoParto = :estado, tipoParto = :tipo, criasVivas = :crias, sexoCria = :sexo, pesoCriaKg = :peso, observaciones = :obs WHERE id = :id")
+    suspend fun updateCalving(id: String, fechaParto: String, estado: String, tipo: String, crias: Long, sexo: String, peso: Double, obs: String)
 
     @Query("DELETE FROM local_calvings WHERE id = :id")
     suspend fun deleteCalving(id: String)
@@ -407,6 +483,8 @@ interface LocalGanadoDao {
         calvingId: String,
         vacaId: String,
         pregnancyId: String,
+        wasInProcess: Boolean,
+        newDate: String,
         newStatus: CalvingStatus,
         tipoParto: CalvingType,
         criasVivas: Long,
@@ -416,6 +494,7 @@ interface LocalGanadoDao {
     ) {
         updateCalving(
             id = calvingId,
+            fechaParto = newDate,
             estado = newStatus.name,
             tipo = tipoParto.name,
             crias = criasVivas,
@@ -424,14 +503,23 @@ interface LocalGanadoDao {
             obs = observaciones
         )
         val inProcess = newStatus == CalvingStatus.EN_PROCESO
-        updateAnimalRepro(
-            vacaId,
-            if (inProcess) ReproductiveStatus.EN_PARTO.name else ReproductiveStatus.VACIA.name,
-            "",
-            System.currentTimeMillis()
-        )
-        if (!inProcess && pregnancyId.isNotBlank()) {
-            updatePregnancyStatus(pregnancyId, PregnancyStatus.FINALIZADA.name)
+        if (inProcess) {
+            updateAnimalRepro(
+                vacaId,
+                ReproductiveStatus.EN_PARTO.name,
+                newDate,
+                System.currentTimeMillis()
+            )
+        } else if (wasInProcess) {
+            updateAnimalRepro(
+                vacaId,
+                ReproductiveStatus.VACIA.name,
+                "",
+                System.currentTimeMillis()
+            )
+            if (pregnancyId.isNotBlank()) {
+                updatePregnancyStatus(pregnancyId, PregnancyStatus.FINALIZADA.name)
+            }
         }
     }
 
@@ -756,6 +844,20 @@ class LocalLivestockRepository(
         entities.size
     }
 
+    override suspend fun updateVaccination(record: VaccinationRecord): Result<Unit> = runSafely {
+        require(record.id.isNotBlank()) { "Registro de vacunación inválido." }
+        dao.updateVaccination(
+            id = record.id,
+            vacuna = record.vacuna.trim().take(80),
+            dosis = record.dosis.trim().take(40),
+            lote = record.loteVacuna.trim().take(40),
+            fecha = record.fechaAplicacion.trim().take(20),
+            proxima = record.proximaDosis.trim().take(20),
+            vet = record.veterinario.trim().take(60),
+            obs = record.observaciones.trim().take(300)
+        )
+    }
+
     override suspend fun deleteVaccination(vaccinationId: String): Result<Unit> = runSafely {
         dao.deleteVaccination(vaccinationId)
     }
@@ -770,6 +872,17 @@ class LocalLivestockRepository(
         val entities = records.mapIndexed { idx, rec -> rec.toLocalEntity(now + idx) }
         dao.insertSprayBathsBatch(entities)
         entities.size
+    }
+
+    override suspend fun updateSprayBath(record: SprayBathRecord): Result<Unit> = runSafely {
+        require(record.id.isNotBlank()) { "Registro de baño inválido." }
+        dao.updateSprayBath(
+            id = record.id,
+            componente = record.componente.trim().take(80),
+            dosis = record.dosis.trim().take(40),
+            fecha = record.fechaAplicacion.trim().take(20),
+            obs = record.observaciones.trim().take(300)
+        )
     }
 
     override suspend fun deleteSprayBath(sprayBathId: String): Result<Unit> = runSafely {
@@ -788,6 +901,18 @@ class LocalLivestockRepository(
         entities.size
     }
 
+    override suspend fun updateWeightRecord(record: WeightRecord): Result<Unit> = runSafely {
+        require(record.id.isNotBlank()) { "Registro de pesaje inválido." }
+        dao.updateWeightAndSyncAnimal(
+            id = record.id,
+            animalId = record.animalId,
+            pesoKg = record.pesoKg.coerceIn(1.0, 2500.0),
+            fechaPesaje = record.fechaPesaje.trim().take(20),
+            condicionCorporal = record.condicionCorporal.coerceIn(1L, 5L),
+            notas = record.notas.trim().take(300)
+        )
+    }
+
     override suspend fun deleteWeightRecord(weightId: String): Result<Unit> = runSafely {
         dao.deleteWeight(weightId)
     }
@@ -803,6 +928,30 @@ class LocalLivestockRepository(
         val pairs = records.mapIndexed { idx, rec -> rec.toLocalEntityWithStatus(now + idx) }
         dao.insertInseminationsBatchAndSyncCows(pairs)
         pairs.size
+    }
+
+    override suspend fun updateInsemination(record: InseminationRecord): Result<Unit> = runSafely {
+        require(record.id.isNotBlank()) { "Registro de servicio inválido." }
+        val resultStatus = InseminationResult.fromRaw(record.resultado).name
+        val newRepro = when (resultStatus) {
+            InseminationResult.POSITIVA.name -> ReproductiveStatus.PRENADA.name
+            InseminationResult.NEGATIVA.name -> ReproductiveStatus.VACIA.name
+            else -> ReproductiveStatus.INSEMINADA.name
+        }
+        dao.updateInseminationAndSyncCow(
+            id = record.id,
+            vacaId = record.vacaId,
+            fecha = record.fechaInseminacion.trim().take(20),
+            tipo = ServiceType.fromRaw(record.tipoServicio).name,
+            toro = record.toroRaza.trim().take(80),
+            pureza = record.toroPureza.trim().take(50),
+            codigo = record.codigoPajilla.trim().take(40),
+            inseminador = record.inseminador.trim().take(60),
+            chequeo = record.fechaChequeoPrenez.trim().take(20),
+            resultado = resultStatus,
+            notas = record.notas.trim().take(300),
+            newRepro = newRepro
+        )
     }
 
     private fun VaccinationRecord.toLocalEntity(ts: Long = System.currentTimeMillis()) = LocalVaccinationEntity(
@@ -954,10 +1103,16 @@ class LocalLivestockRepository(
         newExpectedDate: String,
         newNotes: String,
         newServiceDate: String,
-        newConfirmationDate: String
+        newConfirmationDate: String,
+        newBull: String,
+        newBullPurity: String,
+        newServiceType: String
     ): Result<Unit> = runSafely {
         val safeServiceDate = newServiceDate.trim().take(20)
         val safeConfDate = newConfirmationDate.trim().take(20)
+        val safeServiceType = newServiceType.trim().takeIf {
+            it == ServiceType.ARTIFICIAL.name || it == ServiceType.MONTA_NATURAL.name
+        }.orEmpty()
         val autoCalc = calculateGestationFromDates(safeServiceDate)
         val resolvedMonths = (autoCalc?.months ?: newMonths).coerceIn(1L, 10L)
         dao.updatePregnancy(
@@ -967,7 +1122,10 @@ class LocalLivestockRepository(
             fechaParto = newExpectedDate.trim().take(20),
             notas = newNotes.trim().take(300),
             fechaInsem = safeServiceDate,
-            fechaConf = safeConfDate
+            fechaConf = safeConfDate,
+            toroPadre = newBull.trim().take(80),
+            toroPureza = newBullPurity.trim().take(50),
+            tipoServicio = safeServiceType
         )
         val cowRepro = when (newStatus) {
             PregnancyStatus.ACTIVA, PregnancyStatus.PROXIMA_PARTO -> ReproductiveStatus.PRENADA.name
@@ -1012,12 +1170,16 @@ class LocalLivestockRepository(
         criasVivas: Long,
         sexoCria: CalfSex,
         pesoCriaKg: Double,
-        observaciones: String
+        observaciones: String,
+        newDate: String
     ): Result<Unit> = runSafely {
+        val safeDate = newDate.trim().ifBlank { calving.fechaParto.trim() }.take(20)
         dao.completeCalvingAndSync(
             calvingId = calving.id,
             vacaId = calving.vacaId,
             pregnancyId = calving.pregnancyId,
+            wasInProcess = calving.estadoParto == CalvingStatus.EN_PROCESO.name,
+            newDate = safeDate,
             newStatus = newStatus,
             tipoParto = tipoParto,
             criasVivas = criasVivas.coerceIn(0L, 4L),

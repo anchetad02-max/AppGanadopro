@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MonitorWeight
@@ -112,6 +113,9 @@ fun SanidadPesoScreen(
     onOpenAddEngordeAnimal: () -> Unit,
     onAddEngordeCheckup: (Animal, Int, WeightRecord?, VaccinationRecord?, () -> Unit) -> Unit,
     onUpdateEngordeClassification: (Animal, EngordeClassification) -> Unit,
+    onEditVaccination: (VaccinationRecord) -> Unit,
+    onEditWeight: (WeightRecord) -> Unit,
+    onEditSprayBath: (SprayBathRecord) -> Unit,
     onDeleteVaccination: (String) -> Unit,
     onDeleteWeight: (String) -> Unit,
     onDeleteSprayBath: (String) -> Unit
@@ -170,6 +174,7 @@ fun SanidadPesoScreen(
                     displayMode = displayMode,
                     onDisplayModeChange = onDisplayModeChange,
                     onAdd = onOpenAddVaccination,
+                    onEdit = onEditVaccination,
                     onDelete = onDeleteVaccination
                 )
                 1 -> WeightControlContent(
@@ -197,6 +202,7 @@ fun SanidadPesoScreen(
                     displayMode = displayMode,
                     onDisplayModeChange = onDisplayModeChange,
                     onAdd = onOpenAddSprayBath,
+                    onEdit = onEditSprayBath,
                     onDelete = onDeleteSprayBath
                 )
             }
@@ -225,6 +231,8 @@ fun SanidadPesoScreen(
                     onUpdateEngordeClassification(targetAnimal, newClass)
                 },
                 onSaveCheckup = onAddEngordeCheckup,
+                onEditWeight = onEditWeight,
+                onEditVaccination = onEditVaccination,
                 onDeleteWeight = onDeleteWeight,
                 onDeleteVaccination = onDeleteVaccination
             )
@@ -295,6 +303,7 @@ private fun VaccinationsContent(
     displayMode: RecordDisplayMode,
     onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onAdd: () -> Unit,
+    onEdit: (VaccinationRecord) -> Unit,
     onDelete: (String) -> Unit
 ) {
     when (vaccinationsState) {
@@ -510,16 +519,29 @@ private fun VaccinationsContent(
                                                                 )
                                                             }
                                                         }
-                                                        IconButton(
-                                                            onClick = { onDelete(item.id) },
-                                                            modifier = Modifier.testTag("delete_vaccination_${item.id}")
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Default.Delete,
-                                                                contentDescription = "Eliminar vacunación de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
-                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(20.dp)
-                                                            )
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            IconButton(
+                                                                onClick = { onEdit(item) },
+                                                                modifier = Modifier.testTag("edit_vaccination_${item.id}")
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Default.Edit,
+                                                                    contentDescription = "Editar vacunación de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            }
+                                                            IconButton(
+                                                                onClick = { onDelete(item.id) },
+                                                                modifier = Modifier.testTag("delete_vaccination_${item.id}")
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Default.Delete,
+                                                                    contentDescription = "Eliminar vacunación de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
+                                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                     if (idx < group.records.lastIndex) {
@@ -651,16 +673,29 @@ private fun VaccinationsContent(
                                                                 )
                                                             }
                                                         }
-                                                        IconButton(
-                                                            onClick = { onDelete(item.id) },
-                                                            modifier = Modifier.testTag("delete_vaccination_${item.id}")
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Default.Delete,
-                                                                contentDescription = "Eliminar vacunación de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
-                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(18.dp)
-                                                            )
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            IconButton(
+                                                                onClick = { onEdit(item) },
+                                                                modifier = Modifier.testTag("edit_vaccination_${item.id}")
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Default.Edit,
+                                                                    contentDescription = "Editar vacunación de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            }
+                                                            IconButton(
+                                                                onClick = { onDelete(item.id) },
+                                                                modifier = Modifier.testTag("delete_vaccination_${item.id}")
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Default.Delete,
+                                                                    contentDescription = "Eliminar vacunación de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
+                                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                     if (recIdx < group.records.lastIndex) {
@@ -901,56 +936,97 @@ private fun WeightControlContent(
 fun VaccinationFormSheet(
     animals: List<Animal>,
     preselectedAnimals: List<Animal> = emptyList(),
+    initialRecord: VaccinationRecord? = null,
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSaveBatch: (List<VaccinationRecord>) -> Unit
 ) {
-    val initialSelection = remember(preselectedAnimals, animals) {
-        if (preselectedAnimals.isNotEmpty()) {
-            val preIds = preselectedAnimals.map { it.id }.toSet()
-            animals.filter { it.id in preIds }.ifEmpty { preselectedAnimals }
-        } else {
-            animals.firstOrNull()?.let { listOf(it) } ?: emptyList()
+    val isEditing = initialRecord != null
+    val initialSelection = remember(initialRecord, preselectedAnimals, animals) {
+        when {
+            initialRecord != null -> {
+                val match = animals.firstOrNull { it.id == initialRecord.animalId }
+                listOf(
+                    match ?: Animal(
+                        id = initialRecord.animalId,
+                        arete = initialRecord.animalArete,
+                        nombre = initialRecord.animalNombre
+                    )
+                )
+            }
+            preselectedAnimals.isNotEmpty() -> {
+                val preIds = preselectedAnimals.map { it.id }.toSet()
+                animals.filter { it.id in preIds }.ifEmpty { preselectedAnimals }
+            }
+            else -> animals.firstOrNull()?.let { listOf(it) } ?: emptyList()
         }
     }
     val initialIds = remember(initialSelection) { initialSelection.map { it.id }.toSet() }
-    val initialDate = remember { todayIsoDate() }
-    var selectedAnimals by remember { mutableStateOf(initialSelection) }
-    var vacuna by remember { mutableStateOf("") }
-    var dosis by remember { mutableStateOf("5 ml SC") }
-    var loteVacuna by remember { mutableStateOf("") }
-    var fechaAplicacion by remember { mutableStateOf(initialDate) }
-    var proximaDosis by remember { mutableStateOf("") }
-    var veterinario by remember { mutableStateOf("") }
-    var observaciones by remember { mutableStateOf("") }
+    val initialDate = remember(initialRecord) { initialRecord?.fechaAplicacion?.ifBlank { todayIsoDate() } ?: todayIsoDate() }
+    val initialVacuna = remember(initialRecord) { initialRecord?.vacuna.orEmpty() }
+    val initialDosis = remember(initialRecord) { initialRecord?.dosis?.ifBlank { "5 ml SC" } ?: "5 ml SC" }
+    val initialLote = remember(initialRecord) { initialRecord?.loteVacuna.orEmpty() }
+    val initialProxima = remember(initialRecord) { initialRecord?.proximaDosis.orEmpty() }
+    val initialVet = remember(initialRecord) { initialRecord?.veterinario.orEmpty() }
+    val initialObs = remember(initialRecord) { initialRecord?.observaciones.orEmpty() }
+
+    var selectedAnimals by remember(initialSelection) { mutableStateOf(initialSelection) }
+    var vacuna by remember(initialRecord) { mutableStateOf(initialVacuna) }
+    var dosis by remember(initialRecord) { mutableStateOf(initialDosis) }
+    var loteVacuna by remember(initialRecord) { mutableStateOf(initialLote) }
+    var fechaAplicacion by remember(initialRecord) { mutableStateOf(initialDate) }
+    var proximaDosis by remember(initialRecord) { mutableStateOf(initialProxima) }
+    var veterinario by remember(initialRecord) { mutableStateOf(initialVet) }
+    var observaciones by remember(initialRecord) { mutableStateOf(initialObs) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val hasUnsavedChanges = vacuna.isNotBlank() ||
-        dosis != "5 ml SC" ||
-        loteVacuna.isNotBlank() ||
+    val hasUnsavedChanges = vacuna != initialVacuna ||
+        dosis != initialDosis ||
+        loteVacuna != initialLote ||
         fechaAplicacion != initialDate ||
-        proximaDosis.isNotBlank() ||
-        veterinario.isNotBlank() ||
-        observaciones.isNotBlank() ||
-        selectedAnimals.map { it.id }.toSet() != initialIds
+        proximaDosis != initialProxima ||
+        veterinario != initialVet ||
+        observaciones != initialObs ||
+        (!isEditing && selectedAnimals.map { it.id }.toSet() != initialIds)
 
     val commonVaccines = listOf("Fiebre Aftosa", "Brucelosis", "Rabia Bovina", "Triple Viral", "Carbón Bacteridiano", "Ivermectina")
 
     GuardedFormSheet(
-        title = "Registrar vacunación",
+        title = if (isEditing) "Editar vacunación" else "Registrar vacunación",
+        subtitle = initialRecord?.let { formatAnimalLabel(it.animalArete, it.animalNombre) },
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
         onDismiss = onDismiss,
-        primaryActionLabel = if (selectedAnimals.size > 1) "Guardar (${selectedAnimals.size})" else "Guardar",
-        primaryActionEnabled = !isSaving && animals.isNotEmpty(),
+        primaryActionLabel = when {
+            isEditing -> "Actualizar"
+            selectedAnimals.size > 1 -> "Guardar (${selectedAnimals.size})"
+            else -> "Guardar"
+        },
+        primaryActionEnabled = !isSaving && (isEditing || animals.isNotEmpty()),
         primaryActionTestTag = "save_vaccination_button",
         errorMessage = errorMsg,
         onPrimaryAction = {
             when {
-                selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal del inventario."
+                !isEditing && selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal del inventario."
                 vacuna.isBlank() -> errorMsg = "Ingresa el nombre de la vacuna."
                 dosis.isBlank() -> errorMsg = "Ingresa la dosis aplicada."
                 fechaAplicacion.isBlank() -> errorMsg = "Indica la fecha de aplicación."
+                isEditing && initialRecord != null -> {
+                    errorMsg = null
+                    onSaveBatch(
+                        listOf(
+                            initialRecord.copy(
+                                vacuna = vacuna.trim(),
+                                dosis = dosis.trim(),
+                                loteVacuna = loteVacuna.trim(),
+                                fechaAplicacion = fechaAplicacion.trim(),
+                                proximaDosis = proximaDosis.trim(),
+                                veterinario = veterinario.trim(),
+                                observaciones = observaciones.trim()
+                            )
+                        )
+                    )
+                }
                 else -> {
                     errorMsg = null
                     onSaveBatch(
@@ -974,13 +1050,28 @@ fun VaccinationFormSheet(
         }
     ) {
 
-            AnimalSelectionField(
-                animals = animals,
-                selectedAnimals = selectedAnimals,
-                onSelectionChange = { selectedAnimals = it },
-                singleLabel = "Seleccionar animal",
-                groupLabel = "Animales a vacunar"
-            )
+            if (isEditing && initialRecord != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Animal: ${formatAnimalLabel(initialRecord.animalArete, initialRecord.animalNombre)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            } else {
+                AnimalSelectionField(
+                    animals = animals,
+                    selectedAnimals = selectedAnimals,
+                    onSelectionChange = { selectedAnimals = it },
+                    singleLabel = "Seleccionar animal",
+                    groupLabel = "Animales a vacunar"
+                )
+            }
 
             Text("Vacunas frecuentes", style = MaterialTheme.typography.labelLarge)
             Row(
@@ -1055,31 +1146,47 @@ fun VaccinationFormSheet(
 fun WeightFormSheet(
     animals: List<Animal>,
     preselectedAnimals: List<Animal> = emptyList(),
+    initialRecord: WeightRecord? = null,
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSaveBatch: (List<WeightRecord>) -> Unit
 ) {
-    val initialSelection = remember(preselectedAnimals, animals) {
-        if (preselectedAnimals.isNotEmpty()) {
-            val preIds = preselectedAnimals.map { it.id }.toSet()
-            animals.filter { it.id in preIds }.ifEmpty { preselectedAnimals }
-        } else {
-            animals.firstOrNull()?.let { listOf(it) } ?: emptyList()
+    val isEditing = initialRecord != null
+    val initialSelection = remember(initialRecord, preselectedAnimals, animals) {
+        when {
+            initialRecord != null -> {
+                val match = animals.firstOrNull { it.id == initialRecord.animalId }
+                listOf(
+                    match ?: Animal(
+                        id = initialRecord.animalId,
+                        arete = initialRecord.animalArete,
+                        nombre = initialRecord.animalNombre
+                    )
+                )
+            }
+            preselectedAnimals.isNotEmpty() -> {
+                val preIds = preselectedAnimals.map { it.id }.toSet()
+                animals.filter { it.id in preIds }.ifEmpty { preselectedAnimals }
+            }
+            else -> animals.firstOrNull()?.let { listOf(it) } ?: emptyList()
         }
     }
     val initialIds = remember(initialSelection) { initialSelection.map { it.id }.toSet() }
-    val initialDate = remember { todayIsoDate() }
-    val initialPesoText = remember(initialSelection) {
-        initialSelection.firstOrNull()?.pesoActualKg?.takeIf { it > 0.0 }?.toString() ?: ""
+    val initialDate = remember(initialRecord) { initialRecord?.fechaPesaje?.ifBlank { todayIsoDate() } ?: todayIsoDate() }
+    val initialNotas = remember(initialRecord) { initialRecord?.notas.orEmpty() }
+    val initialPesoText = remember(initialRecord, initialSelection) {
+        initialRecord?.pesoKg?.takeIf { it > 0.0 }?.toString()
+            ?: initialSelection.firstOrNull()?.pesoActualKg?.takeIf { it > 0.0 }?.toString()
+            ?: ""
     }
     val initialWeightsSnapshot = remember(initialSelection) {
         initialSelection.associate { animal ->
             animal.id to (animal.pesoActualKg.takeIf { it > 0.0 }?.toString() ?: "")
         }
     }
-    var selectedAnimals by remember { mutableStateOf(initialSelection) }
+    var selectedAnimals by remember(initialSelection) { mutableStateOf(initialSelection) }
     var useIndividualWeights by remember { mutableStateOf(true) }
-    var pesoText by remember { mutableStateOf(initialPesoText) }
+    var pesoText by remember(initialPesoText) { mutableStateOf(initialPesoText) }
     val weightsByAnimalId = remember {
         mutableStateMapOf<String, String>().apply {
             initialSelection.forEach { animal ->
@@ -1089,15 +1196,15 @@ fun WeightFormSheet(
             }
         }
     }
-    var fechaPesaje by remember { mutableStateOf(initialDate) }
-    var notas by remember { mutableStateOf("") }
+    var fechaPesaje by remember(initialDate) { mutableStateOf(initialDate) }
+    var notas by remember(initialNotas) { mutableStateOf(initialNotas) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val hasUnsavedChanges = notas.isNotBlank() ||
+    val hasUnsavedChanges = notas != initialNotas ||
         fechaPesaje != initialDate ||
-        selectedAnimals.map { it.id }.toSet() != initialIds ||
+        (!isEditing && selectedAnimals.map { it.id }.toSet() != initialIds) ||
         (selectedAnimals.size <= 1 && pesoText != initialPesoText) ||
-        (selectedAnimals.size > 1 && (
+        (!isEditing && selectedAnimals.size > 1 && (
             (!useIndividualWeights && pesoText != initialPesoText) ||
                 (useIndividualWeights && selectedAnimals.any {
                     weightsByAnimalId[it.id].orEmpty() != initialWeightsSnapshot[it.id].orEmpty()
@@ -1105,18 +1212,40 @@ fun WeightFormSheet(
             ))
 
     GuardedFormSheet(
-        title = "Registrar control de peso",
+        title = if (isEditing) "Editar control de peso" else "Registrar control de peso",
+        subtitle = initialRecord?.let { formatAnimalLabel(it.animalArete, it.animalNombre) },
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
         onDismiss = onDismiss,
-        primaryActionLabel = if (selectedAnimals.size > 1) "Guardar (${selectedAnimals.size})" else "Guardar",
-        primaryActionEnabled = !isSaving && animals.isNotEmpty(),
+        primaryActionLabel = when {
+            isEditing -> "Actualizar"
+            selectedAnimals.size > 1 -> "Guardar (${selectedAnimals.size})"
+            else -> "Guardar"
+        },
+        primaryActionEnabled = !isSaving && (isEditing || animals.isNotEmpty()),
         primaryActionTestTag = "save_weight_button",
         errorMessage = errorMsg,
         onPrimaryAction = {
             when {
-                selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal."
+                !isEditing && selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal."
                 fechaPesaje.isBlank() -> errorMsg = "Ingresa la fecha de pesaje."
+                isEditing && initialRecord != null -> {
+                    val peso = pesoText.replace(",", ".").toDoubleOrNull()
+                    if (peso == null || peso < 1.0 || peso > 2500.0) {
+                        errorMsg = "Ingresa un peso válido entre 1 y 2500 kg."
+                    } else {
+                        errorMsg = null
+                        onSaveBatch(
+                            listOf(
+                                initialRecord.copy(
+                                    pesoKg = peso,
+                                    fechaPesaje = fechaPesaje.trim(),
+                                    notas = notas.trim()
+                                )
+                            )
+                        )
+                    }
+                }
                 selectedAnimals.size <= 1 || !useIndividualWeights -> {
                     val peso = pesoText.replace(",", ".").toDoubleOrNull()
                     if (peso == null || peso < 1.0 || peso > 2500.0) {
@@ -1167,26 +1296,41 @@ fun WeightFormSheet(
         }
     ) {
 
-            AnimalSelectionField(
-                animals = animals,
-                selectedAnimals = selectedAnimals,
-                onSelectionChange = { nextList ->
-                    selectedAnimals = nextList
-                    nextList.forEach { animal ->
-                        if (!weightsByAnimalId.containsKey(animal.id) && animal.pesoActualKg > 0.0) {
-                            weightsByAnimalId[animal.id] = animal.pesoActualKg.toString()
+            if (isEditing && initialRecord != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Animal: ${formatAnimalLabel(initialRecord.animalArete, initialRecord.animalNombre)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            } else {
+                AnimalSelectionField(
+                    animals = animals,
+                    selectedAnimals = selectedAnimals,
+                    onSelectionChange = { nextList ->
+                        selectedAnimals = nextList
+                        nextList.forEach { animal ->
+                            if (!weightsByAnimalId.containsKey(animal.id) && animal.pesoActualKg > 0.0) {
+                                weightsByAnimalId[animal.id] = animal.pesoActualKg.toString()
+                            }
                         }
-                    }
-                    if (nextList.size == 1) {
-                        val single = nextList.first()
-                        pesoText = weightsByAnimalId[single.id]
-                            ?: single.pesoActualKg.takeIf { it > 0.0 }?.toString()
-                            ?: ""
-                    }
-                },
-                singleLabel = "Seleccionar animal",
-                groupLabel = "Animales a pesar"
-            )
+                        if (nextList.size == 1) {
+                            val single = nextList.first()
+                            pesoText = weightsByAnimalId[single.id]
+                                ?: single.pesoActualKg.takeIf { it > 0.0 }?.toString()
+                                ?: ""
+                        }
+                    },
+                    singleLabel = "Seleccionar animal",
+                    groupLabel = "Animales a pesar"
+                )
+            }
 
             if (selectedAnimals.size <= 1) {
                 OutlinedTextField(
@@ -1355,6 +1499,7 @@ private fun SprayBathsContent(
     displayMode: RecordDisplayMode,
     onDisplayModeChange: (RecordDisplayMode) -> Unit,
     onAdd: () -> Unit,
+    onEdit: (SprayBathRecord) -> Unit,
     onDelete: (String) -> Unit
 ) {
     when (sprayBathsState) {
@@ -1549,16 +1694,29 @@ private fun SprayBathsContent(
                                                                 )
                                                             }
                                                         }
-                                                        IconButton(
-                                                            onClick = { onDelete(item.id) },
-                                                            modifier = Modifier.testTag("delete_spray_bath_${item.id}")
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Default.Delete,
-                                                                contentDescription = "Eliminar baño de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
-                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(20.dp)
-                                                            )
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            IconButton(
+                                                                onClick = { onEdit(item) },
+                                                                modifier = Modifier.testTag("edit_spray_bath_${item.id}")
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Default.Edit,
+                                                                    contentDescription = "Editar baño de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            }
+                                                            IconButton(
+                                                                onClick = { onDelete(item.id) },
+                                                                modifier = Modifier.testTag("delete_spray_bath_${item.id}")
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Default.Delete,
+                                                                    contentDescription = "Eliminar baño de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
+                                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(20.dp)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                     if (idx < group.records.lastIndex) {
@@ -1677,16 +1835,29 @@ private fun SprayBathsContent(
                                                                 )
                                                             }
                                                         }
-                                                        IconButton(
-                                                            onClick = { onDelete(item.id) },
-                                                            modifier = Modifier.testTag("delete_spray_bath_${item.id}")
-                                                        ) {
-                                                            Icon(
-                                                                Icons.Default.Delete,
-                                                                contentDescription = "Eliminar baño de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
-                                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                modifier = Modifier.size(18.dp)
-                                                            )
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            IconButton(
+                                                                onClick = { onEdit(item) },
+                                                                modifier = Modifier.testTag("edit_spray_bath_${item.id}")
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Default.Edit,
+                                                                    contentDescription = "Editar baño de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
+                                                                    tint = MaterialTheme.colorScheme.primary,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            }
+                                                            IconButton(
+                                                                onClick = { onDelete(item.id) },
+                                                                modifier = Modifier.testTag("delete_spray_bath_${item.id}")
+                                                            ) {
+                                                                Icon(
+                                                                    Icons.Default.Delete,
+                                                                    contentDescription = "Eliminar baño de ${formatAnimalLabel(item.animalArete, item.animalNombre)}",
+                                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                    modifier = Modifier.size(18.dp)
+                                                                )
+                                                            }
                                                         }
                                                     }
                                                     if (recIdx < group.records.lastIndex) {
@@ -1716,32 +1887,49 @@ private fun SprayBathsContent(
 fun SprayBathFormSheet(
     animals: List<Animal>,
     preselectedAnimals: List<Animal> = emptyList(),
+    initialRecord: SprayBathRecord? = null,
     isSaving: Boolean,
     onDismiss: () -> Unit,
     onSaveBatch: (List<SprayBathRecord>) -> Unit
 ) {
-    val initialSelection = remember(preselectedAnimals, animals) {
-        if (preselectedAnimals.isNotEmpty()) {
-            val preIds = preselectedAnimals.map { it.id }.toSet()
-            animals.filter { it.id in preIds }.ifEmpty { preselectedAnimals }
-        } else {
-            animals.firstOrNull()?.let { listOf(it) } ?: emptyList()
+    val isEditing = initialRecord != null
+    val initialSelection = remember(initialRecord, preselectedAnimals, animals) {
+        when {
+            initialRecord != null -> {
+                val match = animals.firstOrNull { it.id == initialRecord.animalId }
+                listOf(
+                    match ?: Animal(
+                        id = initialRecord.animalId,
+                        arete = initialRecord.animalArete,
+                        nombre = initialRecord.animalNombre
+                    )
+                )
+            }
+            preselectedAnimals.isNotEmpty() -> {
+                val preIds = preselectedAnimals.map { it.id }.toSet()
+                animals.filter { it.id in preIds }.ifEmpty { preselectedAnimals }
+            }
+            else -> animals.firstOrNull()?.let { listOf(it) } ?: emptyList()
         }
     }
     val initialIds = remember(initialSelection) { initialSelection.map { it.id }.toSet() }
-    val initialDate = remember { todayIsoDate() }
-    var selectedAnimals by remember { mutableStateOf(initialSelection) }
-    var componente by remember { mutableStateOf("") }
-    var dosis by remember { mutableStateOf("") }
-    var fechaAplicacion by remember { mutableStateOf(initialDate) }
-    var observaciones by remember { mutableStateOf("") }
+    val initialDate = remember(initialRecord) { initialRecord?.fechaAplicacion?.ifBlank { todayIsoDate() } ?: todayIsoDate() }
+    val initialComponente = remember(initialRecord) { initialRecord?.componente.orEmpty() }
+    val initialDosis = remember(initialRecord) { initialRecord?.dosis.orEmpty() }
+    val initialObs = remember(initialRecord) { initialRecord?.observaciones.orEmpty() }
+
+    var selectedAnimals by remember(initialSelection) { mutableStateOf(initialSelection) }
+    var componente by remember(initialRecord) { mutableStateOf(initialComponente) }
+    var dosis by remember(initialRecord) { mutableStateOf(initialDosis) }
+    var fechaAplicacion by remember(initialRecord) { mutableStateOf(initialDate) }
+    var observaciones by remember(initialRecord) { mutableStateOf(initialObs) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    val hasUnsavedChanges = componente.isNotBlank() ||
-        dosis.isNotBlank() ||
+    val hasUnsavedChanges = componente != initialComponente ||
+        dosis != initialDosis ||
         fechaAplicacion != initialDate ||
-        observaciones.isNotBlank() ||
-        selectedAnimals.map { it.id }.toSet() != initialIds
+        observaciones != initialObs ||
+        (!isEditing && selectedAnimals.map { it.id }.toSet() != initialIds)
 
     val commonComponents = listOf(
         "Amitraz",
@@ -1753,20 +1941,38 @@ fun SprayBathFormSheet(
     )
 
     GuardedFormSheet(
-        title = "Registrar baño de aspersión",
+        title = if (isEditing) "Editar baño de aspersión" else "Registrar baño de aspersión",
+        subtitle = initialRecord?.let { formatAnimalLabel(it.animalArete, it.animalNombre) },
         hasUnsavedChanges = hasUnsavedChanges,
         isSaving = isSaving,
         onDismiss = onDismiss,
-        primaryActionLabel = if (selectedAnimals.size > 1) "Guardar (${selectedAnimals.size})" else "Guardar",
-        primaryActionEnabled = !isSaving && animals.isNotEmpty(),
+        primaryActionLabel = when {
+            isEditing -> "Actualizar"
+            selectedAnimals.size > 1 -> "Guardar (${selectedAnimals.size})"
+            else -> "Guardar"
+        },
+        primaryActionEnabled = !isSaving && (isEditing || animals.isNotEmpty()),
         primaryActionTestTag = "save_spray_bath_button",
         errorMessage = errorMsg,
         onPrimaryAction = {
             when {
-                selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal del inventario."
+                !isEditing && selectedAnimals.isEmpty() -> errorMsg = "Selecciona al menos un animal del inventario."
                 componente.isBlank() -> errorMsg = "Ingresa el componente aplicado."
                 dosis.isBlank() -> errorMsg = "Ingresa la dosis aplicada."
                 fechaAplicacion.isBlank() -> errorMsg = "Indica la fecha del baño de aspersión."
+                isEditing && initialRecord != null -> {
+                    errorMsg = null
+                    onSaveBatch(
+                        listOf(
+                            initialRecord.copy(
+                                componente = componente.trim(),
+                                dosis = dosis.trim(),
+                                fechaAplicacion = fechaAplicacion.trim(),
+                                observaciones = observaciones.trim()
+                            )
+                        )
+                    )
+                }
                 else -> {
                     errorMsg = null
                     onSaveBatch(
@@ -1787,13 +1993,28 @@ fun SprayBathFormSheet(
         }
     ) {
 
-            AnimalSelectionField(
-                animals = animals,
-                selectedAnimals = selectedAnimals,
-                onSelectionChange = { selectedAnimals = it },
-                singleLabel = "Seleccionar animal",
-                groupLabel = "Animales a bañar"
-            )
+            if (isEditing && initialRecord != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.small,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Animal: ${formatAnimalLabel(initialRecord.animalArete, initialRecord.animalNombre)}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            } else {
+                AnimalSelectionField(
+                    animals = animals,
+                    selectedAnimals = selectedAnimals,
+                    onSelectionChange = { selectedAnimals = it },
+                    singleLabel = "Seleccionar animal",
+                    groupLabel = "Animales a bañar"
+                )
+            }
 
             Text("Componentes frecuentes", style = MaterialTheme.typography.labelLarge)
             Row(

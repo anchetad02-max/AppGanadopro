@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MonitorWeight
@@ -337,6 +338,8 @@ fun EngordeDetailReportSheet(
         vaccinationRecord: VaccinationRecord?,
         onDone: () -> Unit
     ) -> Unit,
+    onEditWeight: (WeightRecord) -> Unit,
+    onEditVaccination: (VaccinationRecord) -> Unit,
     onDeleteWeight: (String) -> Unit,
     onDeleteVaccination: (String) -> Unit
 ) {
@@ -890,7 +893,20 @@ fun EngordeDetailReportSheet(
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                         )
                                     }
-                                    IconButton(onClick = { onDeleteWeight(step.record.id) }) {
+                                    IconButton(
+                                        onClick = { onEditWeight(step.record) },
+                                        modifier = Modifier.testTag("edit_weight_${step.record.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Editar pesaje",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteWeight(step.record.id) },
+                                        modifier = Modifier.testTag("delete_weight_${step.record.id}")
+                                    ) {
                                         Icon(
                                             imageVector = Icons.Default.Delete,
                                             contentDescription = "Eliminar pesaje",
@@ -1044,12 +1060,27 @@ fun EngordeDetailReportSheet(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                IconButton(onClick = { onDeleteVaccination(v.id) }) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Eliminar vacuna",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { onEditVaccination(v) },
+                                        modifier = Modifier.testTag("edit_engorde_vaccination_${v.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = "Editar vacuna",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteVaccination(v.id) },
+                                        modifier = Modifier.testTag("delete_engorde_vaccination_${v.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Delete,
+                                            contentDescription = "Eliminar vacuna",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                             Row(

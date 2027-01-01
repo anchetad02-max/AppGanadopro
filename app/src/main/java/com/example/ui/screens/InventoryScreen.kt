@@ -465,6 +465,7 @@ fun InventoryScreen(
                                         animal = animal,
                                         selectionMode = selectionMode,
                                         isSelected = animal.id in selectedIds,
+                                        onEdit = { onEditAnimal(animal) },
                                         onClick = {
                                             if (selectionMode) toggleSelection(animal)
                                             else selectedAnimal = animal
@@ -495,6 +496,7 @@ fun InventoryScreen(
                                         shape = shape,
                                         selectionMode = selectionMode,
                                         isSelected = animal.id in selectedIds,
+                                        onEdit = { onEditAnimal(animal) },
                                         onClick = {
                                             if (selectionMode) toggleSelection(animal)
                                             else selectedAnimal = animal
@@ -605,6 +607,7 @@ private fun AnimalInventoryCard(
     animal: Animal,
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
+    onEdit: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
@@ -687,20 +690,35 @@ private fun AnimalInventoryCard(
                         )
                     }
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = if (animal.pesoActualKg > 0.0) {
-                            String.format(Locale.US, "%.1f kg", animal.pesoActualKg)
-                        } else "Sin peso",
-                        style = TelemetryValueStyle,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    if (animal.fechaRegistro.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "Reg. ${formatDisplayDate(animal.fechaRegistro)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            text = if (animal.pesoActualKg > 0.0) {
+                                String.format(Locale.US, "%.1f kg", animal.pesoActualKg)
+                            } else "Sin peso",
+                            style = TelemetryValueStyle,
+                            color = MaterialTheme.colorScheme.primary
                         )
+                        if (animal.fechaRegistro.isNotBlank()) {
+                            Text(
+                                text = "Reg. ${formatDisplayDate(animal.fechaRegistro)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (!selectionMode) {
+                        IconButton(
+                            onClick = onEdit,
+                            modifier = Modifier.testTag("edit_animal_${animal.arete}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Edit,
+                                contentDescription = "Editar ${formatAnimalLabel(animal.arete, animal.nombre)}",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -746,6 +764,7 @@ private fun AnimalInventoryListRow(
     shape: RoundedCornerShape,
     selectionMode: Boolean = false,
     isSelected: Boolean = false,
+    onEdit: () -> Unit,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
@@ -823,6 +842,17 @@ private fun AnimalInventoryListRow(
                 color = MaterialTheme.colorScheme.primary
             )
             if (!selectionMode) {
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.testTag("edit_animal_${animal.arete}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = "Editar ${formatAnimalLabel(animal.arete, animal.nombre)}",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = "Ver detalle",

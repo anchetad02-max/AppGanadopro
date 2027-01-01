@@ -335,19 +335,10 @@ service cloud.firestore {
                          incoming().vacaId == existing().vacaId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         // Terminal State Locking: once POSITIVA or NEGATIVA, lock outcome unless editing notes
-                         (
-                           (existing().resultado == 'PENDIENTE' &&
-                             incoming().diff(existing()).affectedKeys().hasOnly([
-                               'fechaInseminacion', 'tipoServicio', 'toroRaza', 'toroPureza', 'codigoPajilla',
-                               'inseminador', 'fechaChequeoPrenez', 'resultado', 'notas', 'updatedAt'
-                             ])) ||
-                           (existing().resultado != 'PENDIENTE' &&
-                             incoming().resultado == existing().resultado &&
-                             incoming().diff(existing()).affectedKeys().hasOnly([
-                               'notas', 'updatedAt'
-                             ]))
-                         );
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'fechaInseminacion', 'tipoServicio', 'toroRaza', 'toroPureza', 'codigoPajilla',
+                           'inseminador', 'fechaChequeoPrenez', 'resultado', 'notas', 'updatedAt'
+                         ]);
       }
 
       // Pregnancy Records (Vacas en Preñez)
@@ -380,21 +371,11 @@ service cloud.firestore {
                          incoming().vacaId == existing().vacaId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         (
-                           // Active pregnancies can update gestation progress, expected calving date, or transition state
-                           (existing().estado in ['ACTIVA', 'PROXIMA_PARTO'] &&
-                             incoming().diff(existing()).affectedKeys().hasOnly([
-                               'fechaInseminacion', 'fechaConfirmacion', 'fechaProbableParto',
-                               'toroPadre', 'toroPureza', 'mesesGestacion',
-                               'estado', 'notas', 'updatedAt'
-                             ])) ||
-                           // Terminal states (FINALIZADA / PERDIDA) lock estado
-                           (existing().estado in ['FINALIZADA', 'PERDIDA'] &&
-                             incoming().estado == existing().estado &&
-                             incoming().diff(existing()).affectedKeys().hasOnly([
-                               'notas', 'updatedAt'
-                             ]))
-                         );
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'tipoServicio', 'fechaInseminacion', 'fechaConfirmacion', 'fechaProbableParto',
+                           'toroPadre', 'toroPureza', 'mesesGestacion',
+                           'estado', 'notas', 'updatedAt'
+                         ]);
       }
 
       // Calving Records (Vacas en Parto)
@@ -426,18 +407,10 @@ service cloud.firestore {
                          incoming().vacaId == existing().vacaId &&
                          incoming().createdAt == existing().createdAt &&
                          incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
-                         (
-                           (existing().estadoParto == 'EN_PROCESO' &&
-                             incoming().diff(existing()).affectedKeys().hasOnly([
-                               'fechaParto', 'estadoParto', 'tipoParto',
-                               'criasVivas', 'sexoCria', 'pesoCriaKg', 'observaciones', 'updatedAt'
-                             ])) ||
-                           (existing().estadoParto != 'EN_PROCESO' &&
-                             incoming().estadoParto == existing().estadoParto &&
-                             incoming().diff(existing()).affectedKeys().hasOnly([
-                               'observaciones', 'updatedAt'
-                             ]))
-                         );
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'fechaParto', 'estadoParto', 'tipoParto',
+                           'criasVivas', 'sexoCria', 'pesoCriaKg', 'observaciones', 'updatedAt'
+                         ]);
       }
 
       // Distribution Lots (Lotes de Distribución)

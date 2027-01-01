@@ -30,18 +30,22 @@ interface LivestockDataSource {
 
     suspend fun addVaccination(record: VaccinationRecord): Result<Unit>
     suspend fun addVaccinations(records: List<VaccinationRecord>): Result<Int>
+    suspend fun updateVaccination(record: VaccinationRecord): Result<Unit>
     suspend fun deleteVaccination(vaccinationId: String): Result<Unit>
 
     suspend fun addSprayBath(record: SprayBathRecord): Result<Unit>
     suspend fun addSprayBaths(records: List<SprayBathRecord>): Result<Int>
+    suspend fun updateSprayBath(record: SprayBathRecord): Result<Unit>
     suspend fun deleteSprayBath(sprayBathId: String): Result<Unit>
 
     suspend fun addWeightRecord(record: WeightRecord): Result<Unit>
     suspend fun addWeightRecords(records: List<WeightRecord>): Result<Int>
+    suspend fun updateWeightRecord(record: WeightRecord): Result<Unit>
     suspend fun deleteWeightRecord(weightId: String): Result<Unit>
 
     suspend fun addInsemination(record: InseminationRecord): Result<Unit>
     suspend fun addInseminations(records: List<InseminationRecord>): Result<Int>
+    suspend fun updateInsemination(record: InseminationRecord): Result<Unit>
     suspend fun confirmInseminationOutcome(
         record: InseminationRecord,
         newResult: InseminationResult,
@@ -59,7 +63,10 @@ interface LivestockDataSource {
         newExpectedDate: String,
         newNotes: String,
         newServiceDate: String = pregnancy.fechaInseminacion,
-        newConfirmationDate: String = pregnancy.fechaConfirmacion
+        newConfirmationDate: String = pregnancy.fechaConfirmacion,
+        newBull: String = pregnancy.toroPadre,
+        newBullPurity: String = pregnancy.toroPureza,
+        newServiceType: String = pregnancy.tipoServicio
     ): Result<Unit>
     suspend fun deletePregnancy(pregnancyId: String): Result<Unit>
 
@@ -71,7 +78,8 @@ interface LivestockDataSource {
         criasVivas: Long,
         sexoCria: CalfSex,
         pesoCriaKg: Double,
-        observaciones: String
+        observaciones: String,
+        newDate: String = calving.fechaParto
     ): Result<Unit>
     suspend fun deleteCalving(calvingId: String): Result<Unit>
 

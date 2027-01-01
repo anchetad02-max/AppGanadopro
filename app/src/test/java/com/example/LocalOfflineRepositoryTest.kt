@@ -8,13 +8,17 @@ import com.example.data.LocalLivestockRepository
 import com.example.model.Animal
 import com.example.model.AnimalCategory
 import com.example.model.AnimalSex
+import com.example.model.CalfSex
 import com.example.model.CalvingRecord
 import com.example.model.CalvingStatus
+import com.example.model.CalvingType
 import com.example.model.InseminationRecord
 import com.example.model.InseminationResult
 import com.example.model.PregnancyRecord
+import com.example.model.PregnancyStatus
 import com.example.model.ReproductiveStatus
 import com.example.model.ServiceType
+import com.example.model.SprayBathRecord
 import com.example.model.VaccinationRecord
 import com.example.model.WeightRecord
 import com.example.model.addDaysIsoUtc
@@ -258,5 +262,194 @@ class LocalOfflineRepositoryTest {
         assertEquals(24.5, cow.promedioLecheKgDia, 0.001)
         assertEquals(0L, novilla.numeroPartos)
         assertEquals(0.0, novilla.promedioLecheKgDia, 0.001)
+    }
+
+    @Test
+    fun editHealthAndWeightRecordsUpdateFieldsAndSyncLatestWeight() = runTest {
+        val animalId = repo.saveAnimal(
+            Animal(
+                arete = "E-55",
+                nombre = "Estrella",
+                categoria = AnimalCategory.VACA.name,
+                raza = "Brahman",
+                sexo = AnimalSex.HEMBRA.name,
+                pesoActualKg = 400.0
+            )
+        ).getOrThrow()
+
+        repo.addVaccination(
+            VaccinationRecord(
+                animalId = animalId,
+                animalArete = "E-55",
+                animalNombre = "Estrella",
+                vacuna = "Aftosa",
+                dosis = "5 ml",
+                fechaAplicacion = "2026-11-01"
+            )
+        ).getOrThrow()
+        val vac = repo.observeVaccinations().first().first()
+        repo.updateVaccination(
+            vac.copy(
+                vacuna = "Rabia",
+                dosis = "2 ml",
+                fechaAplicacion = "2026-11-10",
+                proximaDosis = "2027-11-10",
+                loteVacuna = "L-99",
+                observaciones = "Refuerzo anual"
+            )
+        ).getOrThrow()
+        val updatedVac = repo.observeVaccinations().first().first()
+        assertEquals("Rabia", updatedVac.vacuna)
+        assertEquals("2 ml", updatedVac.dosis)
+        assertEquals("2026-11-10", updatedVac.fechaAplicacion)
+        assertEquals("L-99", updatedVac.loteVacuna)
+
+        repo.addSprayBath(
+            SprayBathRecord(
+                animalId = animalId,
+                animalArete = "E-55",
+                animalNombre = "Estrella",
+                componente = "Cipermetrina",
+                dosis = "1 ml/L",
+                fechaAplicacion = "2026-11-02"
+            )
+        ).getOrThrow()
+        val bath = repo.observeSprayBaths().first().first()
+        repo.updateSprayBath(
+            bath.copy(
+                componente = "Amitraz",
+                dosis = "2 ml/L",
+                fechaAplicacion = "2026-11-12",
+                observaciones = "Corral norte"
+            )
+        ).getOrThrow()
+        val updatedBath = repo.observeSprayBaths().first().first()
+        assertEquals("Amitraz", updatedBath.componente)
+        assertEquals("2 ml/L", updatedBath.dosis)
+        assertEquals("Corral norte", updatedBath.observaciones)
+
+        repo.addWeightRecord(
+            WeightRecord(
+                animalId = animalId,
+                animalArete = "E-55",
+                animalNombre = "Estrella",
+                pesoKg = 420.0,
+                fechaPesaje = "2026-11-01"
+            )
+        ).getOrThrow()
+        val w = repo.observeWeights().first().first()
+        repo.updateWeightRecord(
+            w.copy(pesoKg = 455.5, fechaPesaje = "2026-11-15", notas = "Corregido")
+        ).getOrThrow()
+        val updatedWeight = repo.observeWeights().first().first()
+        assertEquals(455.5, updatedWeight.pesoKg, 0.01)
+        assertEquals("Corregido", updatedWeight.notas)
+        assertEquals(455.5, repo.observeAnimals().first().first().pesoActualKg, 0.01)
+    }
+
+    @Test
+    fun editReproductiveRecordsAlwaysAllowedIncludingFinishedStates() = runTest {
+        val cowId = repo.saveAnimal(
+            Animal(
+                arete = "R-88",
+                nombre = "Luna",
+                categoria = AnimalCategory.VACA.name,
+                raza = "Girolando",
+                sexo = AnimalSex.HEMBRA.name
+            )
+        ).getOrThrow()
+
+        repo.addInsemination(
+            InseminationRecord(
+                vacaId = cowId,
+                vacaArete = "R-88",
+                vacaNombre = "Luna",
+                fechaInseminacion = "2026-10-01",
+                toroRaza = "Toro A",
+                codigoPajilla = "P-10",
+                resultado = InseminationResult.PENDIENTE.name
+            )
+        ).getOrThrow()
+        val insem = repo.observeInseminations().first().first()
+        repo.updateInsemination(
+            insem.copy(
+                toroRaza = "Toro B",
+                codigoPajilla = "P-20",
+                resultado = InseminationResult.NEGATIVA.name,
+                notas = "Repetición de celo"
+            )
+        ).getOrThrow()
+        val updatedInsem = repo.observeInseminations().first().first()
+        assertEquals("Toro B", updatedInsem.toroRaza)
+        assertEquals("P-20", updatedInsem.codigoPajilla)
+        assertEquals(InseminationResult.NEGATIVA.name, updatedInsem.resultado)
+        assertEquals(ReproductiveStatus.VACIA.name, repo.observeAnimals().first().first().estadoReproductivo)
+
+        repo.addPregnancy(
+            PregnancyRecord(
+                vacaId = cowId,
+                vacaArete = "R-88",
+                vacaNombre = "Luna",
+                fechaInseminacion = "2026-10-01",
+                fechaConfirmacion = "2026-11-15",
+                fechaProbableParto = "2027-07-11",
+                toroPadre = "Toro A",
+                toroPureza = "PURO_REGISTRO",
+                tipoServicio = ServiceType.ARTIFICIAL.name,
+                mesesGestacion = 3L,
+                estado = PregnancyStatus.FINALIZADA.name
+            )
+        ).getOrThrow()
+        val preg = repo.observePregnancies().first().first()
+        repo.updatePregnancy(
+            pregnancy = preg,
+            newMonths = 9L,
+            newStatus = PregnancyStatus.FINALIZADA,
+            newExpectedDate = "2027-07-15",
+            newNotes = "Actualizada tras parto",
+            newServiceDate = "2026-10-05",
+            newConfirmationDate = "2026-11-20",
+            newBull = "Toro C",
+            newBullPurity = "MEDIA_SANGRE",
+            newServiceType = ServiceType.MONTA_NATURAL.name
+        ).getOrThrow()
+        val updatedPreg = repo.observePregnancies().first().first()
+        assertEquals("Toro C", updatedPreg.toroPadre)
+        assertEquals("MEDIA_SANGRE", updatedPreg.toroPureza)
+        assertEquals(ServiceType.MONTA_NATURAL.name, updatedPreg.tipoServicio)
+        assertEquals("Actualizada tras parto", updatedPreg.notas)
+
+        repo.addCalving(
+            CalvingRecord(
+                vacaId = cowId,
+                vacaArete = "R-88",
+                vacaNombre = "Luna",
+                pregnancyId = preg.id,
+                fechaParto = "2027-07-12",
+                estadoParto = CalvingStatus.COMPLETADO.name,
+                tipoParto = CalvingType.NORMAL.name,
+                criasVivas = 1L,
+                sexoCria = CalfSex.HEMBRA.name,
+                pesoCriaKg = 34.0
+            )
+        ).getOrThrow()
+        val calving = repo.observeCalvings().first().first()
+        repo.completeCalving(
+            calving = calving,
+            newStatus = CalvingStatus.ASISTIDO,
+            tipoParto = CalvingType.DISTOCICO,
+            criasVivas = 1L,
+            sexoCria = CalfSex.MACHO,
+            pesoCriaKg = 38.5,
+            observaciones = "Asistencia veterinaria",
+            newDate = "2027-07-14"
+        ).getOrThrow()
+        val updatedCalving = repo.observeCalvings().first().first()
+        assertEquals("2027-07-14", updatedCalving.fechaParto)
+        assertEquals(CalvingStatus.ASISTIDO.name, updatedCalving.estadoParto)
+        assertEquals(CalvingType.DISTOCICO.name, updatedCalving.tipoParto)
+        assertEquals(CalfSex.MACHO.name, updatedCalving.sexoCria)
+        assertEquals(38.5, updatedCalving.pesoCriaKg, 0.01)
+        assertEquals("Asistencia veterinaria", updatedCalving.observaciones)
     }
 }
