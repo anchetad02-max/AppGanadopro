@@ -1147,23 +1147,11 @@ private fun PregnanciesTab(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = { editingPregnancy = preg },
-                                            modifier = Modifier.testTag("edit_pregnancy_${preg.id}")
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Edit,
-                                                contentDescription = "Editar preñez",
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = { onDelete(preg.id) },
-                                            modifier = Modifier.testTag("delete_pregnancy_${preg.id}")
-                                        ) {
-                                            Icon(Icons.Default.Delete, contentDescription = "Eliminar preñez")
-                                        }
+                                    IconButton(
+                                        onClick = { onDelete(preg.id) },
+                                        modifier = Modifier.testTag("delete_pregnancy_${preg.id}")
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Eliminar preñez")
                                     }
                                 }
 
@@ -1268,7 +1256,6 @@ private fun PregnanciesTab(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(shape)
-                                        .clickable { editingPregnancy = preg }
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -1632,15 +1619,17 @@ private fun CalvingsTab(
                                         )
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = { completingCalving = calving },
-                                            modifier = Modifier.testTag("edit_calving_${calving.id}")
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Edit,
-                                                contentDescription = "Editar parto",
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
+                                        if (!inLabor) {
+                                            IconButton(
+                                                onClick = { completingCalving = calving },
+                                                modifier = Modifier.testTag("edit_calving_${calving.id}")
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Edit,
+                                                    contentDescription = "Editar parto",
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
                                         }
                                         IconButton(
                                             onClick = { onDelete(calving.id) },
@@ -1706,7 +1695,6 @@ private fun CalvingsTab(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(shape)
-                                        .clickable { completingCalving = calving }
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -1750,16 +1738,16 @@ private fun CalvingsTab(
                                             }
                                         } else {
                                             CalvingStatusBadge(calving.estadoParto)
-                                        }
-                                        IconButton(
-                                            onClick = { completingCalving = calving },
-                                            modifier = Modifier.testTag("edit_calving_${calving.id}")
-                                        ) {
-                                            Icon(
-                                                Icons.Default.Edit,
-                                                contentDescription = "Editar parto",
-                                                tint = MaterialTheme.colorScheme.primary
-                                            )
+                                            IconButton(
+                                                onClick = { completingCalving = calving },
+                                                modifier = Modifier.testTag("edit_calving_${calving.id}")
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Edit,
+                                                    contentDescription = "Editar parto",
+                                                    tint = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
                                         }
                                         IconButton(
                                             onClick = { onDelete(calving.id) },

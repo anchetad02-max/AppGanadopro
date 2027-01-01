@@ -1173,17 +1173,6 @@ private fun SemenStrawCard(
                     ) {
                         Text("Usar", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    IconButton(
-                        onClick = onEdit,
-                        modifier = Modifier.testTag("edit_straw_$normalizedTag")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Editar pajuela ${entry.codigo}",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
             } else {
                 Row(
@@ -1377,32 +1366,36 @@ private fun SemenStrawDetailDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    TextButton(
-                        onClick = onEdit,
-                        modifier = Modifier.heightIn(min = 48.dp)
+                if (onAddToBank == null || onRemove != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Editar")
-                    }
-                    if (onRemove != null) {
-                        TextButton(
-                            onClick = onRemove,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.Delete,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                        if (onAddToBank == null) {
+                            TextButton(
+                                onClick = onEdit,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Editar")
+                            }
+                        }
+                        if (onRemove != null) {
+                            TextButton(
+                                onClick = onRemove,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Delete,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text("Eliminar", color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
